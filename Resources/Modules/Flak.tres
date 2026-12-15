@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 8
+DisplayName = "Зенитка"
+HitPoints = 85.0
+Mass = 10.0
+Cost = 65
+Damage = 3.0
+Reload = 0.22
+Range = 285.0
+Description = "Приоритет: вражеские ракеты. 3 урона, круговой обстрел, 1 ед. боезапаса. При отсутствии ракет стреляет по кораблям."

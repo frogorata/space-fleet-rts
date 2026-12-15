@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 11
+DisplayName = "Строитель"
+HitPoints = 95.0
+Mass = 14.0
+Cost = 70
+BuildPower = 30.0
+Description = "Строит станции, шахты и разбирает обломки в радиусе 220 м."

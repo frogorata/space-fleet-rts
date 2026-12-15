@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 4
+DisplayName = "Лазер"
+HitPoints = 65.0
+Mass = 15.0
+Cost = 85
+Damage = 48.0
+Reload = 1.55
+Range = 430.0
+ArcDegrees = 56.0
+Description = "Дальнобойный луч. Требуется батарея: 14 энергии за выстрел. Сектор ±28° от направления детали (R)."

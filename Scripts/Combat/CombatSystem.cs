@@ -1,0 +1,451 @@
+using Godot;
+using System;
+using System.Linq;
+using System.Collections.Generic;
+
+namespace SpaceFleet;
+
+public partial class CombatSystem : Node2D
+{
+    private sealed class Beam { public Vector2 A, B; public Color Color; public float Life, Duration, Width; }
+    private sealed class Debris { public Vector2 Position, Velocity; public Color Color; public float Life, Angle; }
+    private sealed class Burst { public Vector2 At; public Color Color; public float Size,Life,Duration,Phase; }
+    private sealed class Trail
+    {
+        private readonly Vector2[] _samples = new Vector2[12];
+        private int _head, _count;
+        public void Sample(Vector2 at)
+        {
+            if (_count > 0 && _samples[_head].DistanceSquaredTo(at) < 49) return;
+            _head = (_head + 1) % _samples.Length;
+            _samples[_head] = at;
+            _count = Math.Min(_samples.Length,_count + 1);
+        }
+        public void Draw(CanvasItem canvas,Vector2 at,Color color)
+        {
+            for (int i = 0; i < _count; i++)
+            {
+                var previous = _samples[(_head - i + _samples.Length) % _samples.Length];
+                float fade = 1 - i / (float)_samples.Length;
+                canvas.DrawLine(at,previous,new Color(color,.46f * fade),1 + fade * 3,true);
+                at = previous;
+            }
+        }
+    }
+    private readonly Dictionary<int,Trail> _trails = new();
+    private readonly List<Beam> _beams = new();
+    private readonly List<Debris> _debris = new();
+    private readonly List<Burst> _bursts = new();
+    private readonly RandomNumberGenerator _rng = new() { Seed = 404 };
+    private GameManager _game = null!;
+    private float _targetClock;
+    private int _missileId;
+    private float _shotTime = -1;
+    private sealed class ReplicaMissile
+    {
+        public Vector2 Position, Latest, Velocity;
+        public Team Team;
+        public float SampleAge;
+    }
+    private readonly Dictionary<int,ReplicaMissile> _replicaMissiles = new();
+    public MatchSnapshot.ShotState[] ReplicaShots(Team viewer) => Missiles.Where(m => _game.World.CanSee(viewer,m.Position))
+        .Select(m => new MatchSnapshot.ShotState(m.Position.X,m.Position.Y,m.Velocity.X,m.Velocity.Y,m.Team,true,m.Id)).ToArray();
+
+    public void ApplyReplica(MatchSnapshot.ShotState[] shots,float time)
+    {
+        if (time <= _shotTime) return;
+        _shotTime = time;
+        var seen = new HashSet<int>();
+        foreach (var shot in shots)
+        {
+            if (!shot.Missile) continue;
+            seen.Add(shot.Id);
+            var at = new Vector2(shot.X,shot.Y);
+            if (!_replicaMissiles.TryGetValue(shot.Id,out var missile))
+            {
+                _replicaMissiles[shot.Id] = missile = new ReplicaMissile { Position = at,Team = shot.Team };
+                _game.Audio.Play(SoundCue.Missile,at);
+            }
+            missile.Latest = at;
+            missile.Velocity = new Vector2(shot.DX,shot.DY);
+            missile.SampleAge = 0;
+        }
+        foreach (int id in _replicaMissiles.Keys.Where(id => !seen.Contains(id)).ToArray())
+        {
+            _replicaMissiles.Remove(id);
+            _trails.Remove(id);
+        }
+        QueueRedraw();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!_game.Network.IsClient) return;
+        float dt = (float)delta;
+        foreach (var missile in _replicaMissiles.Values)
+        {
+            float previous = missile.SampleAge;
+            missile.SampleAge += dt;
+            missile.Position += missile.Velocity * (Mathf.Min(.25f,missile.SampleAge) - Mathf.Min(.25f,previous));
+            var predicted = missile.Latest + missile.Velocity * Mathf.Min(.25f,missile.SampleAge);
+            missile.Position = missile.Position.Lerp(predicted,1 - Mathf.Exp(-dt * 16));
+        }
+        TickEffects(dt);
+    }
+
+    private void TickEffects(float dt)
+    {
+        foreach (var beam in _beams)
+        {
+            beam.Life -= dt;
+            if (beam.Life <= 0 && beam.Width < 2)
+            {
+                ShowBurst(beam.B,VisualStyle.Amber,beam.Width < 1.5f ? 8 : 14);
+                AddDebris(beam.B,beam.Color,2);
+            }
+        }
+        _beams.RemoveAll(b => b.Life <= 0);
+        foreach (var piece in _debris)
+        {
+            piece.Life -= dt; piece.Position += piece.Velocity * dt;
+            piece.Velocity *= Mathf.Exp(-dt * 2.2f); piece.Angle += dt * 5;
+        }
+        _debris.RemoveAll(d => d.Life <= 0);
+        foreach (var burst in _bursts) burst.Life -= dt;
+        _bursts.RemoveAll(b => b.Life <= 0);
+        QueueRedraw();
+    }
+    public int ShotsFired { get; private set; }
+    public int ReplicaBeamsReceived { get; private set; }
+    public Vector2? FirstReplicaMissilePosition => _replicaMissiles.Count == 0 ? null : _replicaMissiles.Values.First().Position;
+    public List<MissileProjectile> Missiles { get; } = new();
+    public int MissilesLaunched { get; private set; }
+    public int MissilesIntercepted { get; private set; }
+    public void Initialize(GameManager game) { _game = game; ZIndex = 10; ProcessPhysicsPriority = 10; }
+    public ICombatTarget? FindTarget(Team team, Vector2 position, float range)
+    {
+        ICombatTarget? result = null; float best = range * range;
+        foreach (var ship in _game.World.Nearby(position, range + 130))
+        {
+            if (!ship.Alive || _game.Rules.Allied(ship.Team,team)) continue;
+            float dist = position.DistanceSquaredTo(ship.GlobalPosition);
+            if (dist < best) { best = dist; result = ship; }
+        }
+        foreach (var station in _game.World.Bases)
+        {
+            if (_game.Rules.Allied(station.Team,team) || !station.Alive) continue;
+            float dist = position.DistanceSquaredTo(station.GlobalPosition);
+            if (dist < best) { best = dist; result = station; }
+        }
+        foreach (var station in _game.Strategy.Installations)
+        {
+            if (!station.Alive || _game.Rules.Allied(station.Team,team)) continue;
+            float distance = position.DistanceSquaredTo(station.Position);
+            if (distance < best) { best = distance; result = station; }
+        }
+        return result;
+    }
+    public ICombatTarget? FindFollowUp(ShipController ship)
+    {
+        float range = Mathf.Max(800,ship.WeaponRange * 1.5f);
+        var world = _game.World;
+        return world.Nearby(ship.Position,range).Cast<ICombatTarget>().Concat(world.Bases).Concat(_game.Strategy.Installations)
+            .Where(target => target.Alive && !_game.Rules.Allied(target.Team,ship.Team) &&
+                target.GlobalPosition.DistanceSquaredTo(ship.Position) <= range * range && world.CanSee(ship.Team,target.GlobalPosition))
+            .MinBy(target =>
+            {
+                int focused = world.Nearby(target.GlobalPosition,range).Count(other => other.Team == ship.Team && other.AttackTarget == target);
+                return target.GlobalPosition.DistanceTo(ship.Position) + focused * 155;
+            });
+    }
+    public override void _PhysicsProcess(double delta)
+    {
+        if (_game == null || _game.Finished) return;
+        float dt = (float)delta; _targetClock -= dt;
+        bool retarget = _targetClock <= 0;
+        if (retarget) _targetClock = .23f;
+        foreach (var ship in _game.World.Ships.ToArray())
+        {
+            if (!ship.Alive) continue;
+            if (retarget) ship.AutoTarget = FindTarget(ship.Team, ship.GlobalPosition, ship.Order == OrderKind.AttackMove ? 610 : ship.WeaponRange + 80);
+            var target = ship.AttackTarget is { Alive: true } ? ship.AttackTarget : ship.AutoTarget;
+            foreach (var module in ship.Weapons)
+            {
+                var def = module.Definition; module.Cooldown -= dt;
+                if (ship.Resupplying && ModuleCatalog.NeedsAmmo(def.Kind)) continue;
+                if (def.Kind == ModuleKind.Flak && module.Cooldown <= 0 && Intercept(ship,module)) continue;
+                if (def.Damage <= 0 || target is not { Alive: true }) continue;
+                var aim = target.AimPoint(module.GlobalPosition);
+                var offset = aim - module.GlobalPosition;
+                if (offset.Length() > def.Range) continue;
+                float desired = offset.Angle() - ship.Rotation;
+                if (def.Kind is ModuleKind.Turret or ModuleKind.Flak or ModuleKind.Missile)
+                {
+                    module.AimAngle += Mathf.Clamp(Mathf.AngleDifference(module.AimAngle, desired), -dt * 6, dt * 6);
+                    if (Mathf.Abs(Mathf.AngleDifference(module.AimAngle, desired)) > .12f) continue;
+                }
+                else if (Mathf.Abs(Mathf.AngleDifference(module.Placement.Rotation * Mathf.Pi / 2, desired)) > Mathf.DegToRad(def.ArcDegrees / 2)) continue;
+                if (module.Cooldown > 0) continue;
+                if (!Navigation.Clear(_game.World,module.GlobalPosition,aim,0) || !ship.TryConsume(def.Kind)) continue;
+                module.Cooldown = def.Reload / ship.Stats.ReloadBonus;
+                if (def.Kind == ModuleKind.Missile) LaunchMissile(module.GlobalPosition,target,def.Damage,ship.Team);
+                else Fire(module.GlobalPosition, target, aim, def.Damage, ship.Team, def.Kind == ModuleKind.Laser);
+            }
+        }
+        foreach (var station in _game.World.Bases) station.TickDefense(dt);
+        TickMissiles(dt);
+        TickEffects(dt);
+    }
+    public void Fire(Vector2 from, ICombatTarget target, Vector2 aim, float damage, Team team, bool laser)
+    {
+        if (!target.Alive) return;
+        Vector2 hit = aim;
+        bool hitRock = TryAsteroidHit(from,aim,out hit);
+        damage = InterceptShield(team,target,from,ref hit,damage);
+        if (!hitRock && damage > 0)
+        {
+            ReportContact(target,team);
+            hit = target.ReceiveHit(damage, from, aim);
+        }
+        ShotsFired++;
+        AddBeam(from,hit,team,laser ? .22f : .12f,laser ? 3 : 1.7f);
+    }
+    private void AddBeam(Vector2 from,Vector2 to,Team team,float life,float width)
+    {
+        ShowBeam(from,to,team,life,width);
+        _game.Network.Shot(from,to,team,life,width);
+    }
+
+    public void ShowBeam(Vector2 from,Vector2 to,Team team,float life,float width)
+    {
+        if (_game.Network.IsClient) ReplicaBeamsReceived++;
+        _game.Audio.Play(width >= 2 ? SoundCue.Laser : SoundCue.Turret,from);
+        if (_beams.Count >= 512) _beams.RemoveAt(0);
+        _beams.Add(new Beam { A = from,B = to,Color = ModuleCatalog.ColorFor(team),Life = life,Duration = life,Width = width });
+        if (width >= 2)
+        {
+            ShowBurst(to,VisualStyle.Amber,20);
+            AddDebris(to,VisualStyle.Amber,3);
+        }
+        QueueRedraw();
+    }
+    private void ReportContact(ICombatTarget target,Team attacker)
+    {
+        if (_game.Rules.Allied(target.Team,attacker)) return;
+        var at = target.GlobalPosition;
+        _game.Network.Alert(target.Team,TacticalEvent.Battle,at,"Стычка с противником");
+        _game.Network.Alert(attacker,TacticalEvent.Battle,at,"Стычка с противником");
+    }
+    public MissileProjectile LaunchMissile(Vector2 from,ICombatTarget target,float damage,Team team)
+    {
+        var missile = new MissileProjectile { Id = ++_missileId,Position = from,Velocity = (target.GlobalPosition - from).Normalized() * 300,Target = target,Damage = damage,Team = team };
+        Missiles.Add(missile); MissilesLaunched++; ShotsFired++;
+        _game.Audio.Play(SoundCue.Missile,from); return missile;
+    }
+    private bool Intercept(ShipController ship,ShipModule module)
+    {
+        var missile = Missiles.Where(m => m.Hp > 0 && !_game.Rules.Allied(m.Team,ship.Team) && m.Position.DistanceTo(module.GlobalPosition) <= module.Definition.Range
+            && Navigation.Clear(_game.World,module.GlobalPosition,m.Position,0)).OrderBy(m => m.Position.DistanceSquaredTo(module.GlobalPosition)).FirstOrDefault();
+        if (missile == null || !ship.TryConsume(ModuleKind.Flak)) return false;
+        missile.Hp -= module.Definition.Damage;
+        module.AimAngle = (missile.Position - module.GlobalPosition).Angle() - ship.Rotation;
+        module.Cooldown = module.Definition.Reload / ship.Stats.ReloadBonus;
+        AddBeam(module.GlobalPosition,missile.Position,ship.Team,.08f,1);
+        if (missile.Hp <= 0) { MissilesIntercepted++; AddBurst(missile.Position,VisualStyle.Amber,14); }
+        return true;
+    }
+    private void TickMissiles(float dt)
+    {
+        foreach (var missile in Missiles)
+        {
+            if (missile.Hp <= 0) continue;
+            missile.Life -= dt;
+            if (!missile.Target.Alive) { missile.Hp = 0; continue; }
+            Vector2 from = missile.Position;
+            var direction = (missile.Target.GlobalPosition - from).Normalized();
+            missile.Velocity = missile.Velocity.MoveToward(direction * 300,900 * dt);
+            var next = from + missile.Velocity * dt;
+            bool hitRock = TryAsteroidHit(from,next,out var blockedAt);
+            missile.Damage = InterceptShield(missile.Team,missile.Target,from,ref blockedAt,missile.Damage);
+            if (hitRock || missile.Damage <= 0)
+            {
+                AddBurst(blockedAt,hitRock && missile.Damage > 0 ? VisualStyle.Amber : VisualStyle.Cyan,24);
+                missile.Hp = 0;
+                continue;
+            }
+            float hitRadius = missile.Target is ShipController s && s.Shield > 0 ? s.ShieldRadius : missile.Target.Radius;
+            if (Geometry2D.GetClosestPointToSegment(missile.Target.GlobalPosition,from,next).DistanceTo(missile.Target.GlobalPosition) <= hitRadius + 4)
+            {
+                ReportContact(missile.Target,missile.Team);
+                var hit = missile.Target.ReceiveHit(missile.Damage,from,missile.Target.AimPoint(from));
+                AddBurst(hit,VisualStyle.Amber,35); AddDebris(hit,ModuleCatalog.ColorFor(missile.Team),6); missile.Hp = 0;
+            }
+            missile.Position = next;
+        }
+        Missiles.RemoveAll(m =>
+        {
+            if (m.Hp > 0 && m.Life > 0) return false;
+            _trails.Remove(m.Id);
+            return true;
+        });
+    }
+    private bool TryAsteroidHit(Vector2 from,Vector2 to,out Vector2 hit)
+    {
+        hit = to; float best = float.MaxValue; bool found = false;
+        foreach (var rock in _game.World.Asteroids)
+        {
+            if (!TryCircleEntry(from,to,rock.Center,rock.Radius,out float t) || t >= best) continue;
+            best = t; found = true; hit = from.Lerp(to,t);
+        }
+        return found;
+    }
+
+    private float InterceptShield(Team attacker,ICombatTarget target,Vector2 origin,ref Vector2 end,float damage)
+    {
+        if (_game.Rules.Allied(attacker,target.Team) || damage <= 0) return damage;
+        var aim = end;
+        List<(Installation Field,float Entry)>? impacts = null;
+        foreach (var field in _game.Strategy.Installations)
+        {
+            if (!field.Alive || field.Shield <= 0 || !_game.Rules.Allied(field.Team,target.Team)) continue;
+            float radius = field.ShieldRadius, squared = radius * radius;
+            if (origin.DistanceSquaredTo(field.Position) <= squared || target.GlobalPosition.DistanceSquaredTo(field.Position) > squared) continue;
+            if (TryCircleEntry(origin,aim,field.Position,radius,out float entry))
+                (impacts ??= new()).Add((field,entry));
+        }
+        if (impacts == null) return damage;
+        foreach (var (field,entry) in impacts.OrderBy(x => x.Entry))
+        {
+            var contact = origin.Lerp(aim,entry);
+            damage = field.Absorb(damage);
+            AddBurst(contact,VisualStyle.Cyan,25);
+            if (damage > 0) continue;
+            end = contact;
+            break;
+        }
+        return damage;
+    }
+
+    private static bool TryCircleEntry(Vector2 from,Vector2 to,Vector2 center,float radius,out float entry)
+    {
+        var segment = to - from;
+        float length = segment.LengthSquared();
+        var offset = from - center;
+        float c = offset.LengthSquared() - radius * radius;
+        float b = offset.Dot(segment);
+        float discriminant = b * b - length * c;
+        entry = 0;
+        if (length < .0001f || discriminant < 0) return false;
+        if (c > 0) entry = (-b - Mathf.Sqrt(discriminant)) / length;
+        return entry is >= 0 and <= 1;
+    }
+    public void AddDebris(Vector2 at, Color color, int count)
+    {
+        int budget = _game.Settings.EffectsQuality == 0 ? 350 : _game.Settings.EffectsQuality == 1 ? 1000 : 1800;
+        count = Math.Min(count,Math.Max(0,budget - _debris.Count));
+        for (int i = 0; i < count; i++) _debris.Add(new Debris { Position = at, Velocity = Vector2.Right.Rotated(_rng.RandfRange(0, Mathf.Tau)) * _rng.RandfRange(38, 158), Color = i % 2 == 0 ? VisualStyle.Amber : color, Life = _rng.RandfRange(.35f, 1.2f), Angle = _rng.RandfRange(0, 6) });
+    }
+    public void AddBurst(Vector2 at,Color color,float size)
+    {
+        if (_game.Network.IsHosting) _game.Network.Burst(at,color,size);
+        ShowBurst(at,color,size);
+    }
+    public void ShowBurst(Vector2 at,Color color,float size)
+    {
+        _game.Audio.Play(color == VisualStyle.Cyan ? SoundCue.Shield :
+            size >= 55 ? SoundCue.ShipBreak : size >= 24 ? SoundCue.ModuleBreak : SoundCue.Hit,at);
+        if (_bursts.Count >= (_game.Settings.EffectsQuality == 0 ? 40 : 150)) return;
+        float duration = size >= 55 ? .84f : size >= 23 ? .44f : .23f;
+        _bursts.Add(new Burst { At = at,Color = color,Size = size,Life = duration,Duration = duration,Phase = _rng.RandfRange(0,Mathf.Tau) });
+        if (_game.Network.IsClient && size >= 24 && color != VisualStyle.Cyan) AddDebris(at,color,size >= 55 ? 14 : 4);
+    }
+    public override void _Draw()
+    {
+        int quality = _game.Settings.EffectsQuality;
+        var viewport = GetViewportRect().Size / _game.Camera.Zoom;
+        var visible = new Rect2(_game.Camera.Position - viewport / 2,viewport).Grow(145);
+        bool detailed = quality > 0 && _game.Camera.Zoom.X > .24f;
+        foreach (var (id,missile) in _replicaMissiles) DrawMissile(id,missile.Position,missile.Velocity,missile.Team);
+        foreach (var missile in Missiles)
+            DrawMissile(missile.Id,missile.Position,missile.Velocity,missile.Team);
+        foreach (var beam in _beams)
+        {
+            if (!visible.HasPoint(beam.A) && !visible.HasPoint(beam.B) && !visible.Intersects(new Rect2(beam.A,beam.B - beam.A).Abs())) continue;
+            float fade = beam.Life / beam.Duration;
+            if (detailed && fade > .55f)
+            {
+                VisualStyle.Glow(this,beam.A,20 * fade,VisualStyle.Amber,.86f);
+                DrawCircle(beam.A,3.8f * fade,Colors.White);
+            }
+            if (beam.Width < 2)
+            {
+                var head = beam.A.Lerp(beam.B,1 - fade);
+                var tail = head.MoveToward(beam.A,beam.Width < 1.5f ? 18 : 42);
+                if (detailed) DrawLine(tail,head,new Color(beam.Color,.27f),6,true);
+                DrawLine(tail,head,beam.Color,2.7f,true);
+                DrawLine(head.Lerp(tail,.38f),head,Colors.White,1.3f,true);
+                if (detailed) VisualStyle.Glow(this,head,10,beam.Color,.66f);
+                continue;
+            }
+            if (detailed) DrawLine(beam.A,beam.B,new Color(beam.Color,fade * .19f),beam.Width * 5,true);
+            DrawLine(beam.A, beam.B, new Color(beam.Color, fade * .33f), beam.Width * 2.5f, true);
+            DrawLine(beam.A, beam.B, new Color(beam.Color, beam.Life / beam.Duration), beam.Width, true);
+            DrawLine(beam.A,beam.B,new Color(Colors.White,fade),beam.Width * .47f,true);
+            if (detailed) VisualStyle.Glow(this,beam.B,25,beam.Color,fade);
+            DrawCircle(beam.B, 4 * beam.Life / beam.Duration, beam.Color);
+        }
+        foreach (var d in _debris)
+        {
+            if (!visible.HasPoint(d.Position)) continue;
+            var tail = d.Velocity * .075f + Vector2.Right.Rotated(d.Angle) * 2;
+            DrawLine(d.Position,d.Position - tail,new Color(d.Color,Mathf.Min(1,d.Life * 1.7f)),1.6f,true);
+        }
+        foreach (var b in _bursts)
+        {
+            if (b.Size < 145 && !visible.HasPoint(b.At)) continue;
+            float fade = b.Life / b.Duration, progress = 1 - fade;
+            float size = Mathf.Min(b.Size,118);
+            bool shield = b.Color == VisualStyle.Cyan;
+            var hot = shield ? VisualStyle.Cyan : VisualStyle.Amber;
+            float wave = b.Size * (1 - .92f * fade * fade);
+            if (quality > 0) VisualStyle.Glow(this,b.At,size * (1 + progress),hot,fade * .76f);
+            if (shield || b.Size >= 22)
+                DrawArc(b.At,wave,0,Mathf.Tau,44,new Color(shield ? hot : b.Color,fade * .9f),2 * fade + .6f,true);
+            if (detailed)
+            {
+                int rays = b.Size < 23 ? 4 : quality == 2 ? 13 : 8;
+                for (int i = 0; i < rays; i++)
+                {
+                    var d = Vector2.Right.Rotated(b.Phase + i * 2.39996f);
+                    var offset = d * size * (.14f + progress) * (.54f + .18f * (i % 4));
+                    DrawLine(b.At + offset * (.52f + .45f * progress),b.At + offset,new Color(hot,fade),1.6f,true);
+                    if (b.Size >= 35 && !shield && i % 2 == 0)
+                    {
+                        var center = b.At + offset * .42f;
+                        DrawCircle(center,size * (.07f + .12f * progress),new Color(.19f,.2f,.26f,.55f * fade));
+                        VisualStyle.Glow(this,center,size * .34f,new Color("ff7533"),fade * fade);
+                    }
+                }
+            }
+            DrawCircle(b.At,size * .21f * fade,new Color(hot,fade));
+            DrawCircle(b.At,size * .15f * fade,new Color(Colors.White,fade));
+        }
+    }
+    private void DrawMissile(int id,Vector2 at,Vector2 velocity,Team team)
+    {
+        var direction = velocity.Normalized();
+        var color = ModuleCatalog.ColorFor(team);
+        var exhaust = at - direction * 6;
+        if (_game.Settings.EffectsQuality > 0)
+        {
+            if (!_trails.TryGetValue(id,out var trail)) _trails[id] = trail = new Trail();
+            trail.Sample(exhaust);
+            trail.Draw(this,exhaust,color);
+            VisualStyle.Glow(this,exhaust,16,VisualStyle.Amber,.84f);
+        }
+        DrawLine(exhaust - direction * 15,exhaust,VisualStyle.Amber,2.5f,true);
+        DrawLine(exhaust,at + direction * 6,VisualStyle.Navy,5,true);
+        DrawLine(exhaust,at + direction * 5,color,3.5f,true);
+        DrawLine(at + direction,at + direction * 6,Colors.White,2.5f,true);
+    }
+}

@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 5
+DisplayName = "Батарея"
+HitPoints = 80.0
+Mass = 10.0
+Cost = 45
+Description = "100 энергии, восстановление 16/с. Лазер тратит 14 за выстрел; щит — 1 за 3 HP. Также +12% к темпу огня (до +72%)."

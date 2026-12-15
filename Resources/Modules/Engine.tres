@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 2
+DisplayName = "Двигатель"
+HitPoints = 75.0
+Mass = 8.0
+Cost = 32
+Thrust = 1800.0
+Description = "Даёт тягу. Чем меньше масса на двигатель, тем быстрее корабль."

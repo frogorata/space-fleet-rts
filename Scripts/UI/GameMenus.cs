@@ -1,0 +1,391 @@
+using Godot;
+using System.Linq;
+
+namespace SpaceFleet;
+
+/// <summary>Full-screen front-end screens and a small pause card that leaves the battlefield interactive.</summary>
+public partial class GameMenus : CanvasLayer
+{
+    private GameManager _game = null!;
+    private Control _root = null!, _full = null!;
+    private PanelContainer _pause = null!;
+    private ColorRect? _reconnect;
+    private Label _reconnectStatus = null!;
+    private int _lastSeconds = -1;
+    public string CurrentScreen { get; private set; } = "Game";
+    public bool PauseMenuVisible => _pause.Visible;
+    private bool _settingsFromMain;
+    private int _selectedLevel;
+    public void Initialize(GameManager game)
+    {
+        _game = game; _selectedLevel = game.Level.Id; Layer = 40;
+        _root = new Control { Theme = UiKit.MakeTheme(),MouseFilter = Control.MouseFilterEnum.Ignore }; AddChild(_root); UiKit.Fill(_root);
+        _full = new Control(); _root.AddChild(_full); UiKit.Fill(_full); _full.Hide();
+        _pause = new PanelContainer { OffsetLeft = 24,OffsetTop = 174,OffsetRight = 350,OffsetBottom = 530 }; _root.AddChild(_pause);
+        _pause.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","b5cdec",14,20));
+        var column = UiKit.Column(10); _pause.AddChild(column);
+        column.AddChild(UiKit.Label("Пауза",27));
+        column.AddChild(UiKit.Label("Камера и интерфейс доступны",13,UiKit.Muted));
+        column.AddChild(game.Settings.Keys.Button("Продолжить",ShortcutId.Pause,game.TogglePause,true));
+        column.AddChild(UiKit.Button("Настройки",ShowSettings));
+        column.AddChild(UiKit.Button("Перезапустить уровень",game.Restart));
+        column.AddChild(UiKit.Button("Главное меню",game.ReturnToMainMenu));
+        _pause.Hide();
+    }
+    private VBoxContainer FullPanel(Vector2 size)
+    {
+        UiKit.Clear(_full); _full.Show(); _pause.Hide();
+        var backdrop = new MenuBackdrop(); _full.AddChild(backdrop); UiKit.Fill(backdrop);
+        var center = new CenterContainer(); _full.AddChild(center); UiKit.Fill(center);
+        var panel = new PanelContainer { CustomMinimumSize = size }; panel.AddThemeStyleboxOverride("panel",UiKit.Box("ffffffed","d6e3f3",20,30)); center.AddChild(panel);
+        var column = UiKit.Column(18); panel.AddChild(column); return column;
+    }
+    public void ShowMain()
+    {
+        CurrentScreen = "Main"; _game.Hud.SetGameVisible(false); _game.SetModal(true);
+        var column = FullPanel(new Vector2(1080,650));
+        var body = UiKit.Row(40); column.AddChild(body);
+        var left = UiKit.Column(14); left.CustomMinimumSize = new Vector2(390,0); body.AddChild(left);
+        left.AddChild(UiKit.Label("SPACE\nFLEET",62));
+        var play = UiKit.Button("Играть",ShowPlayModes,true); play.CustomMinimumSize = new Vector2(0,46); left.AddChild(play);
+        left.AddChild(UiKit.Button("Конструктор",() => { _full.Hide(); CurrentScreen = "Hangar"; _game.Hud.OpenHangar(); }));
+        left.AddChild(UiKit.Button("Настройки",ShowSettings)); left.AddChild(UiKit.Button("Выход",() => _game.QuitGame()));
+        left.AddChild(UiKit.Label($"ALPHA  {GameManager.VersionLabel}",14,UiKit.Muted));
+        var right = UiKit.Column(14); right.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; body.AddChild(right);
+        var level = LevelCatalog.Get(_selectedLevel).StrategicCopy();
+        var preview = new LevelPreview { Level = level,CustomMinimumSize = new Vector2(500,310) }; right.AddChild(preview);
+        right.AddChild(UiKit.Label(level.Title,26));
+        var description = UiKit.Label(level.Description,15,UiKit.Muted); description.AutowrapMode = TextServer.AutowrapMode.WordSmart; description.CustomMinimumSize = new Vector2(490,0); right.AddChild(description);
+    }
+    public void ShowPlayModes()
+    {
+        CurrentScreen = "PlayModes";
+        var body = FullPanel(new Vector2(540,370));
+        body.AddChild(UiKit.Label("Играть",30));
+        var campaign = UiKit.Button("Сюжетный режим · в разработке",() => {});
+        campaign.Disabled = true;
+        body.AddChild(campaign);
+        body.AddChild(UiKit.Button("Песочница",() => OpenSetup(true)));
+        body.AddChild(UiKit.Button("Сражение",ShowSetup));
+        body.AddChild(UiKit.Button("Мультиплеер",ShowMultiplayer,true));
+        body.AddChild(UiKit.Button("Назад",ShowMain));
+    }
+
+    public void ShowSetup() => OpenSetup(false);
+
+    private void OpenSetup(bool sandbox)
+    {
+        CurrentScreen = "Setup";
+        var body = FullPanel(new Vector2(990,650));
+        var room = new RoomSetup();
+        body.AddChild(room);
+        room.Initialize(_game,this,_selectedLevel,false,sandbox);
+    }
+
+    public void SetSelectedMap(int map) => _selectedLevel = map;
+
+    public void ShowCodeLobby()
+    {
+        CurrentScreen = "OnlineLobby";
+        var body = FullPanel(new Vector2(990,650));
+        var room = new RoomSetup();
+        body.AddChild(room);
+        room.Initialize(_game,this,_selectedLevel,true);
+    }
+
+    public void ShowMultiplayer()
+    {
+        CurrentScreen = "Multiplayer";
+        var body = FullPanel(new Vector2(580,365));
+        body.AddChild(UiKit.Label("Мультиплеер",30));
+        body.AddChild(UiKit.Button("Создать через Playit",HostTunnel,true));
+        body.AddChild(UiKit.Button("Создать комнату",HostOnThisPc));
+        body.AddChild(UiKit.Button("Войти по коду",() => Connect(ConnectionKind.Code)));
+        body.AddChild(UiKit.Button("Прямое подключение",() => Connect(ConnectionKind.Direct)));
+        body.AddChild(UiKit.Button("Создать на выделенном сервере",() => Connect(ConnectionKind.Create)));
+        _hostStatus = UiKit.Label("",14,UiKit.Muted);
+        _hostStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        body.AddChild(_hostStatus);
+        body.AddChild(UiKit.Button("Назад",ShowPlayModes));
+    }
+
+    private enum ConnectionKind { Create, Code, Direct }
+    private Window? _connectionDialog;
+    private System.Action? _pollConnection;
+    private Label? _hostStatus;
+
+    private MatchRules NewOnlineRules() => new(_selectedLevel,MatchMode.Attrition,true,Seats: MatchSeats.Custom,
+        Positions: new[] { new MatchSlot(0,-1),new MatchSlot(1,-1) });
+
+    private void HostOnThisPc()
+    {
+        if (_game.Network.HostLocalRoom(NewOnlineRules(),mapRouter:DisplayServer.GetName() != "headless")) ShowCodeLobby();
+        else if (_hostStatus != null) _hostStatus.Text = _game.Network.Status;
+    }
+
+    private void HostTunnel()
+    {
+        var dialog = new ConfirmationDialog
+        {
+            Name = "TunnelDialog",Title = "Сервер на этом ПК · Playit",Theme = _root.Theme,
+            DialogHideOnOk = false, Exclusive = true
+        };
+        StyleDialog(dialog);
+        _connectionDialog = dialog; AddChild(dialog);
+        var body = UiKit.Column(10); dialog.AddChild(body);
+        body.AddChild(UiKit.Label("Запустите агент Playit и направьте UDP на 127.0.0.1:24731.\nВставьте публичный адрес туннеля с внешним портом.",15));
+        var address = new LineEdit { Name = "TunnelAddress",Text = _game.Settings.HostTunnel,MaxLength = 220,
+            PlaceholderText = "Домен:порт из Playit",CustomMinimumSize = new Vector2(460,38) };
+        body.AddChild(address);
+        var status = UiKit.Label("",14,UiKit.Muted); body.AddChild(status);
+        var button = dialog.GetOkButton();
+        button.Text = "Создать комнату";
+        void Validate(string value)
+        {
+            button.Disabled = !MatchNetwork.ValidTunnel(value.Trim());
+            status.Text = button.Disabled ? "Нужен внешний адрес, например server.example.org:32541" :
+                "Первый раз отправьте другу полное приглашение.";
+        }
+        void Start()
+        {
+            if (button.Disabled) return;
+            string endpoint = address.Text.Trim();
+            if (!_game.Network.HostLocalRoom(NewOnlineRules(),mapRouter:false,tunnel:endpoint))
+            { status.Text = _game.Network.Status; return; }
+            _game.Settings.HostTunnel = endpoint;
+            _game.Settings.Save();
+            DismissConnection(false);
+            ShowCodeLobby();
+        }
+        Validate(address.Text);
+        address.TextChanged += Validate;
+        address.TextSubmitted += _ => Start();
+        dialog.Confirmed += Start;
+        dialog.Canceled += () => DismissConnection(true);
+        dialog.PopupCentered(); address.GrabFocus();
+    }
+
+    private string DefaultServer()
+    {
+        string path = OS.GetExecutablePath().GetBaseDir().PathJoin("online-server.txt");
+        if (FileAccess.FileExists(path))
+            return FileAccess.GetFileAsString(path).Split('\n')[0].Trim();
+        return OS.GetEnvironment("SPACE_FLEET_SERVER").Trim();
+    }
+
+    private void DismissConnection(bool cancel)
+    {
+        _connectionDialog?.QueueFree(); _connectionDialog = null; _pollConnection = null;
+        if (cancel) _game.Network.Close();
+    }
+
+    private void Connect(ConnectionKind kind)
+    {
+        var network = _game.Network;
+        bool direct = kind == ConnectionKind.Direct;
+        bool create = kind == ConnectionKind.Create;
+        string bundled = DefaultServer();
+        string configured = direct ? "" : string.IsNullOrWhiteSpace(_game.Settings.OnlineServer) ? bundled : _game.Settings.OnlineServer;
+        var dialog = new ConfirmationDialog
+        {
+            Name = "ConnectionDialog",DialogHideOnOk = false, Exclusive = true, Theme = _root.Theme,
+            Title = direct ? "Подключение по адресу" : create ? "Создать комнату" : "Войти по коду"
+        };
+        StyleDialog(dialog);
+        _connectionDialog = dialog; AddChild(dialog);
+        var body = UiKit.Column(8);
+        dialog.AddChild(body);
+        var code = new LineEdit { Name = "RoomCode",PlaceholderText = "Приглашение или код",MaxLength = 256,
+            CustomMinimumSize = new Vector2(390,36),Visible = !direct && !create };
+        body.AddChild(code);
+        var address = new LineEdit { Name = "ServerAddress",Text = configured,PlaceholderText = direct ? "IP-адрес или имя хоста" : "Адрес выделенного сервера",
+            CustomMinimumSize = new Vector2(390,36), Visible = direct };
+        body.AddChild(address);
+        if (!direct)
+            body.AddChild(UiKit.Button("Настройки сервера",() => { address.Visible = !address.Visible; if (address.Visible) address.GrabFocus(); }));
+        var status = UiKit.Label("",14,UiKit.Muted);
+        status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        status.CustomMinimumSize = new Vector2(390,20);
+        body.AddChild(status);
+        var submit = dialog.GetOkButton();
+        submit.Text = direct ? "Подключиться" : create ? "Создать" : "Войти";
+        void SetValidation()
+        {
+            submit.Disabled = network.Connecting ||
+                (!direct && !create && !MatchNetwork.TryInvitation(code.Text,out _,out _)) ||
+                (direct && (network.DirectLobbyConnected || !MatchNetwork.TryEndpoint(address.Text,out _,out _)));
+        }
+        bool submitted = false;
+        string submittedEndpoint = "";
+        void Submit()
+        {
+            if (submit.Disabled) return;
+            string endpoint = address.Text.Trim(), roomCode = "";
+            if (!direct && !create)
+            {
+                if (!MatchNetwork.TryInvitation(code.Text,out var inviteEndpoint,out roomCode)) return;
+                if (inviteEndpoint.Length != 0) endpoint = inviteEndpoint;
+            }
+            if (!MatchNetwork.TryEndpoint(endpoint,out _,out _))
+            {
+                status.Text = endpoint.Length == 0 && !direct
+                    ? "Вставьте приглашение целиком или задайте адрес общего сервера для короткого кода."
+                    : "Проверьте адрес сервера и порт.";
+                return;
+            }
+            if (direct) network.Join(endpoint);
+            else
+            {
+                submittedEndpoint = endpoint;
+                network.OpenOnline(endpoint,create ? NewOnlineRules() : null,roomCode);
+            }
+            submitted = true;
+            SetValidation();
+        }
+        code.TextChanged += _ => SetValidation();
+        address.TextChanged += _ => SetValidation();
+        code.TextSubmitted += _ => Submit();
+        address.TextSubmitted += _ => Submit();
+        dialog.Confirmed += Submit;
+        dialog.Canceled += () => DismissConnection(true);
+        _pollConnection = () =>
+        {
+            if (!submitted) return;
+            if (!direct && network.LobbyReady)
+            {
+                if (submittedEndpoint == address.Text.Trim() || MatchNetwork.ValidTunnel(submittedEndpoint))
+                {
+                    _game.Settings.OnlineServer = submittedEndpoint == bundled ? "" : submittedEndpoint;
+                    _game.Settings.Save();
+                }
+                DismissConnection(false);
+                ShowCodeLobby();
+                return;
+            }
+            if (network.InMatch) { DismissConnection(false); return; }
+            status.Text = network.Status;
+            SetValidation();
+        };
+        if (create)
+        {
+            address.Visible = true;
+            status.Text = configured.Length == 0 ? "Укажите адрес запущенного выделенного сервера." :
+                "Проверьте адрес выделенного сервера перед созданием.";
+        }
+        else if (!direct)
+            status.Text = configured.Length > 0 ? $"Сервер для короткого кода · {configured}" : "При первом входе вставьте приглашение целиком.";
+        SetValidation();
+        dialog.PopupCentered();
+        if (!direct && !create) code.GrabFocus();
+        if (direct || create) address.GrabFocus();
+    }
+
+    private static void StyleDialog(ConfirmationDialog dialog)
+    {
+        var theme = (Theme)dialog.Theme.Duplicate();
+        var frame = UiKit.Box("ffffff","b5cdec",8,15);
+        frame.ExpandMarginTop = 34;
+        theme.SetStylebox("embedded_border","Window",frame);
+        theme.SetStylebox("embedded_unfocused_border","Window",frame);
+        theme.SetColor("title_color","Window",ModuleCatalog.Ink);
+        theme.SetStylebox("panel","AcceptDialog",UiKit.Box("ffffff","b5cdec",8,15));
+        theme.SetColor("font_placeholder_color","LineEdit",UiKit.Muted);
+        dialog.Theme = theme;
+        dialog.GetCancelButton().Text = "Отмена";
+    }
+    public void ShowLevels()
+    {
+        CurrentScreen = "Levels"; _game.SetModal(true);
+        var body = FullPanel(new Vector2(1080,660)); body.AddChild(UiKit.Label("Выберите сектор",32));
+        body.AddChild(UiKit.Label("Четыре сектора: разные маршруты, астероиды и экономика.",15,UiKit.Muted));
+        var row = UiKit.Row(12); body.AddChild(row);
+        for (int id = 1; id <= LevelCatalog.Count; id++)
+        {
+            int choice = id; var level = LevelCatalog.Get(id);
+            var card = new PanelContainer { CustomMinimumSize = new Vector2(246,430) }; card.AddThemeStyleboxOverride("panel",UiKit.Box(id == _selectedLevel ? "edf5ff" : "f8faff",id == _selectedLevel ? "8eb7eb" : "dce5f0",12,14)); row.AddChild(card);
+            var col = UiKit.Column(12); card.AddChild(col);
+            col.AddChild(new LevelPreview { Level = level,CustomMinimumSize = new Vector2(218,160) });
+            col.AddChild(UiKit.Label($"0{id} / {level.Title}",17));
+            col.AddChild(UiKit.Label($"{level.PointCount} точек\nДоход: {level.BaseIncome:0} + {level.PointIncome:0} / точка",14,ModuleCatalog.Blue));
+            col.AddChild(DifficultyChoice(id));
+            var text = UiKit.Label(level.Description,14,UiKit.Muted); text.AutowrapMode = TextServer.AutowrapMode.WordSmart; text.CustomMinimumSize = new Vector2(218,115); col.AddChild(text);
+            col.AddChild(UiKit.Button("Выбрать",() => { _selectedLevel = choice; GameManager.SelectedLevelId = choice; ShowMain(); },id == _selectedLevel));
+        }
+        body.AddChild(UiKit.Button("Назад",ShowMain));
+    }
+    public void ShowSettings()
+    {
+        _settingsFromMain = _game.MainMenuOpen || CurrentScreen is "Main" or "Levels";
+        CurrentScreen = "Settings"; _game.SetModal(true);
+        var body = FullPanel(new Vector2(760,620)); var settings = new SettingsPanel(); body.AddChild(settings); settings.Initialize(_game,BackFromSettings);
+    }
+    private OptionButton DifficultyChoice(int level)
+    {
+        var choice = new OptionButton { Name = $"Difficulty{level}",FocusMode = Control.FocusModeEnum.None,TooltipText = "Сложность противника для этой карты" };
+        foreach (string label in new[] { "Лёгкий ИИ","Средний ИИ","Сложный ИИ" }) choice.AddItem(label);
+        choice.Select(_game.Settings.GetDifficulty(level));
+        choice.ItemSelected += value => { _game.Settings.SetDifficulty(level,(int)value); _game.Settings.Save(); };
+        return choice;
+    }
+    private void BackFromSettings()
+    {
+        _game.Settings.Save(); if (_settingsFromMain) ShowMain(); else CloseToMatch();
+    }
+    public void CloseToMatch()
+    {
+        _full.Hide(); CurrentScreen = "Game"; _game.SetModal(false); _game.Hud.SetGameVisible(true); GetViewport().GuiReleaseFocus(); SyncPause();
+    }
+    public bool HandleEscape()
+    {
+        if (_connectionDialog != null) { DismissConnection(true); return true; }
+        if (CurrentScreen == "Settings") { BackFromSettings(); return true; }
+        if (CurrentScreen == "OnlineLobby") { _game.Network.Close(); ShowMultiplayer(); return true; }
+        if (CurrentScreen == "Hangar") { _game.Hud.CloseModal(); return true; }
+        if (CurrentScreen is "Levels" or "PlayModes") { ShowMain(); return true; }
+        if (CurrentScreen is "Setup" or "Multiplayer") { ShowPlayModes(); return true; }
+        return CurrentScreen == "Main";
+    }
+    public void SyncPause() => _pause.Visible = _game.ManualPause && !_game.ModalOpen && !_game.Finished && !_game.MainMenuOpen && CurrentScreen == "Game";
+    private void UpdateReconnect()
+    {
+        var network = _game.Network;
+        if (!network.Reconnecting)
+        {
+            _reconnect?.Hide();
+            return;
+        }
+        if (_reconnect == null)
+        {
+            _reconnect = new ColorRect { Name = "Reconnect",Color = new Color("060e1e9c"),MouseFilter = Control.MouseFilterEnum.Stop };
+            _root.AddChild(_reconnect); UiKit.Fill(_reconnect);
+            GetViewport().GuiReleaseFocus();
+            var center = new CenterContainer(); _reconnect.AddChild(center); UiKit.Fill(center);
+            var panel = new PanelContainer { CustomMinimumSize = new Vector2(448,0) };
+            panel.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","b5cdec",14,24));
+            center.AddChild(panel);
+            var column = UiKit.Column(14); panel.AddChild(column);
+            column.AddChild(UiKit.Label("Связь с сервером потеряна",23));
+            _reconnectStatus = UiKit.Label("",16,UiKit.Muted); column.AddChild(_reconnectStatus);
+            column.AddChild(UiKit.Button("Выйти в главное меню",_game.ReturnToMainMenu));
+        }
+        if (!_reconnect.Visible)
+        {
+            _reconnect.Show();
+            GetViewport().GuiReleaseFocus();
+        }
+        int seconds = network.SecondsLeft;
+        if (_lastSeconds == seconds) return;
+        _lastSeconds = seconds;
+        _reconnectStatus.Text = seconds > 0
+            ? $"Возвращаемся в матч · осталось {seconds / 60}:{seconds % 60:00}\nМатч продолжается. Приказы временно недоступны."
+            : "Не удалось вернуться за две минуты.\nПроверьте связь и доступность сервера.";
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_game == null) return;
+        UpdateReconnect();
+        SyncPause();
+        _pollConnection?.Invoke();
+    }
+}

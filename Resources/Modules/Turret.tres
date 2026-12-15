@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 3
+DisplayName = "Турель"
+HitPoints = 90.0
+Mass = 12.0
+Cost = 65
+Damage = 20.0
+Reload = 0.85
+Range = 330.0
+Description = "Поворот на 360°. Требуется блок боезапаса: 1 ед. за выстрел. Крепится к корпусу или броне."

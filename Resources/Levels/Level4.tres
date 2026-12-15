@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/LevelDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Id = 4
+Title = "Пояс Ориона"
+Description = "Большой сектор с семью узлами, разорванными поясами астероидов и космической пылью. Контролируйте проходы и берегите линии снабжения."
+MapSize = Vector2(6400, 4000)
+PointCount = 7
+StartingResources = 1600
+BaseIncome = 20.0
+PointIncome = 16.0
+BaseHp = 8500.0
+CaptureSeconds = 9.0
+ProductionSpeed = 1.25
+AiDecisionSeconds = 3.2
+AiProductionSeconds = 1.4
+AiAttackAfter = 75.0
+AiHeavyAfter = 85.0
+AiGroupSize = 3
+AiPowerRatio = 1.1
+AiExpansionAfter = 110.0

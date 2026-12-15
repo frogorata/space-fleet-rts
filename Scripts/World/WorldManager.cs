@@ -1,0 +1,318 @@
+using Godot;
+using System;
+using System.Linq;
+using System.Collections.Generic;
+
+namespace SpaceFleet;
+
+public partial class WorldManager : Node2D
+{
+    [Signal] public delegate void ShipyardsChangedEventHandler();
+    public const int ExtraYardCost = 2000;
+    public const float YardBuildRadius = 650;
+    public Vector2 MapSize => _game.Level.MapSize;
+    public List<ShipController> Ships { get; } = new();
+    public List<BaseStation> Bases { get; } = new();
+    public List<CapturePoint> Points { get; } = new();
+    public List<Shipyard> Yards { get; } = new();
+    public List<Asteroid> Asteroids { get; } = new();
+    public List<Installation> Installations => _game.Strategy.Installations;
+    internal ModuleAtlas? Atlas { get; private set; }
+    public List<RepairDock> RepairDocks { get; } = new();
+    public float MaxShipRadius { get; private set; } = 50;
+    private readonly Dictionary<Vector2I, List<ShipController>> _spatial = new();
+    private readonly PackedScene _shipScene = GD.Load<PackedScene>("res://Scenes/Ship.tscn");
+    private GameManager _game = null!;
+    private int _serial;
+    private ulong _routeFrame;
+    private int _routeSearches;
+
+    public bool TryScheduleRoute()
+    {
+        // Physics can run several steps before the next displayed frame.
+        ulong frame = Engine.GetProcessFrames();
+        if (_routeFrame != frame) { _routeFrame = frame; _routeSearches = 0; }
+        if (_routeSearches >= 2) return false;
+        _routeSearches++;
+        return true;
+    }
+    public void Initialize(GameManager game)
+    {
+        _game = game; ProcessPhysicsPriority = 100;
+        if (DisplayServer.GetName() != "headless")
+        {
+            Atlas = new ModuleAtlas();
+            AddChild(Atlas);
+            Atlas.Initialize(game.Rules.PositionCount);
+        }
+        for (int side = 0; side < game.Rules.PositionCount; side++)
+        {
+            var team = (Team)side;
+            var station = GD.Load<PackedScene>("res://Scenes/Base.tscn").Instantiate<BaseStation>();
+            station.Initialize(game, team, game.Rules.StartAt(game.Level,side));
+            Bases.Add(station); AddChild(station);
+            var yard = new Shipyard();
+            if (game.Rules.Strategic)
+            {
+                yard.Initialize(game,team,station.Position,number:0,tier:0);
+                station.Production = yard;
+            }
+            else
+            {
+                yard.Initialize(game, team, station.Position + new Vector2(side == 0 ? 150 : -150, 185),1);
+                Yards.Add(yard);
+            }
+            AddChild(yard);
+            if (!game.Rules.Strategic)
+            {
+                var dock = new RepairDock(); dock.Initialize(game,team,station.Position + new Vector2(side == 0 ? 180 : -180,-290)); RepairDocks.Add(dock); AddChild(dock);
+            }
+        }
+        int asteroidId = 0;
+        foreach (var layout in game.Level.AsteroidLayout())
+        {
+            if (Bases.Any(b => b.Position.DistanceTo(layout.Position) < layout.Radius + 680)) continue;
+            var asteroid = new Asteroid(); asteroid.Initialize(layout.Position,layout.Radius,++asteroidId * 19);
+            Asteroids.Add(asteroid); AddChild(asteroid);
+        }
+        var dust = new SpaceDust(); dust.Initialize(game); AddChild(dust);
+        Vector2[] positions = game.Level.CapturePositions();
+        for (int i = 0; i < positions.Length; i++)
+        {
+            int columns = game.Level.Id == 3 ? 5 : 3;
+            var point = new CapturePoint(); point.Initialize(game, positions[i], $"{(char)('A' + i % columns)}{i / columns + 1}");
+            Points.Add(point); AddChild(point);
+        }
+        foreach (var station in Bases)
+            for (int i = 0; i < (game.Rules.Strategic ? 1 : 2); i++)
+                SpawnShip(station.Team,game.Rules.Strategic ? FleetCatalogue.Builder() : BlueprintLibrary.Scout(),
+                    station.Position + Inward(station.Position) * 250 + new Vector2(0,-90 + i * 155));
+        if (game.Rules.Fog)
+        {
+            var fog = new FogOverlay { Game = game, ZIndex = 12,ProcessMode = ProcessModeEnum.Always };
+            AddChild(fog);
+        }
+        RebuildSpatial(); QueueRedraw();
+    }
+    public ShipController SpawnShip(Team team, Blueprint blueprint, Vector2 at, int serial = 0)
+    {
+        var ship = _shipScene.Instantiate<ShipController>();
+        float radius = blueprint.Modules.Select(m => m.Cell.Length() * ModuleCatalog.CellSize + 14).DefaultIfEmpty(14).Max();
+        ship.Initialize(_game, team, blueprint, serial == 0 ? NavigablePosition(at,radius) : at, serial == 0 ? ++_serial : serial);
+        Ships.Add(ship); AddChild(ship); return ship;
+    }
+    public void RemoveShip(ShipController ship)
+    {
+        _game.Strategy.Cancel(ship);
+        Ships.Remove(ship); _game.OnShipLost(ship.Team);
+    }
+    private readonly int[] _yardSerial = Enumerable.Repeat(1,MatchRules.MaxPositions).ToArray();
+    public Vector2 Inward(Vector2 position) => (MapSize / 2 - position).Normalized();
+    public bool Allied(Team a,Team b) => _game.Rules.Allied(a,b);
+    public Shipyard AddYard(Team team,Vector2 at,int tier,int number = 0)
+    {
+        if (number == 0) number = _game.Rules.Strategic ? _yardSerial[(int)team]++ : ++_yardSerial[(int)team];
+        var yard = new Shipyard();
+        yard.Initialize(_game,team,at,number,tier:tier);
+        Yards.Add(yard); AddChild(yard); EmitSignal(SignalName.ShipyardsChanged); return yard;
+    }
+    public void RemoveYard(Shipyard yard)
+    {
+        Yards.Remove(yard); EmitSignal(SignalName.ShipyardsChanged); yard.Hide(); yard.QueueFree();
+    }
+    public bool CanSee(Team team,Vector2 at) => !_game.Rules.Fog ||
+        Bases.Any(b => Allied(b.Team,team) && b.Alive && b.Position.DistanceSquaredTo(at) < 1400 * 1400) ||
+        Nearby(at,1000).Any(s => Allied(s.Team,team)) ||
+        _game.Strategy.Installations.Any(s => Allied(s.Team,team) && s.Alive && s.Position.DistanceSquaredTo(at) < 850 * 850);
+    public ICombatTarget? TargetAt(Team team,Vector2 at)
+    {
+        if (!CanSee(team,at)) return null;
+        return Ships.Cast<ICombatTarget>().Concat(Bases).Concat(_game.Strategy.Installations)
+            .Where(s => !Allied(s.Team,team) && s.Alive && s.GlobalPosition.DistanceTo(at) < s.Radius + 24)
+            .MinBy(s => s.GlobalPosition.DistanceSquaredTo(at));
+    }
+
+    public IEnumerable<(Vector2 Center,float Radius)> Vision(Team team)
+    {
+        foreach (var b in Bases) if (Allied(b.Team,team) && b.Alive) yield return (b.Position,1400);
+        foreach (var s in Ships) if (Allied(s.Team,team) && s.Alive) yield return (s.Position,1000);
+        foreach (var i in _game.Strategy.Installations) if (Allied(i.Team,team) && i.Alive) yield return (i.Position,850);
+    }
+    public IEnumerable<Shipyard> YardsFor(Team team) => Yards.Where(y => y.Team == team);
+    public IEnumerable<Shipyard> ProductionFor(Team team)
+    {
+        if (Bases[(int)team].Production is { } production) yield return production;
+        foreach (var yard in YardsFor(team)) yield return yard;
+    }
+    public string ValidateYardSite(Team team,Vector2 at)
+    {
+        if (YardsFor(team).Count() >= 2) return "У стороны уже есть две верфи.";
+        var station = Bases.First(b => b.Team == team);
+        if (station.Position.DistanceTo(at) > YardBuildRadius) return "Стройте не дальше 650 м от своей базы.";
+        if (ClampPosition(at,80).DistanceSquaredTo(at) > 1) return "Площадка за границей карты.";
+        if (Bases.Any(b => b.Position.DistanceTo(at) < b.Radius + 110) || Yards.Any(y => y.Position.DistanceTo(at) < 165)) return "Слишком близко к другому строению.";
+        if (Nearby(at,230).Any(s => s.Position.DistanceTo(at) < s.Radius + 75)) return "Освободите площадку от кораблей.";
+        if (Points.Any(p => p.Position.DistanceTo(at) < CapturePoint.CaptureRadius + 70)) return "Точка захвата мешает строительству.";
+        if (Asteroids.Any(a => a.Position.DistanceTo(at) < a.Radius + 100)) return "Астероид мешает строительству.";
+        if (RepairDocks.Any(d => d.Position.DistanceTo(at) < RepairDock.BodyRadius + 100)) return "Слишком близко к ремонтной верфи.";
+        return "";
+    }
+    public bool TryBuildYard(Team team,Vector2 at,out string message)
+    {
+        message = ValidateYardSite(team,at);
+        if (message != "" || _game.Finished || _game.MainMenuOpen) return false;
+        if (!_game.Economy.Spend(team,ExtraYardCost)) { message = "Для второй верфи нужно 2000 ресурсов."; return false; }
+        var yard = new Shipyard(); yard.Initialize(_game,team,at,2,10); Yards.Add(yard); AddChild(yard);
+        EmitSignal(SignalName.ShipyardsChanged);
+        AudioService.Instance?.Play(SoundCue.Build,at);
+        message = "Вторая верфь заложена. Строительство: 10 с."; return true;
+    }
+    public override void _PhysicsProcess(double delta)
+    {
+        RebuildSpatial();
+        // Ship traffic is resolved cooperatively; static bodies remain solid physics obstacles.
+        bool moved = false;
+        for (int pass = 0; pass < 6; pass++)
+        {
+            bool overlap = false;
+            foreach (var ship in Ships)
+                foreach (var other in Nearby(ship.Position,ship.Radius + MaxShipRadius + 12,ship.Serial))
+                {
+                    var offset = ship.Position - other.Position; float limit = ship.Radius + other.Radius + 1;
+                    if (offset.LengthSquared() >= limit * limit) continue;
+                    float distance = offset.Length();
+                    var normal = distance < .01f ? Vector2.Right.Rotated(ship.Serial) : offset / distance;
+                    float push = limit - distance;
+                    ship.Position = ResolvePenetration(ship.Position + normal * push * .5f,ship.Radius);
+                    other.Position = ResolvePenetration(other.Position - normal * push * .5f,other.Radius);
+                    overlap = true;
+                }
+            if (!overlap) break;
+            moved = true;
+        }
+        if (moved) RebuildSpatial();
+    }
+
+    public void RebuildSpatial()
+    {
+        MaxShipRadius = Ships.Count == 0 ? 50 : 0;
+        foreach (var bucket in _spatial.Values) bucket.Clear();
+        foreach (var ship in Ships)
+        {
+            if (!ship.Alive) continue;
+            MaxShipRadius = Mathf.Max(MaxShipRadius,ship.Radius);
+            var position = ship.Position;
+            var key = new Vector2I(Mathf.FloorToInt(position.X / 240), Mathf.FloorToInt(position.Y / 240));
+            if (!_spatial.TryGetValue(key, out var bucket)) _spatial[key] = bucket = new();
+            bucket.Add(ship);
+        }
+    }
+    public IEnumerable<ShipController> Nearby(Vector2 at, float radius,int afterSerial = -1)
+    {
+        int x0 = Mathf.FloorToInt((at.X - radius) / 240), x1 = Mathf.FloorToInt((at.X + radius) / 240);
+        int y0 = Mathf.FloorToInt((at.Y - radius) / 240), y1 = Mathf.FloorToInt((at.Y + radius) / 240);
+        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
+            if (_spatial.TryGetValue(new Vector2I(x,y), out var bucket))
+                foreach (var ship in bucket) if (ship.Serial > afterSerial && ship.Alive && at.DistanceSquaredTo(ship.Position) <= radius * radius) yield return ship;
+    }
+    public Vector2 ClampPosition(Vector2 at, float margin = 20) => at.Clamp(Vector2.One * margin, MapSize - Vector2.One * margin);
+    public Vector2 NavigablePosition(Vector2 at,float radius)
+    {
+        at = ClampPosition(at,radius + 5);
+        if (IsClear(at,radius + 12)) return at;
+        for (int ring = 1; ring <= 32; ring++) for (int i = 0; i < 32; i++)
+        {
+            var candidate = ClampPosition(at + Vector2.Right.Rotated(i * Mathf.Tau / 32) * (ring * 28),radius + 5);
+            if (IsClear(candidate,radius + 12)) return candidate;
+        }
+        return at;
+    }
+    public bool IsClear(Vector2 at,float radius)
+    {
+        if (ClampPosition(at,radius) != at) return false;
+        bool Inside(Vector2 center,float size) => center.DistanceSquaredTo(at) < (size+radius)*(size+radius);
+        foreach (var a in Asteroids) if (Inside(a.Center,a.Radius)) return false;
+        foreach (var b in Bases) if (b.Alive && Inside(b.Position,b.Radius)) return false;
+        foreach (var d in RepairDocks) if (Inside(d.Position,RepairDock.BodyRadius)) return false;
+        foreach (var s in Installations) if (s.BlocksMovement && Inside(s.Site,Installation.CollisionRadius)) return false;
+        return true;
+    }
+    public Vector2 ResolvePenetration(Vector2 at,float radius)
+    {
+        for (int pass = 0; pass < 12; pass++)
+        {
+            var before = at;
+            void Push(Vector2 center,float size)
+            {
+                var offset = at - center; float limit = size + radius + 8;
+                if (offset.LengthSquared() < limit * limit) at = center + (offset.LengthSquared() < .01f ? Vector2.Right : offset.Normalized()) * limit;
+            }
+            foreach (var rock in Asteroids) Push(rock.Center,rock.Radius);
+            foreach (var station in Bases) if (station.Alive) Push(station.Position,station.Radius);
+            foreach (var dock in RepairDocks) Push(dock.Position,RepairDock.BodyRadius);
+            foreach (var station in Installations) if (station.BlocksMovement) Push(station.Site,Installation.CollisionRadius);
+            at = ClampPosition(at,radius + 2);
+            if (before == at) return at;
+            if (before.DistanceSquaredTo(at) < .001f) break;
+        }
+        return IsClear(at,radius) ? at : NavigablePosition(at,radius);
+    }
+    public Vector2 FleetSlot(Vector2 desired,float radius,List<(Vector2 Position,float Radius)> reserved)
+    {
+        for (int ring = 0; ring < 24; ring++) for (int i = 0; i < (ring == 0 ? 1 : 24); i++)
+        {
+            var candidate = ClampPosition(desired + Vector2.Right.Rotated(i * Mathf.Tau / 24) * ring * (radius + 25),radius + 15);
+            if (IsClear(candidate,radius + 18) && reserved.All(p => p.Position.DistanceTo(candidate) > p.Radius + radius + 18)) return candidate;
+        }
+        return NavigablePosition(desired,radius + 18);
+    }
+    public bool FindSpawn(Shipyard yard, Blueprint blueprint, out Vector2 position)
+    {
+        float radius = blueprint.Modules.Select(m => new Vector2(m.X, m.Y).Length() * ModuleCatalog.CellSize + 13).Max();
+        for (int ring = 0; ring < 7; ring++)
+        {
+            int count = 10 + ring * 6;
+            for (int i = 0; i < count; i++)
+            {
+                var at = yard.GlobalPosition + Vector2.Right.Rotated(i * Mathf.Tau / count) * (90 + ring * 95);
+                if (ClampPosition(at, radius + 10).DistanceSquaredTo(at) > 1) continue;
+                if (!IsClear(at,radius + 12)) continue;
+                if (Ships.Any(s => s.Alive && s.Position.DistanceTo(at) < s.Radius + radius + 12)) continue;
+                if (Yards.Any(y => y.Position.DistanceTo(at) < 72 + radius)) continue;
+                position = at; return true;
+            }
+        }
+        position = yard.GlobalPosition; return false;
+    }
+    public override void _Draw()
+    {
+        DrawTextureRect(VisualStyle.Background,new Rect2(Vector2.Zero,MapSize),false);
+        VisualStyle.Glow(this,MapSize * new Vector2(.25f,.3f),MapSize.Y * .5f,new Color("b2d7fc"),.12f);
+        VisualStyle.Glow(this,MapSize * new Vector2(.8f,.75f),MapSize.Y * .4f,VisualStyle.Violet,.07f);
+        if (VisualStyle.Dark)
+        {
+            var rng = new RandomNumberGenerator { Seed = 817 + (ulong)_game.Level.Id };
+            for (int i = 0; i < 32; i++)
+            {
+                var at = new Vector2(rng.Randf(),rng.Randf()) * MapSize;
+                var hue = i % 2 == 0 ? new Color("3a76bc") : new Color("7747a7");
+                for (int j = -4; j <= 4; j++)
+                {
+                    var offset = new Vector2(j * 268,j * -142 + rng.RandfRange(-170,170));
+                    VisualStyle.Glow(this,at + offset,rng.RandfRange(360,1240),hue,.052f);
+                }
+            }
+        }
+        Color Grid(int i) => new(VisualStyle.Surface(i % 500 == 0 ? "dce5f0" : "eaf0f7"),VisualStyle.Dark ? .46f : .72f);
+        for (int x = 0; x <= MapSize.X; x += 100) DrawLine(new Vector2(x,0), new Vector2(x,MapSize.Y),Grid(x),x % 500 == 0 ? 1.4f : 1,true);
+        for (int y = 0; y <= MapSize.Y; y += 100) DrawLine(new Vector2(0,y), new Vector2(MapSize.X,y),Grid(y),y % 500 == 0 ? 1.4f : 1,true);
+        DrawRect(new Rect2(Vector2.Zero, MapSize), new Color("aebfd4"), false, 4);
+        var font = ThemeDB.FallbackFont;
+        for (int x = 0; x < Mathf.CeilToInt(MapSize.X / 1000); x++)
+        {
+            DrawString(font, new Vector2(x * 1000 + 35,65), $"SECTOR 0{x + 1}", HorizontalAlignment.Left, -1, 22, new Color("c0cada"));
+            DrawString(font, new Vector2(x * 1000 + 35,MapSize.Y - 40), $"{x * 1000:D4} / FRONTIER", HorizontalAlignment.Left, -1, 16, new Color("b1c0d3"));
+        }
+        DrawDashedLine(new Vector2(MapSize.X / 2,60),new Vector2(MapSize.X / 2,MapSize.Y - 60),new Color("cad8ed"),2,16);
+    }
+}

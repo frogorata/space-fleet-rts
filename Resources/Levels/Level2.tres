@@ -1,0 +1,7 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/LevelDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Id = 2
+Title = "Рубеж"
+Description = "Девять узлов снабжения на трёх направлениях. Маневрируйте флотом и расширяйте производство."

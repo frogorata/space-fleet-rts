@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 7
+DisplayName = "Ракетница"
+HitPoints = 80.0
+Mass = 20.0
+Cost = 110
+Damage = 70.0
+Reload = 2.8
+Range = 670.0
+Description = "Самонаводящаяся ракета: 70 урона, 3 HP, 4 ед. боезапаса. Перехватывается зенитками и разбивается об астероиды."

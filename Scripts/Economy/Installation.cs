@@ -1,0 +1,249 @@
+using Godot;
+using System;
+using System.Linq;
+
+namespace SpaceFleet;
+
+public partial class Installation : Node2D, ICombatTarget
+{
+    public const float BlastRadius = 390;
+    public const float BlastDelay = 5;
+    public int Serial { get; set; }
+    public InstallationKind Kind { get; set; }
+    public Team Team { get; set; }
+    public InstallationUpgrade Upgrade { get; private set; }
+    public InstallationUpgrades.Option? Pending { get; private set; }
+    public float UpgradeRemaining { get; private set; }
+    public float UpgradeProgress => Pending == null ? 0 : 1 - UpgradeRemaining / Pending.Duration;
+    public string Title => UpgradeInfo?.Name ?? StrategicEconomy.NameOf(Kind);
+    public InstallationUpgrades.Option? UpgradeInfo => Array.Find(InstallationUpgrades.For(Kind),option => option.Id == Upgrade);
+    public float Hp { get; set; } = 450;
+    public float MaxHp => Upgrade switch
+    {
+        InstallationUpgrade.MineArmor => 1100,
+        InstallationUpgrade.Yard3 => 1350,
+        InstallationUpgrade.Yard2 or InstallationUpgrade.Repair2 or InstallationUpgrade.Shield2 => 950,
+        InstallationUpgrade.Cannon2 or InstallationUpgrade.Missile2 or InstallationUpgrade.Laser2 => 800,
+        _ when Kind == InstallationKind.Yard1 => 650,
+        _ when Kind == InstallationKind.Station => 580,
+        _ => 450
+    };
+    public float Countdown { get; set; } = -1;
+    public bool Alive => Hp > 0;
+    public float LastDamaged { get; private set; } = -100;
+    public bool NeedsRepair => Alive && Countdown < 0 && Hp < MaxHp;
+    public bool UnderFire => System.Game.Elapsed - LastDamaged < 4;
+    public float RepairStep(float budget)
+    {
+        if (!NeedsRepair || UnderFire || budget <= 0 || System.Game.Network.IsClient) return 0;
+        var economy = System.Game.Economy;
+        double unitCost = SalvageValue * .5 / MaxHp;
+        double cost = Math.Min(economy.Resources(Team),Math.Min(budget,MaxHp-Hp)*unitCost);
+        if (cost <= 0 || !economy.Spend(Team,cost)) return 0;
+        float before = Hp;
+        Hp = Mathf.Min(MaxHp,Hp+(float)(cost/unitCost));
+        QueueRedraw();
+        return Hp-before;
+    }
+    public float Radius => 54;
+    public const float CollisionRadius = 21;
+    public Vector2 Site { get; init; }
+    public bool BlocksMovement => Alive && Yard == null && Dock == null;
+    public float Income => Kind != InstallationKind.Mine || !Alive ? 0 : Upgrade switch
+    {
+        InstallationUpgrade.MineArmor => 12, InstallationUpgrade.MineOutput => 23, _ => 9
+    };
+    public Shipyard? Yard { get; set; }
+    public RepairDock? Dock { get; set; }
+    public StrategicEconomy System { get; set; } = null!;
+    private float _cooldown;
+    public float TurretAngle { get; private set; }
+    private float _shieldCooldown;
+    public float Shield { get; private set; }
+    public float ShieldCapacity => Upgrade switch { InstallationUpgrade.Shield => 900,InstallationUpgrade.Shield2 => 1600,_ => 0 };
+    public float ShieldRadius => FieldRadius(Upgrade);
+    public static float FieldRadius(InstallationUpgrade stage) => stage switch
+    {
+        InstallationUpgrade.Shield => 520, InstallationUpgrade.Shield2 => 720, _ => 0
+    };
+    public int SalvageValue => StrategicEconomy.Price(Kind) + (UpgradeInfo is { } stage
+        ? stage.Cost + (Array.Find(InstallationUpgrades.For(Kind),o => o.Id == stage.Parent)?.Cost ?? 0) : 0);
+
+    public bool Improve(InstallationUpgrade next) => System.Improve(new[] { this },next) == "";
+
+    internal void BeginUpgrade(InstallationUpgrades.Option option)
+    {
+        Pending = option;
+        UpgradeRemaining = option.Duration;
+        QueueRedraw();
+    }
+
+    public bool CancelUpgrade(InstallationUpgrade expected)
+    {
+        if (!Alive || Pending == null || Pending.Id != expected) return false;
+        System.Game.Economy.Refund(Team,(int)(Pending.Cost * (1 - UpgradeProgress)));
+        Pending = null;
+        UpgradeRemaining = 0;
+        QueueRedraw();
+        return true;
+    }
+
+    public bool Rollback()
+    {
+        if (!Alive || Pending != null || UpgradeInfo is not { } current) return false;
+        ChangeUpgrade(current.Parent);
+        System.Game.Economy.Refund(Team,current.Cost / 2);
+        return true;
+    }
+
+    private void ChangeUpgrade(InstallationUpgrade next)
+    {
+        if (Upgrade == next) return;
+        float condition = Hp / MaxHp, previousShieldCapacity = ShieldCapacity;
+        Upgrade = next;
+        Hp = MaxHp * condition;
+        if (previousShieldCapacity == 0) Shield = ShieldCapacity;
+        else Shield = Mathf.Min(Shield,ShieldCapacity);
+        Yard?.SetTier(next == InstallationUpgrade.Yard3 ? 3 : next == InstallationUpgrade.Yard2 ? 2 : 1);
+        System.RefreshDock(this);
+        QueueRedraw();
+    }
+
+    public float Absorb(float damage)
+    {
+        float blocked = Mathf.Min(damage,Shield);
+        Shield -= blocked;
+        _shieldCooldown = 4;
+        QueueRedraw();
+        return damage - blocked;
+    }
+
+    internal void AdvanceUpgrade(float delta)
+    {
+        if (!Alive || Pending == null) return;
+        UpgradeRemaining = Mathf.Max(0,UpgradeRemaining - delta);
+        if (UpgradeRemaining == 0)
+        {
+            var completed = Pending;
+            Pending = null;
+            ChangeUpgrade(completed.Id);
+            System.Game.Network.Notice(Team,$"{Title} · улучшение завершено",SoundCue.Build);
+        }
+        QueueRedraw();
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (System.Game.Finished) return;
+        if (Countdown >= 0)
+        {
+            Countdown -= (float)delta;
+            QueueRedraw();
+            if (Countdown <= 0) System.Blast(this);
+            return;
+        }
+        if (!Alive) return;
+        AdvanceUpgrade((float)delta);
+        if (ShieldCapacity > 0 && Shield < ShieldCapacity)
+        {
+            _shieldCooldown -= (float)delta;
+            if (_shieldCooldown <= 0)
+            {
+                Shield = Mathf.Min(ShieldCapacity,Shield + (Upgrade == InstallationUpgrade.Shield2 ? 100 : 55) * (float)delta);
+                QueueRedraw();
+            }
+        }
+        if (Kind != InstallationKind.Defense) return;
+        _cooldown -= (float)delta;
+        if (_cooldown > 0) return;
+        var (range,damage,reload) = Upgrade switch
+        {
+            InstallationUpgrade.Cannon => (400,17,.24f),
+            InstallationUpgrade.Cannon2 => (465,23,.20f),
+            InstallationUpgrade.Missile => (850,80,2.1f),
+            InstallationUpgrade.Missile2 => (1050,120,1.8f),
+            InstallationUpgrade.Laser => (590,54,.85f),
+            InstallationUpgrade.Laser2 => (690,82,.70f),
+            _ => (450,19,.9f)
+        };
+        var target = System.Game.Combat.FindTarget(Team,Position,range);
+        if (target == null) return;
+        var aim = target.AimPoint(Position);
+        if (!Navigation.Clear(System.Game.World,Position,aim,0)) return;
+        TurretAngle = (aim - Position).Angle();
+        QueueRedraw();
+        _cooldown = reload;
+        if (Upgrade is InstallationUpgrade.Missile or InstallationUpgrade.Missile2)
+            System.Game.Combat.LaunchMissile(Position,target,damage,Team);
+        else System.Game.Combat.Fire(Position,target,aim,damage,Team,Upgrade is InstallationUpgrade.Laser or InstallationUpgrade.Laser2);
+    }
+
+    public Vector2 AimPoint(Vector2 origin) => Position;
+    public Vector2 ReceiveHit(float damage,Vector2 origin,Vector2 aim)
+    {
+        if (!Alive) return Position;
+        if (Kind == InstallationKind.Mine)
+            System.Game.Network.Alert(Team,TacticalEvent.MineAttack,Position,"Шахта под атакой");
+        if (damage > 0) LastDamaged = System.Game.Elapsed;
+        Hp = Mathf.Max(0,Hp - damage);
+        if (!Alive)
+        {
+            var shade = ModuleCatalog.ColorFor(Team);
+            System.Game.Combat.AddBurst(Position,shade,98);
+            System.Game.Combat.AddDebris(Position,shade,24);
+            if (Upgrade == InstallationUpgrade.MineOutput)
+            {
+                Countdown = BlastDelay;
+                var shape = GetNodeOrNull<StaticBody2D>("StructureBody")?.GetChild<CollisionShape2D>(0);
+                shape?.SetDeferred(CollisionShape2D.PropertyName.Disabled,true);
+            }
+            else System.Remove(this);
+        }
+        QueueRedraw();
+        return Position;
+    }
+
+    public void ApplyReplica(MatchSnapshot.StationState state)
+    {
+        ChangeUpgrade(state.Upgrade);
+        Pending = Array.Find(InstallationUpgrades.For(Kind),o => o.Id == state.Pending);
+        UpgradeRemaining = state.Remaining;
+        Hp = state.Health; Countdown = state.Timer; Shield = state.Shield; TurretAngle = state.TurretAngle; QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        if (Countdown >= 0)
+        {
+            float opacity = ((int)(Countdown * 8) % 2 == 0) ? .32f : .15f;
+            var yellow = new Color("ffd451");
+            DrawCircle(Vector2.Zero,BlastRadius,new Color(yellow,opacity));
+            for (int i = 0; i < 32; i++)
+                DrawArc(Vector2.Zero,BlastRadius,i * Mathf.Tau / 32,(i + 1) * Mathf.Tau / 32,5,i % 2 == 0 ? yellow : Colors.Black,9,true);
+            DrawRect(new Rect2(-44,-103,88,36),new Color("141921"));
+            DrawString(ThemeDB.FallbackFont,new Vector2(-34,-76),$"{Mathf.Max(0,Countdown):0.0} с",HorizontalAlignment.Left,-1,25,yellow);
+            return;
+        }
+        if (ShieldCapacity > 0)
+        {
+            float opacity = Shield / ShieldCapacity;
+            DrawCircle(Vector2.Zero,ShieldRadius,new Color(VisualStyle.Cyan,.055f * opacity));
+            DrawArc(Vector2.Zero,ShieldRadius,0,Mathf.Tau,96,new Color(VisualStyle.Cyan,.19f + .5f * opacity),2,true);
+            DrawRect(new Rect2(-40,70,80,6),VisualStyle.Navy);
+            DrawRect(new Rect2(-40,70,80 * opacity,6),VisualStyle.Cyan);
+        }
+        if (Yard == null && Dock == null)
+        {
+            var color = ModuleCatalog.ColorFor(Team);
+            StationPainter.Building(this,Kind,Upgrade,color,TurretAngle,ShieldCapacity > 0 ? Shield / ShieldCapacity : 0);
+            DrawString(ThemeDB.FallbackFont,new Vector2(-120,-68),Title.ToUpperInvariant(),HorizontalAlignment.Center,240,15,ModuleCatalog.Ink);
+        }
+        DrawRect(new Rect2(-40,80,80,5),VisualStyle.Navy);
+        DrawRect(new Rect2(-40,80,80 * Hp / MaxHp,5),ModuleCatalog.ColorFor(Team));
+        if (Pending != null)
+        {
+            DrawRect(new Rect2(-40,89,80,5),VisualStyle.Navy);
+            DrawRect(new Rect2(-40,89,80 * UpgradeProgress,5),VisualStyle.Amber);
+        }
+    }
+}

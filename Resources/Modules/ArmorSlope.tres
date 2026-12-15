@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 13
+DisplayName = "Броня · Скос"
+HitPoints = 200.0
+Mass = 18.0
+Cost = 22
+Description = "Плита со срезом для бортов и плавных переходов. R — поворот."

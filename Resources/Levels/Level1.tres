@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/LevelDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Id = 1
+Title = "Первый контакт"
+Description = "Компактная арена, быстрый доход и спокойный противник. Освойте захват точек и соберите первый флот."
+MapSize = Vector2(2400, 1600)
+PointCount = 3
+StartingResources = 900
+BaseIncome = 18.0
+PointIncome = 12.0
+BaseHp = 4200.0
+CaptureSeconds = 6.0
+ProductionSpeed = 1.2
+AiDecisionSeconds = 7.0
+AiProductionSeconds = 4.0
+AiAttackAfter = 140.0
+AiHeavyAfter = 220.0
+AiGroupSize = 5
+AiPowerRatio = 1.8
+AiExpansionAfter = 360.0

@@ -1,0 +1,582 @@
+using Godot;
+using System;
+using System.Linq;
+using System.Collections.Generic;
+
+namespace SpaceFleet;
+
+public partial class ShipController : CharacterBody2D, ICombatTarget
+{
+    [Signal] public delegate void DestroyedEventHandler(int team);
+    public Team Team { get; private set; }
+    public bool Alive { get; private set; } = true;
+    public float Radius { get; private set; }
+    public string BlueprintName { get; private set; } = "";
+    public Blueprint Design { get; private set; } = null!;
+    internal List<ShipModule> Weapons { get; } = new();
+    public bool HasWeapons => Weapons.Count > 0;
+    public List<ShipModule> Fabricators { get; } = new();
+    public bool CanBuild => Alive && Fabricators.Count != 0;
+    private float _buildPower;
+    public float BuildPower => Alive ? _buildPower : 0;
+    public bool Mounted(ShipModule module) => !_game.Rules.Strategic ||
+        Modules.Any(m => m.Placement.Kind == ModuleKind.Hull && Blueprint.Manhattan(m.Placement.Cell,module.Placement.Cell) == 1);
+    public RepairDock? RepairStation { get; set; }
+    private Vector2 _replicaPosition;
+    private float _replicaAngle;
+    public bool NeedsRepair => Alive && (Modules.Count < Design.Modules.Count || Hp < InitialHp - .05f);
+    public float DesignRadius => Design.Modules.Select(m => m.Cell.Length() * ModuleCatalog.CellSize + 13).DefaultIfEmpty(13).Max();
+    private readonly Queue<ShipCommand> _orders = new();
+    private Vector2 _patrolOrigin;
+    private float? _arrivalFacing;
+    public int PendingOrderCount => _orders.Count;
+    public IEnumerable<Vector2> QueuedDestinations => _orders.Select(o => o.Destination);
+    public readonly record struct RouteMarker(Vector2 Position,bool Attack,float TargetRadius = 0);
+    private RouteMarker[]? _replicaRouteMarkers;
+    public IEnumerable<RouteMarker> RouteMarkers()
+    {
+        if (_replicaRouteMarkers != null) return _replicaRouteMarkers;
+        if (Order is OrderKind.Idle or OrderKind.Hold) return Array.Empty<RouteMarker>();
+        var commands = _orders.Prepend(new ShipCommand(Order,Destination,AttackTarget));
+        if (_resupplying) commands = commands.Prepend(new ShipCommand(OrderKind.Move,_supplyPoint));
+        return commands.Select(command =>
+        {
+            var target = command.Target;
+            if (command.Kind == OrderKind.Attack && target is Node2D node && GodotObject.IsInstanceValid(node) &&
+                target.Alive && World.CanSee(Team,target.GlobalPosition))
+                return new RouteMarker(target.GlobalPosition,true,target.Radius);
+            return new RouteMarker(command.Destination,command.Kind == OrderKind.Attack);
+        });
+    }
+    public Vector2 OrderEnd => _orders.Count > 0 ? _orders.Last().Destination : Order is OrderKind.Idle or OrderKind.Hold ? Position : Destination;
+    public int Serial { get; private set; }
+    public List<ShipModule> Modules { get; } = new();
+    private ShipModule?[] _partsBySlot = Array.Empty<ShipModule?>();
+    public float[] ModuleHealth()
+    {
+        var health = new float[_partsBySlot.Length];
+        for (int i = 0; i < health.Length; i++) health[i] = _partsBySlot[i]?.Hp ?? 0;
+        return health;
+    }
+    public ShipStats Stats { get; private set; }
+    public float Hp => Modules.Sum(m => m.Hp);
+    public float InitialHp { get; private set; }
+    public float Ammo { get; private set; }
+    public float AmmoCapacity { get; private set; }
+    public float Energy { get; private set; }
+    public float EnergyCapacity { get; private set; }
+    public float Shield { get; private set; }
+    public float ShieldCapacity { get; private set; }
+    public float ShieldRadius => Radius + 14;
+    private readonly List<Vector2> _route = new();
+    private Vector2 _routeGoal = new(-10000,-10000);
+    public bool Selected { get; set; }
+    public OrderKind Order { get; private set; }
+    public Vector2 Destination { get; private set; }
+    public ICombatTarget? AttackTarget { get; private set; }
+    public ICombatTarget? AutoTarget { get; set; }
+    public float LastDamaged { get; private set; } = -100;
+    public float WeaponRange { get; private set; }
+    public bool OutOfAmmo
+    {
+        get
+        {
+            bool usesAmmo = false;
+            foreach (var m in Weapons)
+            {
+                if (!ModuleCatalog.NeedsAmmo(m.Placement.Kind)) continue;
+                if (CanFire(m.Placement.Kind)) return false;
+                usesAmmo = true;
+            }
+            return usesAmmo;
+        }
+    }
+    private bool CanFire(ModuleKind weapon) => weapon == ModuleKind.Laser ? EnergyCapacity > 0
+        : !ModuleCatalog.NeedsAmmo(weapon) || Ammo >= (weapon == ModuleKind.Missile ? 4 : 1);
+    public float EngagementRange
+    {
+        get
+        {
+            float range = float.MaxValue;
+            foreach (var m in Weapons) if (CanFire(m.Placement.Kind)) range = Mathf.Min(range,m.Definition.Range);
+            return range == float.MaxValue ? 0 : range;
+        }
+    }
+    private bool _resupplying;
+    private bool _playerAttack;
+    private Vector2 _supplyPoint;
+    public bool Resupplying => _resupplying;
+    private CollisionShape2D _collider = null!;
+    private GameManager _game = null!;
+    public WorldManager World => _game.World;
+    private float _routeRetry, _progressClock = 2, _detourTime;
+    private Vector2 _progressAnchor, _detour;
+    private bool _adjustedArrival;
+    private bool _partialRoute;
+    public ShipVisual Visual { get; private set; } = null!;
+    public float VisualTime => _game.Elapsed;
+    public void Initialize(GameManager game, Team team, Blueprint blueprint, Vector2 position, int serial)
+    {
+        _game = game; Team = team; Design = blueprint.Copy(); BlueprintName = blueprint.Name; Serial = serial;
+        Position = position; Destination = position; _progressAnchor = position; Rotation = team == Team.Enemy ? Mathf.Pi : 0;
+        Visual = new ShipVisual(); Visual.Initialize(game,this); AddChild(Visual);
+        _partsBySlot = new ShipModule?[Design.Modules.Count];
+        foreach (var placement in blueprint.Modules)
+        {
+            int slot = Modules.Count;
+            var module = new ShipModule(); module.Initialize(this, placement); Modules.Add(module); AddChild(module);
+            _partsBySlot[slot] = module;
+        }
+        _collider = new CollisionShape2D { Shape = new CircleShape2D() }; AddChild(_collider);
+        Recalculate(); InitialHp = Hp; Ammo = AmmoCapacity; Energy = EnergyCapacity; Shield = ShieldCapacity;
+    }
+    private void Recalculate()
+    {
+        // Mounts only change when modules are added, detached or destroyed.
+        Weapons.Clear();
+        Fabricators.Clear();
+        _buildPower = WeaponRange = 0;
+        foreach (var m in Modules)
+        {
+            if (m.Definition.Damage > 0 && Mounted(m))
+            {
+                Weapons.Add(m);
+                WeaponRange = Mathf.Max(WeaponRange,m.Definition.Range);
+            }
+            if (m.Definition.BuildPower > 0 && Mounted(m))
+            {
+                Fabricators.Add(m);
+                _buildPower += m.Definition.BuildPower;
+            }
+        }
+        if (!HasWeapons) WeaponRange = 100;
+        Stats = Blueprint.Calculate(Modules.Select(m => m.Definition));
+        Radius = Modules.Select(m => m.Position.Length() + ModuleCatalog.CellSize * .72f).DefaultIfEmpty(12).Max();
+        ((CircleShape2D)_collider.Shape).Radius = Radius;
+        AmmoCapacity = Modules.Count(m => m.Placement.Kind == ModuleKind.Ammo) * 120;
+        EnergyCapacity = Modules.Count(m => m.Placement.Kind == ModuleKind.Battery) * 100;
+        ShieldCapacity = EnergyCapacity > 0 ? Modules.Count(m => m.Placement.Kind == ModuleKind.Shield) * 180 : 0;
+        Ammo = Mathf.Min(Ammo,AmmoCapacity); Energy = Mathf.Min(Energy,EnergyCapacity); Shield = Mathf.Min(Shield,ShieldCapacity);
+        _route.Clear();
+    }
+    public void GiveOrder(OrderKind kind, Vector2 destination, ICombatTarget? target = null,bool append = false,bool playerAttack = false)
+    {
+        if (!Alive) return;
+        if (append && Order is not (OrderKind.Idle or OrderKind.Hold))
+        {
+            if (_orders.Count < 64) _orders.Enqueue(new ShipCommand(kind,destination,target,playerAttack));
+            return;
+        }
+        var resolved = _game.World.NavigablePosition(destination, Radius + 5);
+        if (!playerAttack && !append && _orders.Count == 0 && kind == Order && resolved.DistanceTo(Destination) < 20 && ReferenceEquals(target,AttackTarget)) return;
+        if (!append) _orders.Clear();
+        _playerAttack = playerAttack;
+        _routeRetry = 0;
+        _resupplying = false;
+        _arrivalFacing = null;
+        if (kind == OrderKind.Patrol) _patrolOrigin = Position;
+        _detourTime = 0; _progressClock = 2; _progressAnchor = Position;
+        Order = kind; Destination = resolved; AttackTarget = target; AutoTarget = null; _route.Clear(); _routeGoal = new(-10000,-10000);
+    }
+    public void MoveInFormation(Vector2 destination,float facing)
+    {
+        GiveOrder(OrderKind.Move,destination);
+        _arrivalFacing = facing;
+    }
+    public void ApplyReplica(MatchSnapshot.ShipState state)
+    {
+        _replicaPosition = new Vector2(state.X,state.Y); _replicaAngle = state.Angle;
+        Order = state.Order; Destination = new Vector2(state.DX,state.DY);
+        _replicaRouteMarkers = state.Markers?.Select(m => new RouteMarker(new Vector2(m.X,m.Y),m.Attack,m.TargetRadius)).ToArray();
+        _orders.Clear();
+        for (int i = 0; i < state.Route.Length; i += 2)
+            _orders.Enqueue(new ShipCommand(OrderKind.Move,new Vector2(state.Route[i],state.Route[i + 1])));
+        bool changed = false;
+        for (int i = 0; i < Design.Modules.Count; i++)
+        {
+            var placement = Design.Modules[i];
+            var part = _partsBySlot[i];
+            float hp = state.Health[i];
+            if (hp <= 0)
+            {
+                if (part != null) { part.Hide(); part.QueueFree(); Modules.Remove(part); _partsBySlot[i] = null; changed = true; }
+                continue;
+            }
+            if (part == null)
+            {
+                part = new ShipModule(); part.Initialize(this,placement); Modules.Add(part); AddChild(part); changed = true;
+                _partsBySlot[i] = part;
+            }
+            part.ApplyReplica(hp);
+        }
+        if (changed) Recalculate();
+        Ammo = state.Ammo; Energy = state.Energy; Shield = state.Shield;
+        QueueRedraw();
+    }
+    public void InterpolateReplica(float delta)
+    {
+        if (_replicaPosition == Vector2.Zero) return;
+        float weight = 1 - Mathf.Exp(-delta * 13);
+        var next = Position.Lerp(_replicaPosition,weight);
+        if (delta > 0) Velocity = (next - Position) / delta;
+        Position = next;
+        Rotation = Mathf.LerpAngle(Rotation,_replicaAngle,weight);
+    }
+    public void CompleteOrder()
+    {
+        Order = OrderKind.Idle; AttackTarget = null; AutoTarget = null;
+        _playerAttack = _resupplying = false;
+        if (_orders.TryDequeue(out var next)) GiveOrder(next.Kind,next.Destination,next.Target,true,next.PlayerAttack);
+    }
+    public void SetRepairDestination(Vector2 destination)
+    {
+        if (Destination.DistanceTo(destination) < 20) return;
+        Destination = World.NavigablePosition(destination,Mathf.Max(Radius,DesignRadius) + 5); _route.Clear(); _routeRetry = 0;
+    }
+    public float RepairStep(float budget)
+    {
+        if (!NeedsRepair || budget <= 0 || _game.Elapsed - LastDamaged < 4) return 0;
+        var part = Modules.FirstOrDefault(m => m.Hp < m.Definition.HitPoints - .01f);
+        ModulePlacement? missing = null;
+        if (part == null)
+        {
+            if (!World.IsClear(Position,DesignRadius + 2) || World.Nearby(Position,DesignRadius + World.MaxShipRadius + 5).Any(s => s != this && s.Position.DistanceTo(Position) < DesignRadius + s.Radius + 3)) return 0;
+            missing = Design.Modules.FirstOrDefault(p => !Modules.Any(m => m.Placement.Cell == p.Cell) && Modules.Any(m => Blueprint.Manhattan(m.Placement.Cell,p.Cell) == 1));
+            if (missing == null) return 0;
+        }
+        var definition = part?.Definition ?? ModuleCatalog.Get(missing!.Kind);
+        float restore = Mathf.Min(budget,definition.HitPoints - (part?.Hp ?? 0));
+        double price = restore * definition.Cost * .5 / definition.HitPoints;
+        if (!_game.Economy.Spend(Team,price)) return 0;
+        if (part == null)
+        {
+            part = new ShipModule(); part.Initialize(this,missing!,0); Modules.Add(part); AddChild(part);
+            _partsBySlot[Design.Modules.IndexOf(missing!)] = part;
+        }
+        part.Repair(restore); Recalculate(); QueueRedraw(); return restore;
+    }
+    public bool TryConsume(ModuleKind weapon)
+    {
+        if (weapon == ModuleKind.Laser)
+        {
+            if (EnergyCapacity <= 0 || Energy < 14) return false;
+            Energy -= 14; return true;
+        }
+        if (!ModuleCatalog.NeedsAmmo(weapon)) return true;
+        float cost = weapon == ModuleKind.Missile ? 4 : 1;
+        if (AmmoCapacity <= 0 || Ammo < cost) return false;
+        Ammo -= cost; return true;
+    }
+    private void TickSupply(float dt)
+    {
+        Energy = Mathf.Min(EnergyCapacity,Energy + EnergyCapacity / 100 * 16 * dt);
+        if (Ammo < AmmoCapacity)
+        {
+            bool resupply = _game.World.Bases.Any(b => b.Team == Team && b.Alive && b.Position.DistanceTo(Position) < 390)
+                || _game.World.YardsFor(Team).Any(y => y.ReadyForProduction && y.Position.DistanceTo(Position) < 230);
+            if (resupply) Ammo = Mathf.Min(AmmoCapacity,Ammo + 18 * dt);
+        }
+        if (_game.Elapsed - LastDamaged > 4 && Shield < ShieldCapacity)
+        {
+            float restore = Mathf.Min(ShieldCapacity - Shield,Mathf.Min(ShieldCapacity / 180 * 24 * dt,Energy * 3));
+            Shield += restore; Energy -= restore / 3;
+        }
+    }
+    public override void _PhysicsProcess(double delta)
+    {
+        if (!Alive || _game.Finished) return;
+        float dt = (float)delta;
+        _routeRetry -= dt; _detourTime -= dt;
+        if (!World.IsClear(Position,Radius + 1)) { Position = World.ResolvePenetration(Position,Radius + 4); Velocity = Vector2.Zero; _route.Clear(); _routeRetry = 0; }
+        TickSupply(dt);
+        if (Order == OrderKind.Attack && AttackTarget is not { Alive: true })
+        {
+            if (_orders.Count > 0) CompleteOrder();
+            else
+            {
+                var next = _game.Combat.FindFollowUp(this);
+                if (next != null) GiveOrder(OrderKind.Attack,next.GlobalPosition,next);
+                else CompleteOrder();
+            }
+        }
+        if (AutoTarget is { Alive: false }) AutoTarget = null;
+        Vector2 desired = Destination;
+        bool moving = Order is OrderKind.Move or OrderKind.AttackMove or OrderKind.Attack or OrderKind.Repair or OrderKind.Patrol;
+        var target = AttackTarget ?? AutoTarget;
+        if (Order == OrderKind.Attack && target == null) { CompleteOrder(); moving = false; }
+        bool pursuing = target != null && Order is OrderKind.Attack or OrderKind.AttackMove;
+        // A player attack-move still follows its waypoint when there is nothing usable to fire.
+        if (_playerAttack && Order == OrderKind.AttackMove && pursuing && EngagementRange <= 0) pursuing = false;
+        if (pursuing)
+        {
+            desired = target!.GlobalPosition;
+            float range = EngagementRange;
+            bool needsSupply = !_playerAttack && (_resupplying ? Ammo < AmmoCapacity * .35f : range <= 0 && OutOfAmmo && AmmoCapacity > 0);
+            Vector2? supply = needsSupply
+                ? _game.World.Bases.Where(b => b.Team == Team && b.Alive).Select(b => (Vector2?)b.Position)
+                    .Concat(_game.World.YardsFor(Team).Where(y => y.ReadyForProduction).Select(y => (Vector2?)y.Position))
+                    .MinBy(p => p!.Value.DistanceSquaredTo(Position))
+                : null;
+            _resupplying = supply.HasValue;
+            if (supply is { } station)
+            {
+                desired = _supplyPoint = station + (Position - station).Normalized() * 155;
+                moving = Position.DistanceTo(desired) > 40;
+            }
+            else
+            {
+                // Without ammo a direct order still closes to a safe distance from the target.
+                float clearance = range <= 0 && _playerAttack ? 85 : 24;
+                float separation = Mathf.Max(Radius + target.Radius + clearance,range * .78f);
+                moving = (range > 0 || _playerAttack) && GlobalPosition.DistanceSquaredTo(desired) > separation * separation;
+                if (moving) desired += (Position - desired).Normalized() * separation;
+            }
+        }
+        else _resupplying = false;
+        Vector2 offset = desired - GlobalPosition;
+        if (!pursuing && moving && offset.Length() < Mathf.Max(20,Radius * .4f))
+        {
+            moving = false;
+            ReachDestination();
+        }
+        if (moving)
+        {
+            _progressClock -= dt;
+            if (_progressClock <= 0)
+            {
+                if (Position.DistanceTo(_progressAnchor) < 14 && offset.Length() > 110)
+                {
+                    _detour = World.NavigablePosition(Position + offset.Normalized().Rotated(Serial % 2 == 0 ? 1.2f : -1.2f) * (Radius * 3 + 140),Radius + 20);
+                    _detourTime = 2.5f; _route.Clear(); _routeRetry = 0;
+                }
+                _progressClock = 2; _progressAnchor = Position;
+            }
+            if (_detourTime > 0) { desired = _detour; offset = desired - Position; if (offset.Length() < 35) _detourTime = 0; }
+        }
+        bool traffic = moving && !Navigation.ClearTraffic(World,Position,Position + offset.Normalized() * Mathf.Min(350,offset.Length()),Radius,this);
+        if (moving && (!Navigation.Clear(_game.World,GlobalPosition,desired,Radius + 14) || traffic))
+        {
+            if ((_route.Count == 0 || _routeGoal.DistanceTo(desired) > 100) && _routeRetry <= 0 && World.TryScheduleRoute())
+            {
+                _routeRetry = .7f; _routeGoal = desired; _route.Clear();
+                var endpoint = World.NavigablePosition(desired,Radius + 14);
+                _adjustedArrival = false;
+                if (!Navigation.ClearTraffic(World,endpoint,endpoint,Radius + 8,this))
+                {
+                    var occupied = World.Ships.Where(s => s != this && s.Order is OrderKind.Idle or OrderKind.Hold).Select(s => (s.Position,s.Radius)).ToList();
+                    endpoint = World.FleetSlot(endpoint,Radius + 10,occupied); _adjustedArrival = true;
+                }
+                _route.AddRange(Navigation.Route(_game.World,GlobalPosition,endpoint,Radius + 8,this,visitLimit: Navigation.SearchBudget));
+                _partialRoute = _route.Count > 0 && _route[^1] != endpoint;
+            }
+            while (_route.Count > 1 && (GlobalPosition.DistanceTo(_route[0]) < 40 || Navigation.Clear(_game.World,GlobalPosition,_route[1],Radius + 10) && Navigation.ClearTraffic(World,Position,_route[1],Radius,this))) _route.RemoveAt(0);
+            if (_route.Count > 0)
+            {
+                offset = _route[0] - GlobalPosition;
+                if (_route.Count == 1 && offset.Length() < 35 &&
+                    (_partialRoute || _adjustedArrival && Order is (OrderKind.Move or OrderKind.AttackMove or OrderKind.Patrol)))
+                {
+                    if (!_partialRoute) ReachDestination();
+                    _route.Clear();
+                    moving = false;
+                }
+            }
+            else
+            {
+                moving = false;
+                // A surrounded destination can become unreachable as other ships park.
+                // Complete a blocked move near its destination only after a failed search,
+                // never while waiting for the frame's search allowance.
+                if (_routeRetry > .55f && traffic && !pursuing && _detourTime <= 0 &&
+                    Order is (OrderKind.Move or OrderKind.AttackMove) && offset.Length() < Radius * 6 &&
+                    Navigation.Clear(World,Position,desired,Radius + 3))
+                    ReachDestination();
+            }
+        }
+        else _route.Clear();
+        Vector2 avoid = Vector2.Zero;
+        if (moving && Stats.Speed > 0)
+        {
+            foreach (var other in _game.World.Nearby(GlobalPosition, Radius + World.MaxShipRadius + 100))
+            {
+                if (other == this || !other.Alive) continue;
+                var diff = GlobalPosition - other.GlobalPosition;
+                float clearance = Radius + other.Radius + 55;
+                if (diff.LengthSquared() < clearance * clearance)
+                {
+                    var normal = diff.LengthSquared() < 1 ? Vector2.Right.Rotated(Serial) : diff.Normalized();
+                    avoid += normal * (1 - diff.Length() / clearance) * 2.2f;
+                    var forward = offset.Normalized();
+                    if (other.Velocity.Dot(forward) < 0 && (other.Position - Position).Dot(forward) > 0 && diff.Length() < Radius + other.Radius + 50)
+                        avoid += forward.Orthogonal() * .45f;
+                }
+            }
+            foreach (var station in _game.World.Bases)
+            {
+                var diff = GlobalPosition - station.GlobalPosition;
+                float clearance = Radius + station.Radius + 65;
+                if (diff.LengthSquared() < clearance * clearance)
+                    avoid += diff.Normalized() * (1 - diff.Length() / clearance) * 2.5f;
+            }
+            var currentPosition = GlobalPosition;
+            foreach (var rock in _game.World.Asteroids)
+            {
+                var diff = currentPosition - rock.Center; float clearance = Radius + rock.Radius + 45;
+                if (diff.LengthSquared() < clearance * clearance) avoid += diff.Normalized() * (1 - diff.Length() / clearance) * 2;
+            }
+        }
+        var direction = (offset.Normalized() + avoid).Normalized();
+        float distance = offset.Length();
+        float topSpeed = Stats.Speed > 0 ? Stats.Speed : Order == OrderKind.Repair ? 40 : 0;
+        float desiredSpeed = moving ? Mathf.Min(topSpeed, Mathf.Sqrt(2 * Math.Max(Stats.Acceleration, 25) * Mathf.Max(0,distance - 12))) : 0;
+        var wantedVelocity = direction * desiredSpeed;
+        float acceleration = moving ? Mathf.Max(Stats.Acceleration,Order == OrderKind.Repair ? 25 : 0) : Mathf.Max(65, Stats.Acceleration * 1.6f);
+        Velocity = Velocity.MoveToward(wantedVelocity, acceleration * dt);
+        // Braking and a swept terrain check prevent corner cutting at high inertia/time scales.
+        if (Velocity != Vector2.Zero && !Navigation.Clear(World,Position,Position + Velocity * dt,Radius + 3))
+        {
+            Velocity = direction * Mathf.Min(desiredSpeed,45);
+            if (!Navigation.Clear(World,Position,Position + Velocity * dt,Radius + 3)) { Velocity = Vector2.Zero; _route.Clear(); _routeRetry = 0; }
+        }
+        var face = !moving && _arrivalFacing is { } facing ? Vector2.Right.Rotated(facing) * 10
+            : target != null && Order != OrderKind.Move && !_resupplying ? target.GlobalPosition - GlobalPosition : Velocity;
+        if (face.LengthSquared() > 25)
+        {
+            float turn = Mathf.Clamp(Mathf.AngleDifference(Rotation, face.Angle()), -dt * TurnRate(), dt * TurnRate());
+            Rotation += turn;
+        }
+        if (Velocity != Vector2.Zero) MoveAndSlide();
+        var current = Position;
+        var resolved = World.ResolvePenetration(current,Radius);
+        if (resolved != current) Position = resolved;
+    }
+    private void ReachDestination()
+    {
+        if (Order == OrderKind.Repair) return;
+        if (Order == OrderKind.Patrol)
+        {
+            (Destination,_patrolOrigin) = (_patrolOrigin,Destination);
+            _route.Clear(); _routeRetry = 0; _detourTime = 0;
+            return;
+        }
+        CompleteOrder();
+    }
+    private float TurnRate() => Mathf.Clamp(3.6f - Stats.Mass / 330, .7f, 3.3f);
+    public Vector2 AimPoint(Vector2 origin)
+    {
+        var local = ToLocal(origin);
+        float nearest = float.MaxValue;
+        var point = Vector2.Zero;
+        foreach (var m in Modules)
+        {
+            float distance = m.Offset.DistanceSquaredTo(local);
+            if (distance >= nearest) continue;
+            nearest = distance;
+            point = m.Offset;
+        }
+        return ToGlobal(point);
+    }
+    public Vector2 ReceiveHit(float damage, Vector2 origin, Vector2 aim)
+    {
+        if (!Alive || Modules.Count == 0) return aim;
+        LastDamaged = _game.Elapsed;
+        if (Shield > 0)
+        {
+            float absorbed = Mathf.Min(Shield,damage); Shield -= absorbed; damage -= absorbed;
+            var surface = GlobalPosition + (origin - GlobalPosition).Normalized() * ShieldRadius;
+            _game.Combat.AddBurst(surface,VisualStyle.Cyan,18);
+            if (damage <= 0) return surface;
+        }
+        // Trace the shot through local module rectangles: the first exposed part absorbs the hit.
+        var start = ToLocal(origin); var end = ToLocal(aim);
+        ShipModule? first = null; float nearest = float.MaxValue;
+        foreach (var module in Modules)
+        {
+            if (!module.Alive) continue;
+            var rect = new Rect2(module.Offset - Vector2.One * 9, Vector2.One * 18);
+            if (!SegmentRect(start, end, rect, out float t) || t >= nearest) continue;
+            nearest = t; first = module;
+        }
+        first ??= Modules.OrderBy(m => m.GlobalPosition.DistanceSquaredTo(aim)).First();
+        var hit = first.GlobalPosition; LastDamaged = _game.Elapsed; first.Damage(damage); return hit;
+    }
+    public static bool SegmentRect(Vector2 from, Vector2 to, Rect2 rect, out float t)
+    {
+        float lo = 0, hi = 1; var d = to - from;
+        for (int axis = 0; axis < 2; axis++)
+        {
+            float p = axis == 0 ? from.X : from.Y, v = axis == 0 ? d.X : d.Y;
+            float min = axis == 0 ? rect.Position.X : rect.Position.Y;
+            float max = axis == 0 ? rect.End.X : rect.End.Y;
+            if (Mathf.Abs(v) < .0001f) { if (p < min || p > max) { t = 0; return false; } continue; }
+            float a = (min - p) / v, b = (max - p) / v;
+            if (a > b) (a,b) = (b,a);
+            lo = Mathf.Max(lo, a); hi = Mathf.Min(hi, b);
+            if (lo > hi) { t = 0; return false; }
+        }
+        t = lo; return true;
+    }
+    public void OnModuleDestroyed(ShipModule module)
+    {
+        RemoveModule(module);
+        var hulls = Modules.Where(m => m.Placement.Kind == ModuleKind.Hull).Select(m => m.Placement.Cell).ToArray();
+        if (hulls.Length == 0) { DestroyShip(); return; }
+        if (_game.Rules.Strategic)
+        {
+            var cockpit = Modules.FirstOrDefault(m => m.Placement.Kind == ModuleKind.Cockpit);
+            if (cockpit == null) { DestroyShip(); return; }
+            var network = Blueprint.ConnectedTo(new[] { cockpit.Placement.Cell },Modules.Select(m => m.Placement.Cell));
+            foreach (var part in Modules.Where(m => !network.Contains(m.Placement.Cell)).ToArray()) RemoveModule(part);
+            if (!Modules.Any(m => m.Placement.Kind == ModuleKind.Battery) ||
+                !Modules.Any(m => m.Placement.Kind == ModuleKind.Hull && Blueprint.Manhattan(m.Placement.Cell,cockpit.Placement.Cell) == 1))
+            { DestroyShip(); return; }
+        }
+        var connected = Blueprint.ConnectedTo(hulls, Modules.Select(m => m.Placement.Cell));
+        foreach (var detached in Modules.Where(m => !connected.Contains(m.Placement.Cell)).ToArray()) RemoveModule(detached);
+        Recalculate();
+    }
+    private void RemoveModule(ShipModule module)
+    {
+        _game.Combat.AddDebris(module.GlobalPosition, ModuleCatalog.ColorFor(Team), 5);
+        _game.Combat.AddBurst(module.GlobalPosition,ModuleCatalog.ColorFor(Team),24);
+        int slot = Array.IndexOf(_partsBySlot,module);
+        if (slot >= 0) _partsBySlot[slot] = null;
+        Modules.Remove(module); module.Hide(); module.QueueFree();
+    }
+    public void DestroyShip()
+    {
+        if (!Alive) return;
+        Alive = false;
+        if (_game.Rules.Strategic) _game.Strategy.AddWreck(this);
+        _game.Combat.AddDebris(GlobalPosition, ModuleCatalog.ColorFor(Team), 16);
+        _game.Combat.AddBurst(GlobalPosition,ModuleCatalog.ColorFor(Team),Radius * 2);
+        EmitSignal(SignalName.Destroyed, (int)Team); _game.World.RemoveShip(this); Hide(); QueueFree();
+    }
+    public override void _Draw()
+    {
+        if (ShieldCapacity > 0 && Shield > .1f)
+        {
+            float hit = _game.Elapsed - LastDamaged < .35f ? 1 : 0;
+            DrawCircle(Vector2.Zero,ShieldRadius,new Color(VisualStyle.Cyan,.025f + hit * .06f));
+            DrawArc(Vector2.Zero,ShieldRadius,0,Mathf.Tau,60,new Color(VisualStyle.Cyan,.16f + .25f * Shield / ShieldCapacity + hit * .3f),1.4f,true);
+        }
+        if (!Selected) return;
+        var color = ModuleCatalog.ColorFor(Team);
+        DrawArc(Vector2.Zero, Radius + 8, 0, Mathf.Tau, 44, new Color(color, .55f), 1.4f, true);
+        // Counter-rotate the status bar so it remains horizontal.
+        DrawSetTransform(Vector2.Zero, -Rotation);
+        var p = new Vector2(-Radius, Radius + 16);
+        DrawRect(new Rect2(p, new Vector2(Radius * 2, 4)), new Color("dbe3ef"));
+        DrawRect(new Rect2(p, new Vector2(Radius * 2 * Hp / Math.Max(1, InitialHp), 4)), color);
+        p.Y += 6;
+        if (AmmoCapacity > 0)
+        {
+            DrawRect(new Rect2(p, new Vector2(Radius * 2, 3)), new Color("594a26"));
+            if (Ammo > 0)
+                DrawRect(new Rect2(p, new Vector2(Radius * 2 * Ammo / AmmoCapacity, 3)), new Color("ffda49"));
+            p.Y += 5;
+        }
+        if (ShieldCapacity > 0) DrawRect(new Rect2(p,new Vector2(Radius * 2 * Shield / ShieldCapacity,2)),VisualStyle.Cyan);
+        DrawSetTransform(Vector2.Zero);
+    }
+}

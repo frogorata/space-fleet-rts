@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 6
+DisplayName = "Боезапас"
+HitPoints = 95.0
+Mass = 14.0
+Cost = 40
+Description = "120 ед. боезапаса для пушек, ракетниц и зениток. Пополнение у своей базы и готовых верфей: 18/с. Потеря блока отключает оружие."
