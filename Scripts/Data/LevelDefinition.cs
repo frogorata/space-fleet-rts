@@ -25,7 +25,7 @@ public partial class LevelDefinition : Resource
     [Export] public int AiGroupSize { get; set; } = 4;
     [Export] public float AiPowerRatio { get; set; } = 1.4f;
     [Export] public float AiExpansionAfter { get; set; } = 180;
-    public string Difficulty => Id == 1 ? "Лёгкий" : Id == 2 ? "Средний" : "Сложный";
+    public string Difficulty => Id == 1 ? L.T("Лёгкий") : Id == 2 ? L.T("Средний") : L.T("Сложный");
     public LevelDefinition StrategicCopy()
     {
         var level = (LevelDefinition)Duplicate();

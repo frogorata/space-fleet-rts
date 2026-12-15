@@ -13,7 +13,7 @@ public partial class VisualChecks : Node
         for (int i = 0; i < 5; i++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
         await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
         using var image = GetViewport().GetTexture().GetImage();
-        var error = image.SavePng("res://Artifacts/" + name + ".png");
+        var error = image.SavePng("res://Artifacts/" + (L.Language == "en" ? "en-" : "") + name + ".png");
         GD.Print($"QA FRAME: {name} ({error})");
     }
     public async void Run(GameManager game)
@@ -87,16 +87,17 @@ public partial class VisualChecks : Node
             game.QuitGame();
             return;
         }
-        game.Menus.ShowMain(); game.Menus.ShowPlayModes();
+        game.Menus.ShowMain(); await Capture("main");
+        game.Menus.ShowPlayModes();
         await Capture("play-modes");
         game.Menus.ShowMultiplayer();
         await Capture("multiplayer-menu");
-        game.Menus.FindChildren("*","Button",true,false).OfType<Button>().Single(b => b.Text == "Создать через Playit")
+        game.Menus.FindChildren("*","Button",true,false).OfType<Button>().Single(b => b.Text == L.T("Создать через Playit"))
             .EmitSignal(Button.SignalName.Pressed);
         await Capture("playit-host");
         game.Menus.HandleEscape();
         await Frames(2);
-        game.Menus.FindChildren("*","Button",true,false).OfType<Button>().Single(b => b.Text == "Войти по коду")
+        game.Menus.FindChildren("*","Button",true,false).OfType<Button>().Single(b => b.Text == L.T("Войти по коду"))
             .EmitSignal(Button.SignalName.Pressed);
         await Capture("join-code-popup");
         game.Menus.HandleEscape();

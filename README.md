@@ -1,51 +1,57 @@
 # Space Fleet RTS
 
-Космическая стратегия в реальном времени для Windows. Соберите корабль из отдельных модулей, наладьте добычу сплава и отправьте флот захватывать сектор. Можно сражаться с ботами, играть против друзей или объединиться с ними в одну команду.
+**English** · [Русский](README.ru.md)
 
-**[Скачать игру для Windows x64](https://github.com/frogorata/space-fleet-rts/releases/latest/download/SpaceFleetRTS-Windows-x64.zip)** · [Все версии](https://github.com/frogorata/space-fleet-rts/releases) · [Мультиплеер](docs/MULTIPLAYER.md)
+Design ships one block at a time, build an economy around asteroid fields, and command your fleet in real time. Face the AI, challenge friends or team up against bots in matches with up to 10 players.
 
-![Синие и красные эскадры в бою среди астероидов](docs/images/battle.png)
+**[Download for Windows x64](https://github.com/frogorata/space-fleet-rts/releases/latest/download/SpaceFleetRTS-Windows-x64.zip)** · [All releases](https://github.com/frogorata/space-fleet-rts/releases) · [Multiplayer guide](docs/MULTIPLAYER.en.md)
 
-## Первый запуск
+![Two fleets battling for control of a sector](docs/images/battle-en.png)
 
-1. Скачайте **SpaceFleetRTS-Windows-x64.zip** по ссылке выше. Кнопка GitHub **Code → Download ZIP** скачивает исходники.
-2. Распакуйте весь архив в новую папку. Оставьте папку `data_SpaceFleetRTS_windows_x86_64` рядом с `SpaceFleetRTS.exe`.
-3. Запустите **SpaceFleetRTS.exe**. Всё необходимое для одиночной игры уже внутри. **F1** открывает подсказки.
+## First launch
 
-Для первого матча попробуйте **Играть → Сражение → Первый контакт**. В режиме **Истощение** выберите сборщик, поставьте шахту на руде и постройте верфь. В **Захвате точек** удерживайте узлы, чтобы первым набрать 500 очков. Проверить чертёж без соперников можно в песочнице.
+1. Download **SpaceFleetRTS-Windows-x64.zip** above. GitHub’s **Code → Download ZIP** contains the source project.
+2. Extract the entire archive into a new folder. Keep `data_SpaceFleetRTS_windows_x86_64` next to **SpaceFleetRTS.exe**.
+3. Run **SpaceFleetRTS.exe**. Press **F1** during a match for help. No separate engine or SDK is needed.
 
-## Как играть вместе
+New installations start in English. Older profiles keep Russian. To switch, go to **Settings → Language / Язык** in the main menu and choose **Save and back**. If your menu is in Russian, select **Настройки → Language / Язык → English → Сохранить и назад**.
 
-Сверьте номер версии в главном меню. Откройте **Играть → Мультиплеер**.
+## Your first match
 
-- **Хозяин** выбирает **Создать через Playit**, указывает публичный адрес туннеля с портом, создаёт комнату и нажимает **Копировать для интернета**. [Как настроить туннель один раз](docs/MULTIPLAYER.md#playit).
-- **Гость** выбирает **Войти по коду**, вставляет всё приглашение и нажимает **Войти**. Гостю достаточно игры.
-- **В одной сети** хозяин выбирает **Создать комнату** и отправляет приглашение для LAN.
+Try **Play → Skirmish → First Contact**. In **Attrition**, select your builder, place a mine on an ore deposit and build a shipyard. Destroy the opposing bases to win. In **Control**, hold capture points to reach 500 points first. Use **Sandbox** to try new designs without opponents.
 
-Для дуэли оставьте A1 и B1. Для совместной игры поставьте людей на A1 и A2, а на B1 добавьте бота. Всего доступно до 10 мест и до 5 игроков в одной команде.
-
-## Управление
-
-| Действие | По умолчанию |
+| Action | Default control |
 | --- | --- |
-| Выделить корабли или постройки | ЛКМ или рамка |
-| Отдать приказ / добавить в очередь | ПКМ / Shift + ПКМ |
-| Построить выбранное здание | B, затем ЛКМ. Протяните для ряда |
-| Починить свою постройку | Сборщик → ПКМ по повреждённой постройке |
-| Открыть конструктор | Tab |
-| Управлять камерой | WASD, средняя кнопка мыши и колесо |
+| Select ships or structures | Left-click or drag a box |
+| Give an order / queue an order | Right-click / Shift + right-click |
+| Place a structure with builders | B, then left-click or drag a row |
+| Repair a structure | Select a builder and right-click the damaged structure |
+| Open ship designer | Tab |
+| Pan and zoom | WASD or middle mouse button, scroll wheel |
 
-После боя сравните доход, заработанный сплав, стоимость флота, построек и общий капитал каждого игрока. Наведите мышь на график, чтобы увидеть значения в выбранный момент.
+## Play together
+
+Everyone needs the same game version. Open **Play → Multiplayer**.
+
+- **Host** — select **Host via Playit**, enter the public tunnel address and port, then select **Create room → Copy for internet**. [One-time setup](docs/MULTIPLAYER.en.md#host-via-playit)
+- **Guest** — select **Join by code**, paste the full invitation and click **Join**. Guests only need the game.
+- **LAN** — use **Create room** and share the LAN invitation.
+
+Use A1 and B1 for a duel. For co-op, put both players on team A and add bots on team B. Each team can have up to five players.
 
 <details>
-<summary>Пример итогов на тестовых данных</summary>
+<summary>Match reports</summary>
 
-![График общей стоимости активов двух игроков](docs/images/results.png)
+Compare income, total earnings, fleet value, structures and net worth. Hover over the chart to see each player’s values at a specific time.
+
+![Post-match net worth chart with sample data](docs/images/results-en.png)
 
 </details>
 
-## Разработка
+## Development
 
-Проект написан на C# для Godot 4.7.2 .NET и .NET 8. [Запуск из исходников и выпуск обновлений](docs/DEVELOPMENT.md) · [Что изменилось](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/frogorata/space-fleet-rts/issues/new)
+Built with Godot 4.7.2 .NET, C# and .NET 8. Open `project.godot` with the .NET edition of Godot, let it import the project and run `dotnet build` from the repository root. Press F5 in the editor to play.
 
-Игра находится в альфа-тестировании. В отчёте об ошибке укажите версию, карту и шаги для повтора. Уберите со скриншотов адреса серверов и приглашения.
+[Build and release notes (Russian)](docs/DEVELOPMENT.md) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/frogorata/space-fleet-rts/issues/new)
+
+This is an alpha. Please include the version number, map and steps to reproduce the issue. Hide invitations and server addresses before sharing screenshots.

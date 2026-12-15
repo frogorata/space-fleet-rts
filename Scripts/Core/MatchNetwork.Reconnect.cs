@@ -36,7 +36,7 @@ public partial class MatchNetwork
         {
             _reserved[key] = (side,Time.GetTicksMsec() + GraceMs,_owner == peer);
             // Wait for ENet to finish processing simultaneous disconnects before notifying peers.
-            Callable.From(() => Announce($"{_rules.PositionName((int)side)} потерял связь. Ждём возвращения до 2 минут.")).CallDeferred();
+            Callable.From(() => Announce(L.Message("{0} потерял связь. Ждём возвращения до 2 минут.",_rules.PositionName((int)side)))).CallDeferred();
         }
         if (Dedicated && _seats.Count == 0 && _reserved.Count == 0)
             CallDeferred(MethodName.ResetDedicatedRoom);
@@ -45,7 +45,7 @@ public partial class MatchNetwork
     private void Announce(string text)
     {
         if (!InMatch || !_readyForState || !GodotObject.IsInstanceValid(_game)) return;
-        if (!Dedicated) _game.Hud.Notify(text);
+        if (!Dedicated) _game.Hud.Notify(L.ReadMessage(text));
         foreach (int peer in _seats.Keys)
             if (peer != 1) RpcId(peer,MethodName.NotifyClient,text,-1);
     }
@@ -80,7 +80,7 @@ public partial class MatchNetwork
             SendResult(peer);
             return;
         }
-        Announce($"{_rules.PositionName((int)seat.Side)} вернулся в матч.");
+        Announce(L.Message("{0} вернулся в матч.",_rules.PositionName((int)seat.Side)));
         _clock = 0; // Send the usual full, visibility-filtered snapshot on the next tick.
     }
 
@@ -112,7 +112,7 @@ public partial class MatchNetwork
         // Give a degraded but live feed more time. A silent server still times out normally.
         bool receiving = _lastPart != 0 && now - _lastPart < 2000;
         if (!Reconnecting && SnapshotAge >= (receiving ? 2 * SnapshotTimeoutMs : SnapshotTimeoutMs))
-            ConnectionLost("Нет обновлений от сервера.");
+            ConnectionLost(L.T("Нет обновлений от сервера."));
         if (!Reconnecting) return;
         if (_attemptUntil > now && now < _reconnectUntil) return;
         if (_peer != null) ReleasePeer();

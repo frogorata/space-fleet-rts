@@ -73,6 +73,7 @@ public partial class GameManager : Node
         LocalTeam = Network.LocalTeam;
         if (!Network.InMatch && Rules.Positions != null) LocalTeam = (Team)Array.FindIndex(Rules.Positions,p => !p.Bot);
         Settings = new SettingsStore { Name = "Settings",StoragePath = serverArg != null ? "user://server-settings.cfg" : captureMode ? "user://test-capture-settings-v04.cfg" : testing ? (args.Contains("--feature-test") ? "user://test-feature-settings-v04.cfg" : "user://test-settings-v04.cfg") : "user://settings-v04.cfg" }; AddChild(Settings); Settings.LoadSettings();
+        L.SetLanguage(testing || captureMode ? (args.Contains("--english") ? "en" : "ru") : Settings.Language);
         VisualStyle.SetDark(Settings.DarkTheme);
         Difficulty = Rules.Strategic ? Rules.Difficulty : Settings.GetDifficulty(levelId);
         if (serverArg == null && (!testing || args.Contains("--window-test")) && !captureMode && !_windowInitialized) { Settings.ApplyWindow(); _windowInitialized = true; }
@@ -101,10 +102,10 @@ public partial class GameManager : Node
         InputController.Select(World.Ships.Where(s => s.Team == LocalTeam));
         Hud.Notify(Rules.Mode switch
         {
-            MatchMode.Control => "Удерживайте точки. Побеждает сторона, набравшая 500 очков.",
-            MatchMode.Attrition => "Строителем возведите шахты на рудных точках. Цель — вражеская база.",
-            MatchMode.Sandbox => "Песочница. Стройте станции, испытывайте чертежи и управляйте флотом.",
-            _ => $"Захватите точки, постройте флот и уничтожьте красную базу. {Settings.Keys.Label(ShortcutId.Help)} — управление."
+            MatchMode.Control => L.T("Удерживайте точки. Побеждает сторона, набравшая 500 очков."),
+            MatchMode.Attrition => L.T("Строителем возведите шахты на рудных точках. Цель — вражеская база."),
+            MatchMode.Sandbox => L.T("Песочница. Стройте станции, испытывайте чертежи и управляйте флотом."),
+            _ => L.F("Захватите точки, постройте флот и уничтожьте красную базу. {0} — управление.",Settings.Keys.Label(ShortcutId.Help))
         },9);
         MainMenuOpen = _forceMainMenu || !testing && !captureMode && !_enterMatch && !args.Contains("--play") && !args.Contains("--start-paused");
         if (serverArg != null)
@@ -131,6 +132,12 @@ public partial class GameManager : Node
         if (args.Contains("--playability-test")) { var checks = new PlayabilityChecks { ProcessMode = ProcessModeEnum.Always }; AddChild(checks); checks.Run(this); }
         if (args.Contains("--window-test")) { var checks = new WindowChecks { ProcessMode = ProcessModeEnum.Always }; AddChild(checks); checks.Run(this); }
         Network.Attach(this);
+        if (args.Contains("--language-test") && MainMenuOpen)
+        {
+            var checks = new LanguageChecks { ProcessMode = ProcessModeEnum.Always };
+            AddChild(checks);
+            checks.Run(this);
+        }
         if (!MainMenuOpen) Report.Record(this);
         if (serverArg != null && !Network.Dedicated)
         {

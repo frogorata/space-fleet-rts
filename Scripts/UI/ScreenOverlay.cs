@@ -31,7 +31,7 @@ public partial class ScreenOverlay : Control
             DrawCircle(center,radius,new Color(VisualStyle.Cyan,.09f));
             DrawArc(center,radius,0,Mathf.Tau,128,VisualStyle.Cyan,2,true);
             DrawDashedLine(center,edge,VisualStyle.Cyan,1.5f,7);
-            DrawString(ThemeDB.FallbackFont,edge + new Vector2(14,-12),$"Зачистка · {radius / scale:0}",HorizontalAlignment.Left,-1,14,VisualStyle.Cyan);
+            DrawString(ThemeDB.FallbackFont,edge + new Vector2(14,-12),L.F("Зачистка · {0:0}",radius / scale),HorizontalAlignment.Left,-1,14,VisualStyle.Cyan);
         }
         if (input.FormationDragging)
         {
@@ -78,7 +78,7 @@ public partial class ScreenOverlay : Control
                         var axis = Vector2.Right.Rotated(angle);
                         DrawLine(to + axis * (radius - 6),to + axis * (radius + 4),color,2,true);
                     }
-                    DrawString(ThemeDB.FallbackFont,to + new Vector2(radius + 7,-8),"Атака",HorizontalAlignment.Left,-1,14,color);
+                    DrawString(ThemeDB.FallbackFont,to + new Vector2(radius + 7,-8),L.T("Атака"),HorizontalAlignment.Left,-1,14,color);
                 }
                 else if (!marker.Attack)
                 {
@@ -100,7 +100,7 @@ public partial class ScreenOverlay : Control
             DrawArc(station,WorldManager.YardBuildRadius * zoom,0,Mathf.Tau,80,new Color(ModuleCatalog.Blue,.5f),1.5f,true);
             var rect = new Rect2(screen - new Vector2(55,42) * zoom,new Vector2(110,84) * zoom);
             DrawRect(rect,new Color(color,.2f)); DrawRect(rect,color,false,2);
-            DrawString(ThemeDB.FallbackFont,screen + new Vector2(18,28),"ВЕРФЬ / 2000",HorizontalAlignment.Left,-1,14,color);
+            DrawString(ThemeDB.FallbackFont,screen + new Vector2(18,28),L.T("ВЕРФЬ / 2000"),HorizontalAlignment.Left,-1,14,color);
         }
         if (input.Dragging)
         {

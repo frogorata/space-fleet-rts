@@ -117,7 +117,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     public float VisualTime => _game.Elapsed;
     public void Initialize(GameManager game, Team team, Blueprint blueprint, Vector2 position, int serial)
     {
-        _game = game; Team = team; Design = blueprint.Copy(); BlueprintName = blueprint.Name; Serial = serial;
+        _game = game; Team = team; Design = blueprint.Copy(); BlueprintName = blueprint.DisplayName; Serial = serial;
         Position = position; Destination = position; _progressAnchor = position; Rotation = team == Team.Enemy ? Mathf.Pi : 0;
         Visual = new ShipVisual(); Visual.Initialize(game,this); AddChild(Visual);
         _partsBySlot = new ShipModule?[Design.Modules.Count];

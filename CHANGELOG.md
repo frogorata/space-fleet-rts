@@ -1,5 +1,12 @@
 # История версий
 
+## 0.6.0 · 15 декабря 2026
+
+- New players start in English. Existing profiles keep Russian. Change the language under **Settings → Language / Язык** in the main menu, then select **Save and back**.
+- Players can use different languages in the same room. Built-in designs, notifications and match reports use each player's language. Custom ship names stay unchanged.
+- Для новых игроков по умолчанию выбран английский. При обновлении со старым файлом настроек сохранится русский. Сменить язык можно в главном меню через **Настройки → Language / Язык → Сохранить и назад**.
+- В одной комнате можно играть на разных языках. Переведены интерфейс, справка, стандартные чертежи, уведомления и статистика. Пользовательские названия кораблей сохраняются.
+
 ## 0.5.0 · 15 декабря 2026
 
 Первый выпуск Space Fleet RTS на GitHub для Windows x64.

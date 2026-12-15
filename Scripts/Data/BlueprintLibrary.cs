@@ -40,7 +40,7 @@ public partial class BlueprintLibrary : Node
                     }
                 }
             }
-            catch (Exception ex) { LastError = "Не удалось прочитать чертежи: " + ex.Message; GD.PushWarning(LastError); }
+            catch (Exception ex) { LastError = L.T("Не удалось прочитать чертежи: ") + ex.Message; GD.PushWarning(LastError); }
         }
         if (!loadedFromDisk) Blueprints.AddRange(new[] { Scout(), Frigate(), Cruiser() });
         EmitSignal(SignalName.LibraryChanged);
@@ -65,13 +65,13 @@ public partial class BlueprintLibrary : Node
     public string ValidateSave(Blueprint blueprint)
     {
         string error = blueprint.Tier == 0 ? blueprint.Validate() : blueprint.ValidateStrategic(); if (error != "") return error;
-        if (blueprint.Tier > 0 && (blueprint.Slot < -1 || blueprint.ProductionSlots().Any(s => s < 0 || s >= MatchRules.Slots(blueprint.Tier)))) return "Недопустимый слот верфи.";
+        if (blueprint.Tier > 0 && (blueprint.Slot < -1 || blueprint.ProductionSlots().Any(s => s < 0 || s >= MatchRules.Slots(blueprint.Tier)))) return L.T("Недопустимый слот верфи.");
         return !IsStock(blueprint) && Blueprints.Any(b => !IsStock(b) && b.Id != blueprint.Id && b.Name.Equals(blueprint.Name.Trim(),StringComparison.OrdinalIgnoreCase))
-            ? "Такое имя уже занято другим чертежом. Выберите другое имя." : "";
+            ? L.T("Такое имя уже занято другим чертежом. Выберите другое имя.") : "";
     }
     public string UniqueName(string proposed)
     {
-        string stem = string.IsNullOrWhiteSpace(proposed) ? "Мой корабль" : proposed.Trim();
+        string stem = string.IsNullOrWhiteSpace(proposed) ? L.T("Мой корабль") : proposed.Trim();
         stem = stem[..Math.Min(28,stem.Length)];
         string name = stem;
         for (int number = 2; Blueprints.Any(b => !IsStock(b) && b.Name.Equals(name,StringComparison.OrdinalIgnoreCase)); number++)
@@ -83,7 +83,7 @@ public partial class BlueprintLibrary : Node
     public Blueprint? Duplicate(Blueprint source)
     {
         var copy = source.Copy(); copy.Id = Guid.NewGuid().ToString("N"); copy.SetProductionSlots(Array.Empty<int>());
-        string stem = source.Name.Trim(); const string suffix = " (копия)";
+        string stem = source.DisplayName.Trim(); string suffix = L.T(" (копия)");
         copy.Name = UniqueName(stem[..Math.Min(stem.Length,28 - suffix.Length)].TrimEnd() + suffix);
         return Save(copy) ? copy : null;
     }
@@ -115,7 +115,7 @@ public partial class BlueprintLibrary : Node
     }
     public bool Delete(string id)
     {
-        if (!Blueprints.Any(b => b.Id == id)) { LastError = "Этот чертёж уже удалён."; return false; }
+        if (!Blueprints.Any(b => b.Id == id)) { LastError = L.T("Этот чертёж уже удалён."); return false; }
         return Persist(Blueprints.Where(b => b.Id != id).Select(b => b.Copy()).ToList());
     }
     private bool Persist(List<Blueprint> next)
@@ -131,7 +131,7 @@ public partial class BlueprintLibrary : Node
             if (error != Error.Ok) throw new InvalidOperationException(error.ToString());
             Blueprints.Clear(); Blueprints.AddRange(next); LastError = ""; EmitSignal(SignalName.LibraryChanged); return true;
         }
-        catch (Exception ex) { LastError = "Ошибка сохранения: " + ex.Message; return false; }
+        catch (Exception ex) { LastError = L.T("Ошибка сохранения: ") + ex.Message; return false; }
     }
     private static ModulePlacement M(ModuleKind kind, int x, int y, int rotation = 0) => new() { Kind = kind, X = x, Y = y, Rotation = rotation };
     // Only exact bundled designs are upgraded; user edits and user names are preserved.
@@ -142,8 +142,8 @@ public partial class BlueprintLibrary : Node
             if (source.Name != current.Name) continue;
             var legacy = current.Copy();
             legacy.Modules.RemoveAll(m => m.Kind is ModuleKind.Ammo or ModuleKind.Missile or ModuleKind.Flak or ModuleKind.Shield);
-            if (current.Name == "Вектор") legacy.Modules.RemoveAll(m => m.Kind == ModuleKind.Armor && m.X == 2 && m.Y == 1);
-            if (current.Name == "Бастион")
+            if (current.Name == L.T("Вектор")) legacy.Modules.RemoveAll(m => m.Kind == ModuleKind.Armor && m.X == 2 && m.Y == 1);
+            if (current.Name == L.T("Бастион"))
             {
                 legacy.Modules.RemoveAll(m => m.Kind == ModuleKind.Battery && m.X == -3);
                 foreach (var module in legacy.Modules)
@@ -156,12 +156,12 @@ public partial class BlueprintLibrary : Node
         }
         return source.Copy();
     }
-    public static Blueprint Scout() => new() { Name = "Стриж", Modules = new()
+    public static Blueprint Scout() => new() { Name = L.T("Стриж"), Modules = new()
     {
         M(ModuleKind.Hull,0,0), M(ModuleKind.Engine,-1,0), M(ModuleKind.Engine,-1,1),
         M(ModuleKind.Armor,0,-1), M(ModuleKind.Armor,0,1), M(ModuleKind.Turret,1,0), M(ModuleKind.Ammo,-1,-1)
     }};
-    public static Blueprint Frigate() => new() { Name = "Вектор", Modules = new()
+    public static Blueprint Frigate() => new() { Name = L.T("Вектор"), Modules = new()
     {
         M(ModuleKind.Hull,0,0), M(ModuleKind.Hull,-1,0), M(ModuleKind.Armor,1,0),
         M(ModuleKind.Armor,0,-1), M(ModuleKind.Armor,0,1), M(ModuleKind.Engine,-2,0),
@@ -169,7 +169,7 @@ public partial class BlueprintLibrary : Node
         M(ModuleKind.Turret,1,1), M(ModuleKind.Laser,2,0), M(ModuleKind.Battery,0,2),
         M(ModuleKind.Ammo,-2,1), M(ModuleKind.Missile,0,-2), M(ModuleKind.Armor,2,1), M(ModuleKind.Flak,3,1), M(ModuleKind.Shield,-2,-1)
     }};
-    public static Blueprint Cruiser() => new() { Name = "Бастион", Modules = new()
+    public static Blueprint Cruiser() => new() { Name = L.T("Бастион"), Modules = new()
     {
         M(ModuleKind.Hull,0,0), M(ModuleKind.Hull,-1,0), M(ModuleKind.Hull,1,0),
         M(ModuleKind.Armor,0,-1), M(ModuleKind.Armor,0,1), M(ModuleKind.Armor,1,-1), M(ModuleKind.Armor,1,1),

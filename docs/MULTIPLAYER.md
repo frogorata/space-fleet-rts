@@ -1,6 +1,8 @@
 # Мультиплеер Space Fleet RTS
 
-[Скачать для Windows x64](https://github.com/frogorata/space-fleet-rts/releases/latest/download/SpaceFleetRTS-Windows-x64.zip) · [На главную](../README.md)
+[Скачать для Windows x64](https://github.com/frogorata/space-fleet-rts/releases/latest/download/SpaceFleetRTS-Windows-x64.zip) · [На главную](../README.ru.md) · [English](MULTIPLAYER.en.md)
+
+Чтобы включить русский язык, откройте в главном меню **Settings → Language / Язык → Русский → Save and back**. Участники одного матча могут выбрать разные языки.
 
 У всех должна быть одна версия. Номер виден в главном меню. Один игрок создаёт комнату и оставляет игру открытой до конца матча.
 

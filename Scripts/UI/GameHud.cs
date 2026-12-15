@@ -78,7 +78,7 @@ public partial class GameHud : CanvasLayer
         _fps.MouseFilter = Control.MouseFilterEnum.Pass;
         _fps.CustomMinimumSize = new Vector2(57,0);
         row.AddChild(_fps);
-        _pauseButton = UiKit.Button("Пауза",_game.TogglePause); row.AddChild(_pauseButton);
+        _pauseButton = UiKit.Button(L.T("Пауза"),_game.TogglePause); row.AddChild(_pauseButton);
         var help = UiKit.Button("",ShowHelp);
         _game.Settings.Keys.Track(help,() => help.Text = _game.Settings.Keys.Label(ShortcutId.Help));
         row.AddChild(help);
@@ -100,10 +100,10 @@ public partial class GameHud : CanvasLayer
         _shipActions = UiKit.Column(5); actions.AddChild(_shipActions);
         var input = _game.InputController;
         var keys = _game.Settings.Keys;
-        AddShipActionRow(keys.Button("Атака",ShortcutId.Attack,input.SetAttackMode),keys.Button("Патруль",ShortcutId.Patrol,input.StartPatrol));
-        AddShipActionRow(keys.Button("Линия",ShortcutId.Formation,input.StartFormation),keys.Button("Стоп",ShortcutId.Stop,input.Stop));
-        AddShipActionRow(keys.Button("Держать",ShortcutId.Hold,input.Hold),keys.Button("Ремонт",ShortcutId.Repair,input.RepairSelected));
-        _dockAction = keys.Button("Принять на ремонт",ShortcutId.Repair,input.RepairSelected); actions.AddChild(_dockAction);
+        AddShipActionRow(keys.Button(L.T("Атака"),ShortcutId.Attack,input.SetAttackMode),keys.Button(L.T("Патруль"),ShortcutId.Patrol,input.StartPatrol));
+        AddShipActionRow(keys.Button(L.T("Линия"),ShortcutId.Formation,input.StartFormation),keys.Button(L.T("Стоп"),ShortcutId.Stop,input.Stop));
+        AddShipActionRow(keys.Button(L.T("Держать"),ShortcutId.Hold,input.Hold),keys.Button(L.T("Ремонт"),ShortcutId.Repair,input.RepairSelected));
+        _dockAction = keys.Button(L.T("Принять на ремонт"),ShortcutId.Repair,input.RepairSelected); actions.AddChild(_dockAction);
         if (_game.Rules.Strategic)
         {
             _construction = new ConstructionPanel(); actions.AddChild(_construction); _construction.Initialize(_game);
@@ -122,13 +122,13 @@ public partial class GameHud : CanvasLayer
         _mapCard.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","dce5f0",8,6)); _battle.AddChild(_mapCard);
         var mapColumn = UiKit.Column(3); _mapCard.AddChild(mapColumn);
         var mapHeading = UiKit.Row(4); mapColumn.AddChild(mapHeading);
-        var home = UiKit.Button("База",() =>
+        var home = UiKit.Button(L.T("База"),() =>
         {
             _game.Camera.Focus(_game.Home.Position);
             if (_game.Rules.Strategic) _game.InputController.TrySelectStructure(_game.Home.Position);
         });
-        _game.Settings.Keys.Track(home,() => home.TooltipText = $"К базе [{_game.Settings.Keys.Label(ShortcutId.Home)}]"); mapHeading.AddChild(home);
-        _yardShortcut = UiKit.Button("Верфь",ShowYard);
+        _game.Settings.Keys.Track(home,() => home.TooltipText = L.F("К базе [{0}]",_game.Settings.Keys.Label(ShortcutId.Home))); mapHeading.AddChild(home);
+        _yardShortcut = UiKit.Button(L.T("Верфь"),ShowYard);
         mapHeading.AddChild(_yardShortcut);
         _mini = new Minimap(); _mini.Initialize(_game); mapColumn.AddChild(_mini);
     }
@@ -201,8 +201,8 @@ public partial class GameHud : CanvasLayer
                 _structureList.GetChild<Button>(i).Text = members[i] switch
                 {
                     Installation s => $"{s.Title} · {s.Hp:0} HP",
-                    Shipyard y => $"Верфь T{y.Tier} · {y.YardNumber:00}",
-                    _ => "База"
+                    Shipyard y => L.F("Верфь T{0} · {1:00}",y.Tier,y.YardNumber),
+                    _ => L.T("База")
                 };
             yard = null;
             station = null;
@@ -215,7 +215,7 @@ public partial class GameHud : CanvasLayer
         _shipActions.Visible = ships.Length != 0 && yard == null && dock == null;
         _dockAction.Visible = dock != null && ships.Length != 0;
         bool hasBuilder = input.HasBuilderSelected;
-        _yardShortcut.Text = hasBuilder ? "Верфь" : $"Верфь [{_game.Settings.Keys.Label(ShortcutId.Build)}]";
+        _yardShortcut.Text = hasBuilder ? L.T("Верфь") : L.F("Верфь [{0}]",_game.Settings.Keys.Label(ShortcutId.Build));
         bool build = hasBuilder || targets.Length > 0;
         if (_construction != null)
         {
@@ -225,26 +225,26 @@ public partial class GameHud : CanvasLayer
         var production = yard ?? station?.Production;
         if (_yardCards != null) { _yardCards.Visible = production != null; _yardCards.SelectYard(production); }
         if (_classicYard != null) _classicYard.Visible = yard != null;
-        _contextTitle.Text = group ? $"Постройки · {count}" : input.SelectedYards.Count > 1 ? $"Верфи · {input.SelectedYards.Count}"
-            : yard != null ? $"Верфь T{yard.Tier} · {yard.YardNumber:00}"
+        _contextTitle.Text = group ? L.F("Постройки · {0}",count) : input.SelectedYards.Count > 1 ? L.F("Верфи · {0}",input.SelectedYards.Count)
+            : yard != null ? L.F("Верфь T{0} · {1:00}",yard.Tier,yard.YardNumber)
             : installation != null ? installation.Title
-            : dock != null ? "Ремонтная станция" : station != null ? "База"
-            : ships.Length == 1 ? ships[0].BlueprintName : $"Корабли · {ships.Length}";
+            : dock != null ? L.T("Ремонтная станция") : station != null ? L.T("База")
+            : ships.Length == 1 ? ships[0].BlueprintName : L.F("Корабли · {0}",ships.Length);
         _contextInfo.Text = installation != null ? $"{installation.Hp:0}/{installation.MaxHp:0} HP"
             : yard != null ? ""
-            : dock != null ? $"{dock.Status} · очередь {dock.Waiting}"
+            : dock != null ? L.F("{0} · очередь {1}",dock.Status,dock.Waiting)
             : station != null ? $"{station.Hp:0}/{station.MaxHp:0} HP"
             : ships.Length == 0 ? "" : $"{ships.Sum(s => s.Hp):0} HP · {ships.Sum(s => s.Stats.Dps):0} DPS";
-        if (installation?.Income > 0) _contextInfo.Text += $" · +{installation.Income:0} спл./с";
-        if (installation?.ShieldCapacity > 0) _contextInfo.Text += $"\nЩит {installation.Shield:0}/{installation.ShieldCapacity:0} · радиус {installation.ShieldRadius:0}";
-        if (installation != null && dock != null) _contextInfo.Text += $"\n{dock.Status} · радиус {RepairDock.ServiceRadius:0}\nПриоритет — ПКМ по кораблю или постройке";
+        if (installation?.Income > 0) _contextInfo.Text += L.F(" · +{0:0} спл./с",installation.Income);
+        if (installation?.ShieldCapacity > 0) _contextInfo.Text += L.F("\nЩит {0:0}/{1:0} · радиус {2:0}",installation.Shield,installation.ShieldCapacity,installation.ShieldRadius);
+        if (installation != null && dock != null) _contextInfo.Text += L.F("\n{0} · радиус {1:0}\nПриоритет — ПКМ по кораблю или постройке",dock.Status,RepairDock.ServiceRadius);
         if (group) _contextInfo.Text = targets.Length > 1 ? $"{targets[0].Title} ×{count} · {targets.Sum(s => s.Hp):0} HP"
-            : "Выберите постройку для управления";
+            : L.T("Выберите постройку для управления");
         if (ships.Length > 0 && !_game.Settings.CompactHud)
-            _contextInfo.Text += $"\nБоезапас {ships.Sum(s => s.Ammo):0} · энергия {ships.Sum(s => s.Energy):0} · щит {ships.Sum(s => s.Shield):0}";
-        if (hasBuilder) _contextInfo.Text += $"\nСтройка · {ships.Sum(s => s.BuildPower):0} P/с";
+            _contextInfo.Text += L.F("\nБоезапас {0:0} · энергия {1:0} · щит {2:0}",ships.Sum(s => s.Ammo),ships.Sum(s => s.Energy),ships.Sum(s => s.Shield));
+        if (hasBuilder) _contextInfo.Text += L.F("\nСтройка · {0:0} P/с",ships.Sum(s => s.BuildPower));
         int empty = ships.Count(s => s.OutOfAmmo);
-        if (empty > 0) _contextInfo.Text += $"\nБез боезапаса · {empty} из {ships.Length}. Пополнение у базы или верфи.";
+        if (empty > 0) _contextInfo.Text += L.F("\nБез боезапаса · {0} из {1}. Пополнение у базы или верфи.",empty,ships.Length);
         _contextInfo.Visible = _contextInfo.Text.Length > 0;
         _contextScroll.Visible = group || _shipActions.Visible || _dockAction.Visible || build || production != null;
         float available = _battle.Size.Y + _mapCard.OffsetTop - _context.OffsetTop - 10;
@@ -280,7 +280,7 @@ public partial class GameHud : CanvasLayer
         var yard = _game.InputController.SelectedYard;
         if (!GodotObject.IsInstanceValid(yard) || !_game.World.Yards.Contains(yard))
             yard = _game.World.YardsFor(_game.LocalTeam).FirstOrDefault();
-        if (yard == null) { Notify("Выберите сборщика и постройте верфь T1."); return; }
+        if (yard == null) { Notify(L.T("Выберите сборщика и постройте верфь T1.")); return; }
         _game.InputController.Select(Array.Empty<ShipController>());
         _game.InputController.SelectYard(yard);
         RefreshContext();
@@ -294,7 +294,7 @@ public partial class GameHud : CanvasLayer
 
     public void ChooseYardSlot(int tier,int slot)
     {
-        var body = Modal($"Верфь T{tier} · слот {slot + 1}",new Vector2(830,600));
+        var body = Modal(L.F("Верфь T{0} · слот {1}",tier,slot + 1),new Vector2(830,600));
         var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0,395),HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         body.AddChild(scroll);
         var cards = new GridContainer { Columns = 3,SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -312,12 +312,12 @@ public partial class GameHud : CanvasLayer
             var column = UiKit.Column(4); card.AddChild(column);
             var heading = UiKit.Row(6); column.AddChild(heading);
             heading.AddChild(new TextureRect { Texture = BlueprintIcons.Get(design),CustomMinimumSize = new Vector2(42,32) });
-            var name = UiKit.Label(design.Name,14);
+            var name = UiKit.Label(design.DisplayName,14);
             name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; heading.AddChild(name);
             var stats = design.Stats();
-            column.AddChild(UiKit.Label($"{stats.Cost} рес. · {stats.Hp:0} HP · {stats.Dps:0} DPS",12,UiKit.Muted));
-            var assign = UiKit.Button(design.Id == current.Id ? "В этом слоте" : "Назначить",() =>
+            column.AddChild(UiKit.Label(L.F("{0} рес. · {1:0} HP · {2:0} DPS",stats.Cost,stats.Hp,stats.Dps),12,UiKit.Muted));
+            var assign = UiKit.Button(design.Id == current.Id ? L.T("В этом слоте") : L.T("Назначить"),() =>
             {
                 if (_game.Library.AssignSlot(design,tier,slot)) CloseModal();
                 else error.Text = _game.Library.LastError;
@@ -325,8 +325,8 @@ public partial class GameHud : CanvasLayer
             assign.Disabled = design.Id == current.Id; column.AddChild(assign);
         }
         var footer = UiKit.Row(8); body.AddChild(footer);
-        footer.AddChild(UiKit.Button("Создать новый",() => EditYardSlot(null,tier,slot,OpenLibrary),true));
-        footer.AddChild(UiKit.Button("Назад",CloseModal));
+        footer.AddChild(UiKit.Button(L.T("Создать новый"),() => EditYardSlot(null,tier,slot,OpenLibrary),true));
+        footer.AddChild(UiKit.Button(L.T("Назад"),CloseModal));
         footer.AddChild(error);
     }
     public void CloseModal()
@@ -354,56 +354,48 @@ public partial class GameHud : CanvasLayer
     {
         if (_game.Finished) return;
         string K(ShortcutId id) => _game.Settings.Keys.Label(id);
-        var body = Modal("Командование флотом",new Vector2(760,620));
+        var body = Modal(L.T("Командование флотом"),new Vector2(760,620));
         if (_game.Rules.Strategic)
         {
             string goal = _game.Rules.Mode == MatchMode.Sandbox
-                ? "В песочнице можно строить и испытывать корабли без противника и цели на победу."
+                ? L.T("В песочнице можно строить и испытывать корабли без противника и цели на победу.")
                 : _game.Rules.Mode == MatchMode.Control
-                ? "Удерживайте точки до 500 очков. Каждая даёт 1 очко в секунду и не приносит ресурсы."
-                : $"Строителем возведите шахты на рудных точках. ЛКМ по своей шахте открывает улучшения. Улучшение добычи вызывает взрыв через {Installation.BlastDelay:0} с после уничтожения. Победа за вражескую базу.";
+                ? L.T("Удерживайте точки до 500 очков. Каждая даёт 1 очко в секунду и не приносит ресурсы.")
+                : L.F("Строителем возведите шахты на рудных точках. ЛКМ по своей шахте открывает улучшения. Улучшение добычи вызывает взрыв через {0:0} с после уничтожения. Победа за вражескую базу.",Installation.BlastDelay);
             var scrollBox = new ScrollContainer { CustomMinimumSize = new Vector2(0,420),HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
             body.AddChild(scrollBox);
             var instructions = UiKit.Label(goal +
-                "\n\nПри прямом приказе атаковать корабли остаются у цели даже без боезапаса. Для пополнения отправьте их к своей базе или верфи. При автоматическом выборе цели корабль может вернуться за боезапасом сам." +
-                $"\n\nЛКМ или рамка — выделить. Двойной щелчок по кораблю выбирает видимые корабли того же проекта. ПКМ — приказ, Shift+ПКМ — добавить приказ. {K(ShortcutId.Attack)} и ЛКМ — атака в пути. {K(ShortcutId.Hold)} — удержание, {K(ShortcutId.Stop)} — стоп." +
-                $"\n\nВыделите несколько кораблей, коротко удержите ЛКМ на свободном месте и потяните в сторону, куда должен смотреть строй. {K(ShortcutId.Formation)} включает эту команду сразу. {K(ShortcutId.Patrol)}, затем ЛКМ — патруль между текущей позицией и указанной точкой." +
-                $"\n\nShift+1…9 — записать отряд, 1…9 — выбрать, дважды — приблизить камеру к отряду. {_game.Settings.Keys.CameraKeys} или средняя кнопка — камера, колесо — масштаб. Двойной щелчок по тревоге слева переносит камеру к событию." +
-                $"\n\nНа базе можно заказать сборщиков. Боевые корабли выпускают верфи, которые строит сборщик. Сначала возведите T1, затем T2 и T3. На панели производства можно указать количество кораблей. ПКМ по карте с выбранной верфью задаёт точку сбора. {K(ShortcutId.Designer)} — конструктор. Без выделенного строителя {K(ShortcutId.Build)} открывает верфь." +
-                $"\n\nКнопка ∞ у чертежа повторяет его после обычной очереди на выбранных верфях этого уровня. Каждая верфь ждёт сплав на следующий корабль. Нажмите ∞ ещё раз для остановки. При смене уровня верфи повтор выключается. В конструкторе клавиша R поворачивает деталь или кисть." +
-                $"\n\nВыделите строителей, выберите постройку справа и нажмите {K(ShortcutId.Build)}. {K(ShortcutId.Cancel)} или Esc — выйти из режима приказа. Укажите место ЛКМ или протяните ЛКМ для ряда. Shift добавляет планы в очередь. Строители работают вместе и расходуют сплав по мере работ. При нехватке сплава прогресс сохраняется." +
-                $"\n\nЕсли в рамке нет своих кораблей, выделяются постройки. Для одинаковых построек одного уровня выберите общее улучшение. На кнопке указана цена за всю группу. Доступные улучшения подсвечены синим. Цена списывается сразу, отмена возвращает стоимость оставшейся работы. «Откатить» возвращает на предыдущую ступень. В одной точке могут пересекаться до трёх союзных щитовых полей." +
-                $"\n\nСборщик чинит свои постройки по ПКМ. Shift добавляет ремонт в очередь. Ремонтная станция автоматически чинит корабли и соседние постройки за сплав. ПКМ задаёт приоритет. После попадания ремонт ждёт 4 секунды. {K(ShortcutId.Repair)} отправляет выделенные корабли на ремонт." +
-                $"\n\n{K(ShortcutId.Dismantle)} и ЛКМ — разобрать свою постройку или незавершённый чертёж. Возвращается 45% вложенного в стройку сплава. ПКМ по обломкам — собрать их. Для нескольких целей нажмите «Зачистить» [{K(ShortcutId.Salvage)}] и протяните ЛКМ от центра к краю круга. Shift добавляет приказ в очередь.",15);
+                L.T("\n\nПри прямом приказе атаковать корабли остаются у цели даже без боезапаса. Для пополнения отправьте их к своей базе или верфи. При автоматическом выборе цели корабль может вернуться за боезапасом сам.") +
+                L.F("\n\nЛКМ или рамка — выделить. Двойной щелчок по кораблю выбирает видимые корабли того же проекта. ПКМ — приказ, Shift+ПКМ — добавить приказ. {0} и ЛКМ — атака в пути. {1} — удержание, {2} — стоп.",K(ShortcutId.Attack),K(ShortcutId.Hold),K(ShortcutId.Stop)) +
+                L.F("\n\nВыделите несколько кораблей, коротко удержите ЛКМ на свободном месте и потяните в сторону, куда должен смотреть строй. {0} включает эту команду сразу. {1}, затем ЛКМ — патруль между текущей позицией и указанной точкой.",K(ShortcutId.Formation),K(ShortcutId.Patrol)) +
+                L.F("\n\nShift+1…9 — записать отряд, 1…9 — выбрать, дважды — приблизить камеру к отряду. {0} или средняя кнопка — камера, колесо — масштаб. Двойной щелчок по тревоге слева переносит камеру к событию.",_game.Settings.Keys.CameraKeys) +
+                L.F("\n\nНа базе можно заказать сборщиков. Боевые корабли выпускают верфи, которые строит сборщик. Сначала возведите T1, затем T2 и T3. На панели производства можно указать количество кораблей. ПКМ по карте с выбранной верфью задаёт точку сбора. {0} — конструктор. Без выделенного строителя {1} открывает верфь.",K(ShortcutId.Designer),K(ShortcutId.Build)) +
+                L.T("\n\nКнопка ∞ у чертежа повторяет его после обычной очереди на выбранных верфях этого уровня. Каждая верфь ждёт сплав на следующий корабль. Нажмите ∞ ещё раз для остановки. При смене уровня верфи повтор выключается. В конструкторе клавиша R поворачивает деталь или кисть.") +
+                L.F("\n\nВыделите строителей, выберите постройку справа и нажмите {0}. {1} или Esc — выйти из режима приказа. Укажите место ЛКМ или протяните ЛКМ для ряда. Shift добавляет планы в очередь. Строители работают вместе и расходуют сплав по мере работ. При нехватке сплава прогресс сохраняется.",K(ShortcutId.Build),K(ShortcutId.Cancel)) +
+                L.T("\n\nЕсли в рамке нет своих кораблей, выделяются постройки. Для одинаковых построек одного уровня выберите общее улучшение. На кнопке указана цена за всю группу. Доступные улучшения подсвечены синим. Цена списывается сразу, отмена возвращает стоимость оставшейся работы. «Откатить» возвращает на предыдущую ступень. В одной точке могут пересекаться до трёх союзных щитовых полей.") +
+                L.F("\n\nСборщик чинит свои постройки по ПКМ. Shift добавляет ремонт в очередь. Ремонтная станция автоматически чинит корабли и соседние постройки за сплав. ПКМ задаёт приоритет. После попадания ремонт ждёт 4 секунды. {0} отправляет выделенные корабли на ремонт.",K(ShortcutId.Repair)) +
+                L.F("\n\n{0} и ЛКМ — разобрать свою постройку или незавершённый чертёж. Возвращается 45% вложенного в стройку сплава. ПКМ по обломкам — собрать их. Для нескольких целей нажмите «Зачистить» [{1}] и протяните ЛКМ от центра к краю круга. Shift добавляет приказ в очередь.",K(ShortcutId.Dismantle),K(ShortcutId.Salvage)),15);
             instructions.CustomMinimumSize = new Vector2(680,0);
             instructions.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             scrollBox.AddChild(instructions);
-            body.AddChild(UiKit.Button("Вернуться к игре",CloseModal,true));
+            body.AddChild(UiKit.Button(L.T("Вернуться к игре"),CloseModal,true));
             return;
         }
-        var copy = UiKit.Label("ЦЕЛЬ\nЗахватите точки (+8 ресурсов/с), постройте флот и уничтожьте базу врага.\nБазовый доход +10/с. Захват занимает 8 с; спорные точки не захватываются.\n\nУПРАВЛЕНИЕ\nЛКМ — выбор; рамка — несколько; Shift — добавить/убрать.\nПКМ — движение, либо атака корабля/базы противника.\nQ, затем ЛКМ — атака в пути. H — удержание. X — остановка.\nWASD / средняя кнопка — камера; колесо — масштаб.\nCtrl+A — весь флот. F — фокус выделения. Home — база.\nCtrl+1…9 — записать группу; 1…9 — выбрать группу.\nTab — конструктор; B — верфь; Space/Esc — пауза; F11 — полный экран.\n\nКОНСТРУКТОР\nЛКМ — добавить; ПКМ — удалить; R — поворот; 1…6 — тип детали.\nСохраняйте под разными именами, чтобы создавать новые чертежи.\nОружию нужна опора из корпуса или брони. Максимум 40 модулей.\n\nБОЙ\nКорабли стреляют автоматически. Лазер работает в секторе ±28°.\nБатареи ускоряют перезарядку. Потеря корпуса может отсечь детали.\nЛёгкие корабли быстрее и дешевле; тяжёлые живучее и мощнее.",15);
-        copy.Text = copy.Text.Replace("+8 ресурсов/с",$"+{_game.Level.PointIncome:0} ресурсов/с")
-            .Replace("Базовый доход +10/с",$"Базовый доход +{_game.Level.BaseIncome:0}/с")
-            .Replace("Захват занимает 8 с",$"Захват занимает {_game.Level.CaptureSeconds:0} с")
-            .Replace("Tab — конструктор; B — верфь; Space/Esc","Tab — конструктор; B — верфь; V — вторая верфь (2000).\nSpace/Esc");
-        copy.Text = copy.Text.Replace("1…6 — тип детали","1…9, 0 — тип детали")
-            .Replace("Ctrl+1…9 — записать группу; 1…9 — выбрать группу.","Ctrl+1…9 — записать группу; Ctrl+Shift+1…9 — дополнить.\n1…9 — выбрать, дважды — камера. Shift+ПКМ — очередь точек.\nЛКМ по верфи — выбрать её; R или ПКМ по ремонтной верфи — ремонт.")
-            .Replace("Лёгкие корабли быстрее и дешевле; тяжёлые живучее и мощнее.","Значки при отдалении можно отключить в настройках.\nРемонтная верфь восстанавливает 80 HP/с и утраченные модули.\nЦена полного ремонта детали — половина её цены, списание постепенно.\nПод огнём ремонт приостанавливается; жёлтый ! означает потерю оружия.")
-            .Replace("Сохраняйте под разными именами, чтобы создавать новые чертежи.","Имя + «Сохранить изменения» — переименовать выбранный чертёж.\n«Сохранить копию» — отдельный чертёж; «Удалить…» — удалить из библиотеки.")
-            .Replace("Батареи ускоряют перезарядку. Потеря корпуса может отсечь детали.","Пушки, ракетницы и зенитки расходуют боезапас. Он пополняется у своих баз и готовых верфей.\nЛазерам и щитам нужны батареи. Зенитки в первую очередь сбивают ракеты.\nЩит поглощает попадания и восстанавливается за энергию после 4 с без урона.\nАстероиды блокируют движение и выстрелы. Корабли прокладывают обход.");
-        copy.Text = copy.Text.Replace("Q, затем",$"{K(ShortcutId.Attack)}, затем").Replace("H — удержание. X",$"{K(ShortcutId.Hold)} — удержание. {K(ShortcutId.Stop)}")
-            .Replace("WASD",_game.Settings.Keys.CameraKeys).Replace("F — фокус выделения. Home",$"{K(ShortcutId.Focus)} — фокус выделения. {K(ShortcutId.Home)}")
-            .Replace("Tab — конструктор; B — верфь; V",$"{K(ShortcutId.Designer)} — конструктор, {K(ShortcutId.Build)} — верфь, {K(ShortcutId.Yard)}")
-            .Replace("Space/Esc",$"{K(ShortcutId.Pause)}/Esc").Replace("R или ПКМ",$"{K(ShortcutId.Repair)} или ПКМ");
+        var copy = UiKit.Label(
+            L.F("Захватывайте точки (+{0:0} спл./с), стройте флот и уничтожьте базу. Доход базы +{1:0}/с. Захват занимает {2:0} с.\n\n",_game.Level.PointIncome,_game.Level.BaseIncome,_game.Level.CaptureSeconds) +
+            L.F("ЛКМ или рамка — выбор, Shift — добавить. ПКМ — приказ, Shift+ПКМ — маршрут. {0} — атака в пути, {1} — удержание, {2} — стоп.\n\n",K(ShortcutId.Attack),K(ShortcutId.Hold),K(ShortcutId.Stop)) +
+            L.F("{0} или средняя кнопка — камера, колесо — масштаб. {1} — к выделению, {2} — к базе. Ctrl+A — весь флот. Ctrl+1…9 — создать отряд, 1…9 — выбрать.\n\n",_game.Settings.Keys.CameraKeys,K(ShortcutId.Focus),K(ShortcutId.Home)) +
+            L.F("{0} — конструктор, {1} — верфь, {2} — вторая верфь, {3} — ремонт. {4}/Esc — пауза, F11 — полный экран.\n\n",K(ShortcutId.Designer),K(ShortcutId.Build),K(ShortcutId.Yard),K(ShortcutId.Repair),K(ShortcutId.Pause)) +
+            L.T("Конструктор. ЛКМ добавляет блок, ПКМ удаляет, R поворачивает. Пушки расходуют боезапас, лазеры и щиты — энергию. Пополняйте запасы у базы и верфей. Ремонт возвращает утраченные блоки за сплав."),15);
         copy.AutowrapMode = TextServer.AutowrapMode.WordSmart; copy.CustomMinimumSize = new Vector2(680,0);
         var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0,400),HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; body.AddChild(scroll); scroll.AddChild(copy);
-        body.AddChild(UiKit.Button("В бой",CloseModal,true));
-        body.AddChild(UiKit.Button("Новый матч",_game.Restart));
+        body.AddChild(UiKit.Button(L.T("В бой"),CloseModal,true));
+        body.AddChild(UiKit.Button(L.T("Новый матч"),_game.Restart));
     }
     public void ShowResult(bool victory)
     {
         if (_game.Network.Dedicated) return;
-        var body = Modal(victory ? "Победа" : "Поражение",new Vector2(960,0));
+        var body = Modal(victory ? L.T("Победа") : L.T("Поражение"),new Vector2(960,0));
         body.AddThemeConstantOverride("separation",10);
         var title = body.GetChild<Label>(0);
         body.RemoveChild(title);
@@ -412,43 +404,43 @@ public partial class GameHud : CanvasLayer
         header.AddChild(title);
         title.AddThemeColorOverride("font_color",victory ? new Color(VisualStyle.Dark ? "56dfbb":"158066") : ModuleCatalog.Red);
         title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        header.AddChild(UiKit.Label($"{_game.Level.Title}    /    {ResultChart.Clock(_game.Elapsed)}",16,UiKit.Muted));
+        header.AddChild(UiKit.Label($"{L.T(_game.Level.Title)}    /    {ResultChart.Clock(_game.Elapsed)}",16,UiKit.Muted));
         float score = _game.World.Bases.Where(b => _game.Rules.Allied(b.Team,_game.LocalTeam)).Sum(b => _game.Strategy.Score[(int)b.Team]);
-        string reason = _game.Rules.Mode == MatchMode.Control ? $"Контроль сектора   ·   Ваша команда набрала {score:0} очков"
-            : victory ? "Все базы противника уничтожены" : "Ваша команда потеряла все базы";
-        body.AddChild(UiKit.Label($"{reason}    ·    Заработано за матч  {_game.Report.Final.Sides[(int)_game.LocalTeam].Earned:N0} спл.",15));
+        string reason = _game.Rules.Mode == MatchMode.Control ? L.F("Контроль сектора   ·   Ваша команда набрала {0:0} очков",score)
+            : victory ? L.T("Все базы противника уничтожены") : L.T("Ваша команда потеряла все базы");
+        body.AddChild(UiKit.Label(L.F("{0}    ·    Заработано за матч  {1:N0} спл.",reason,_game.Report.Final.Sides[(int)_game.LocalTeam].Earned),15));
         ResultChart.Populate(body,_game);
         var footer = UiKit.Row(10);
         body.AddChild(footer);
         footer.Alignment = BoxContainer.AlignmentMode.End;
-        if (!_game.Network.InMatch) footer.AddChild(UiKit.Button("Повторить уровень",_game.Restart));
-        footer.AddChild(UiKit.Button("Главное меню",_game.ReturnToMainMenu,true));
+        if (!_game.Network.InMatch) footer.AddChild(UiKit.Button(L.T("Повторить уровень"),_game.Restart));
+        footer.AddChild(UiKit.Button(L.T("Главное меню"),_game.ReturnToMainMenu,true));
     }
     public override void _Process(double delta)
     {
         if (_game == null) return;
         _noticeTime -= (float)delta; _notice.Visible = _noticeTime > 0 && !_game.ModalOpen;
-        _pauseButton.Text = _game.ManualPause ? "Продолжить" : "Пауза";
+        _pauseButton.Text = _game.ManualPause ? L.T("Продолжить") : L.T("Пауза");
         _clock -= (float)delta; if (_clock > 0) return; _clock = .1f;
         RefreshContext();
         var team = _game.LocalTeam;
-        _resources.Text = $"{_game.Economy.Resources(team):N0} {StrategicEconomy.ResourceUnit}";
-        _resources.TooltipText = "Сплав · используется для строительства, выпуска кораблей и ремонта";
-        _income.Text = $"+{_game.Economy.Income(team):0.#}/с";
+        _resources.Text = $"{_game.Economy.Resources(team):N0} {L.T(StrategicEconomy.ResourceUnit)}";
+        _resources.TooltipText = L.T("Сплав · используется для строительства, выпуска кораблей и ремонта");
+        _income.Text = L.F("+{0:0.#}/с",_game.Economy.Income(team));
         float score = _game.World.Bases.Where(b => _game.Rules.Allied(b.Team,team)).Sum(b => _game.Strategy.Score[(int)b.Team]);
         _territory.Text = _game.Rules.Mode == MatchMode.Control ? $"{score:0} / {MatchRules.TargetScore}"
-            : _game.Rules.Mining ? $"Шахт: {_game.Strategy.Installations.Count(s => s.Team == team && s.Kind == InstallationKind.Mine && s.Alive)}"
+            : _game.Rules.Mining ? L.F("Шахт: {0}",_game.Strategy.Installations.Count(s => s.Team == team && s.Kind == InstallationKind.Mine && s.Alive))
             : $"{_game.Economy.PointCount(team)} / {_game.World.Points.Count}";
-        _fleet.Text = $"Флот {_game.World.Ships.Count(s => s.Team == team)}";
+        _fleet.Text = L.F("Флот {0}",_game.World.Ships.Count(s => s.Team == team));
         _time.Text = TimeSpan.FromSeconds(_game.Elapsed).ToString(@"mm\:ss");
         int framesPerSecond = (int)Engine.GetFramesPerSecond();
         var net = _game.Network;
-        string ping = net.InMatch && net.PingMs > 0 ? $" · {net.PingMs} мс" : "";
+        string ping = net.InMatch && net.PingMs > 0 ? L.F(" · {0} мс",net.PingMs) : "";
         bool stalled = net.SnapshotAge > 1000;
-        _fps.Text = $"{framesPerSecond} FPS{ping}" + (stalled ? $" · пауза сети {net.SnapshotAge/1000} с" : "");
+        _fps.Text = $"{framesPerSecond} FPS{ping}" + (stalled ? L.F(" · пауза сети {0} с",net.SnapshotAge/1000) : "");
         _fps.Modulate = stalled || net.PingMs > 300 ? new Color(1f,.72f,.33f) : Colors.White;
         _fps.TooltipText = !net.InMatch ? "" : net.IsClient
-            ? $"Пинг до сервера. Последнее обновление мира {net.SnapshotAge} мс назад."
-            : "Максимальный пинг среди подключённых игроков.";
+            ? L.F("Пинг до сервера. Последнее обновление мира {0} мс назад.",net.SnapshotAge)
+            : L.T("Максимальный пинг среди подключённых игроков.");
     }
 }

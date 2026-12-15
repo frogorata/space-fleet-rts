@@ -24,12 +24,12 @@ public partial class GameMenus : CanvasLayer
         _pause = new PanelContainer { OffsetLeft = 24,OffsetTop = 174,OffsetRight = 350,OffsetBottom = 530 }; _root.AddChild(_pause);
         _pause.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","b5cdec",14,20));
         var column = UiKit.Column(10); _pause.AddChild(column);
-        column.AddChild(UiKit.Label("Пауза",27));
-        column.AddChild(UiKit.Label("Камера и интерфейс доступны",13,UiKit.Muted));
-        column.AddChild(game.Settings.Keys.Button("Продолжить",ShortcutId.Pause,game.TogglePause,true));
-        column.AddChild(UiKit.Button("Настройки",ShowSettings));
-        column.AddChild(UiKit.Button("Перезапустить уровень",game.Restart));
-        column.AddChild(UiKit.Button("Главное меню",game.ReturnToMainMenu));
+        column.AddChild(UiKit.Label(L.T("Пауза"),27));
+        column.AddChild(UiKit.Label(L.T("Камера и интерфейс доступны"),13,UiKit.Muted));
+        column.AddChild(game.Settings.Keys.Button(L.T("Продолжить"),ShortcutId.Pause,game.TogglePause,true));
+        column.AddChild(UiKit.Button(L.T("Настройки"),ShowSettings));
+        column.AddChild(UiKit.Button(L.T("Перезапустить уровень"),game.Restart));
+        column.AddChild(UiKit.Button(L.T("Главное меню"),game.ReturnToMainMenu));
         _pause.Hide();
     }
     private VBoxContainer FullPanel(Vector2 size)
@@ -47,28 +47,28 @@ public partial class GameMenus : CanvasLayer
         var body = UiKit.Row(40); column.AddChild(body);
         var left = UiKit.Column(14); left.CustomMinimumSize = new Vector2(390,0); body.AddChild(left);
         left.AddChild(UiKit.Label("SPACE\nFLEET",62));
-        var play = UiKit.Button("Играть",ShowPlayModes,true); play.CustomMinimumSize = new Vector2(0,46); left.AddChild(play);
-        left.AddChild(UiKit.Button("Конструктор",() => { _full.Hide(); CurrentScreen = "Hangar"; _game.Hud.OpenHangar(); }));
-        left.AddChild(UiKit.Button("Настройки",ShowSettings)); left.AddChild(UiKit.Button("Выход",() => _game.QuitGame()));
+        var play = UiKit.Button(L.T("Играть"),ShowPlayModes,true); play.CustomMinimumSize = new Vector2(0,46); left.AddChild(play);
+        left.AddChild(UiKit.Button(L.T("Конструктор"),() => { _full.Hide(); CurrentScreen = "Hangar"; _game.Hud.OpenHangar(); }));
+        left.AddChild(UiKit.Button(L.T("Настройки"),ShowSettings)); left.AddChild(UiKit.Button(L.T("Выход"),() => _game.QuitGame()));
         left.AddChild(UiKit.Label($"ALPHA  {GameManager.VersionLabel}",14,UiKit.Muted));
         var right = UiKit.Column(14); right.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; body.AddChild(right);
         var level = LevelCatalog.Get(_selectedLevel).StrategicCopy();
         var preview = new LevelPreview { Level = level,CustomMinimumSize = new Vector2(500,310) }; right.AddChild(preview);
-        right.AddChild(UiKit.Label(level.Title,26));
-        var description = UiKit.Label(level.Description,15,UiKit.Muted); description.AutowrapMode = TextServer.AutowrapMode.WordSmart; description.CustomMinimumSize = new Vector2(490,0); right.AddChild(description);
+        right.AddChild(UiKit.Label(L.T(level.Title),26));
+        var description = UiKit.Label(L.T(level.Description),15,UiKit.Muted); description.AutowrapMode = TextServer.AutowrapMode.WordSmart; description.CustomMinimumSize = new Vector2(490,0); right.AddChild(description);
     }
     public void ShowPlayModes()
     {
         CurrentScreen = "PlayModes";
         var body = FullPanel(new Vector2(540,370));
-        body.AddChild(UiKit.Label("Играть",30));
-        var campaign = UiKit.Button("Сюжетный режим · в разработке",() => {});
+        body.AddChild(UiKit.Label(L.T("Играть"),30));
+        var campaign = UiKit.Button(L.T("Сюжетный режим · в разработке"),() => {});
         campaign.Disabled = true;
         body.AddChild(campaign);
-        body.AddChild(UiKit.Button("Песочница",() => OpenSetup(true)));
-        body.AddChild(UiKit.Button("Сражение",ShowSetup));
-        body.AddChild(UiKit.Button("Мультиплеер",ShowMultiplayer,true));
-        body.AddChild(UiKit.Button("Назад",ShowMain));
+        body.AddChild(UiKit.Button(L.T("Песочница"),() => OpenSetup(true)));
+        body.AddChild(UiKit.Button(L.T("Сражение"),ShowSetup));
+        body.AddChild(UiKit.Button(L.T("Мультиплеер"),ShowMultiplayer,true));
+        body.AddChild(UiKit.Button(L.T("Назад"),ShowMain));
     }
 
     public void ShowSetup() => OpenSetup(false);
@@ -97,16 +97,16 @@ public partial class GameMenus : CanvasLayer
     {
         CurrentScreen = "Multiplayer";
         var body = FullPanel(new Vector2(580,365));
-        body.AddChild(UiKit.Label("Мультиплеер",30));
-        body.AddChild(UiKit.Button("Создать через Playit",HostTunnel,true));
-        body.AddChild(UiKit.Button("Создать комнату",HostOnThisPc));
-        body.AddChild(UiKit.Button("Войти по коду",() => Connect(ConnectionKind.Code)));
-        body.AddChild(UiKit.Button("Прямое подключение",() => Connect(ConnectionKind.Direct)));
-        body.AddChild(UiKit.Button("Создать на выделенном сервере",() => Connect(ConnectionKind.Create)));
+        body.AddChild(UiKit.Label(L.T("Мультиплеер"),30));
+        body.AddChild(UiKit.Button(L.T("Создать через Playit"),HostTunnel,true));
+        body.AddChild(UiKit.Button(L.T("Создать комнату"),HostOnThisPc));
+        body.AddChild(UiKit.Button(L.T("Войти по коду"),() => Connect(ConnectionKind.Code)));
+        body.AddChild(UiKit.Button(L.T("Прямое подключение"),() => Connect(ConnectionKind.Direct)));
+        body.AddChild(UiKit.Button(L.T("Создать на выделенном сервере"),() => Connect(ConnectionKind.Create)));
         _hostStatus = UiKit.Label("",14,UiKit.Muted);
         _hostStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         body.AddChild(_hostStatus);
-        body.AddChild(UiKit.Button("Назад",ShowPlayModes));
+        body.AddChild(UiKit.Button(L.T("Назад"),ShowPlayModes));
     }
 
     private enum ConnectionKind { Create, Code, Direct }
@@ -127,24 +127,24 @@ public partial class GameMenus : CanvasLayer
     {
         var dialog = new ConfirmationDialog
         {
-            Name = "TunnelDialog",Title = "Сервер на этом ПК · Playit",Theme = _root.Theme,
+            Name = "TunnelDialog",Title = L.T("Сервер на этом ПК · Playit"),Theme = _root.Theme,
             DialogHideOnOk = false, Exclusive = true
         };
         StyleDialog(dialog);
         _connectionDialog = dialog; AddChild(dialog);
         var body = UiKit.Column(10); dialog.AddChild(body);
-        body.AddChild(UiKit.Label("Запустите агент Playit и направьте UDP на 127.0.0.1:24731.\nВставьте публичный адрес туннеля с внешним портом.",15));
+        body.AddChild(UiKit.Label(L.T("Запустите агент Playit и направьте UDP на 127.0.0.1:24731.\nВставьте публичный адрес туннеля с внешним портом."),15));
         var address = new LineEdit { Name = "TunnelAddress",Text = _game.Settings.HostTunnel,MaxLength = 220,
-            PlaceholderText = "Домен:порт из Playit",CustomMinimumSize = new Vector2(460,38) };
+            PlaceholderText = L.T("Домен:порт из Playit"),CustomMinimumSize = new Vector2(460,38) };
         body.AddChild(address);
         var status = UiKit.Label("",14,UiKit.Muted); body.AddChild(status);
         var button = dialog.GetOkButton();
-        button.Text = "Создать комнату";
+        button.Text = L.T("Создать комнату");
         void Validate(string value)
         {
             button.Disabled = !MatchNetwork.ValidTunnel(value.Trim());
-            status.Text = button.Disabled ? "Нужен внешний адрес, например server.example.org:32541" :
-                "Первый раз отправьте другу полное приглашение.";
+            status.Text = button.Disabled ? L.T("Нужен внешний адрес, например server.example.org:32541") :
+                L.T("Первый раз отправьте другу полное приглашение.");
         }
         void Start()
         {
@@ -189,26 +189,26 @@ public partial class GameMenus : CanvasLayer
         var dialog = new ConfirmationDialog
         {
             Name = "ConnectionDialog",DialogHideOnOk = false, Exclusive = true, Theme = _root.Theme,
-            Title = direct ? "Подключение по адресу" : create ? "Создать комнату" : "Войти по коду"
+            Title = direct ? L.T("Подключение по адресу") : create ? L.T("Создать комнату") : L.T("Войти по коду")
         };
         StyleDialog(dialog);
         _connectionDialog = dialog; AddChild(dialog);
         var body = UiKit.Column(8);
         dialog.AddChild(body);
-        var code = new LineEdit { Name = "RoomCode",PlaceholderText = "Приглашение или код",MaxLength = 256,
+        var code = new LineEdit { Name = "RoomCode",PlaceholderText = L.T("Приглашение или код"),MaxLength = 256,
             CustomMinimumSize = new Vector2(390,36),Visible = !direct && !create };
         body.AddChild(code);
-        var address = new LineEdit { Name = "ServerAddress",Text = configured,PlaceholderText = direct ? "IP-адрес или имя хоста" : "Адрес выделенного сервера",
+        var address = new LineEdit { Name = "ServerAddress",Text = configured,PlaceholderText = direct ? L.T("IP-адрес или имя хоста") : L.T("Адрес выделенного сервера"),
             CustomMinimumSize = new Vector2(390,36), Visible = direct };
         body.AddChild(address);
         if (!direct)
-            body.AddChild(UiKit.Button("Настройки сервера",() => { address.Visible = !address.Visible; if (address.Visible) address.GrabFocus(); }));
+            body.AddChild(UiKit.Button(L.T("Настройки сервера"),() => { address.Visible = !address.Visible; if (address.Visible) address.GrabFocus(); }));
         var status = UiKit.Label("",14,UiKit.Muted);
         status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         status.CustomMinimumSize = new Vector2(390,20);
         body.AddChild(status);
         var submit = dialog.GetOkButton();
-        submit.Text = direct ? "Подключиться" : create ? "Создать" : "Войти";
+        submit.Text = direct ? L.T("Подключиться") : create ? L.T("Создать") : L.T("Войти");
         void SetValidation()
         {
             submit.Disabled = network.Connecting ||
@@ -229,8 +229,8 @@ public partial class GameMenus : CanvasLayer
             if (!MatchNetwork.TryEndpoint(endpoint,out _,out _))
             {
                 status.Text = endpoint.Length == 0 && !direct
-                    ? "Вставьте приглашение целиком или задайте адрес общего сервера для короткого кода."
-                    : "Проверьте адрес сервера и порт.";
+                    ? L.T("Вставьте приглашение целиком или задайте адрес общего сервера для короткого кода.")
+                    : L.T("Проверьте адрес сервера и порт.");
                 return;
             }
             if (direct) network.Join(endpoint);
@@ -269,11 +269,11 @@ public partial class GameMenus : CanvasLayer
         if (create)
         {
             address.Visible = true;
-            status.Text = configured.Length == 0 ? "Укажите адрес запущенного выделенного сервера." :
-                "Проверьте адрес выделенного сервера перед созданием.";
+            status.Text = configured.Length == 0 ? L.T("Укажите адрес запущенного выделенного сервера.") :
+                L.T("Проверьте адрес выделенного сервера перед созданием.");
         }
         else if (!direct)
-            status.Text = configured.Length > 0 ? $"Сервер для короткого кода · {configured}" : "При первом входе вставьте приглашение целиком.";
+            status.Text = configured.Length > 0 ? L.F("Сервер для короткого кода · {0}",configured) : L.T("При первом входе вставьте приглашение целиком.");
         SetValidation();
         dialog.PopupCentered();
         if (!direct && !create) code.GrabFocus();
@@ -291,13 +291,13 @@ public partial class GameMenus : CanvasLayer
         theme.SetStylebox("panel","AcceptDialog",UiKit.Box("ffffff","b5cdec",8,15));
         theme.SetColor("font_placeholder_color","LineEdit",UiKit.Muted);
         dialog.Theme = theme;
-        dialog.GetCancelButton().Text = "Отмена";
+        dialog.GetCancelButton().Text = L.T("Отмена");
     }
     public void ShowLevels()
     {
         CurrentScreen = "Levels"; _game.SetModal(true);
-        var body = FullPanel(new Vector2(1080,660)); body.AddChild(UiKit.Label("Выберите сектор",32));
-        body.AddChild(UiKit.Label("Четыре сектора: разные маршруты, астероиды и экономика.",15,UiKit.Muted));
+        var body = FullPanel(new Vector2(1080,660)); body.AddChild(UiKit.Label(L.T("Выберите сектор"),32));
+        body.AddChild(UiKit.Label(L.T("Четыре сектора: разные маршруты, астероиды и экономика."),15,UiKit.Muted));
         var row = UiKit.Row(12); body.AddChild(row);
         for (int id = 1; id <= LevelCatalog.Count; id++)
         {
@@ -305,13 +305,13 @@ public partial class GameMenus : CanvasLayer
             var card = new PanelContainer { CustomMinimumSize = new Vector2(246,430) }; card.AddThemeStyleboxOverride("panel",UiKit.Box(id == _selectedLevel ? "edf5ff" : "f8faff",id == _selectedLevel ? "8eb7eb" : "dce5f0",12,14)); row.AddChild(card);
             var col = UiKit.Column(12); card.AddChild(col);
             col.AddChild(new LevelPreview { Level = level,CustomMinimumSize = new Vector2(218,160) });
-            col.AddChild(UiKit.Label($"0{id} / {level.Title}",17));
-            col.AddChild(UiKit.Label($"{level.PointCount} точек\nДоход: {level.BaseIncome:0} + {level.PointIncome:0} / точка",14,ModuleCatalog.Blue));
+            col.AddChild(UiKit.Label($"0{id} / {L.T(level.Title)}",17));
+            col.AddChild(UiKit.Label(L.F("{0} точек\nДоход: {1:0} + {2:0} / точка",level.PointCount,level.BaseIncome,level.PointIncome),14,ModuleCatalog.Blue));
             col.AddChild(DifficultyChoice(id));
-            var text = UiKit.Label(level.Description,14,UiKit.Muted); text.AutowrapMode = TextServer.AutowrapMode.WordSmart; text.CustomMinimumSize = new Vector2(218,115); col.AddChild(text);
-            col.AddChild(UiKit.Button("Выбрать",() => { _selectedLevel = choice; GameManager.SelectedLevelId = choice; ShowMain(); },id == _selectedLevel));
+            var text = UiKit.Label(L.T(level.Description),14,UiKit.Muted); text.AutowrapMode = TextServer.AutowrapMode.WordSmart; text.CustomMinimumSize = new Vector2(218,115); col.AddChild(text);
+            col.AddChild(UiKit.Button(L.T("Выбрать"),() => { _selectedLevel = choice; GameManager.SelectedLevelId = choice; ShowMain(); },id == _selectedLevel));
         }
-        body.AddChild(UiKit.Button("Назад",ShowMain));
+        body.AddChild(UiKit.Button(L.T("Назад"),ShowMain));
     }
     public void ShowSettings()
     {
@@ -321,15 +321,18 @@ public partial class GameMenus : CanvasLayer
     }
     private OptionButton DifficultyChoice(int level)
     {
-        var choice = new OptionButton { Name = $"Difficulty{level}",FocusMode = Control.FocusModeEnum.None,TooltipText = "Сложность противника для этой карты" };
-        foreach (string label in new[] { "Лёгкий ИИ","Средний ИИ","Сложный ИИ" }) choice.AddItem(label);
+        var choice = new OptionButton { Name = $"Difficulty{level}",FocusMode = Control.FocusModeEnum.None,TooltipText = L.T("Сложность противника для этой карты") };
+        foreach (string label in new[] { L.T("Лёгкий ИИ"),L.T("Средний ИИ"),L.T("Сложный ИИ") }) choice.AddItem(label);
         choice.Select(_game.Settings.GetDifficulty(level));
         choice.ItemSelected += value => { _game.Settings.SetDifficulty(level,(int)value); _game.Settings.Save(); };
         return choice;
     }
     private void BackFromSettings()
     {
-        _game.Settings.Save(); if (_settingsFromMain) ShowMain(); else CloseToMatch();
+        _game.Settings.Save();
+        if (_settingsFromMain && _game.Settings.Language != L.Language) _game.ReturnToMainMenu();
+        else if (_settingsFromMain) ShowMain();
+        else CloseToMatch();
     }
     public void CloseToMatch()
     {
@@ -364,9 +367,9 @@ public partial class GameMenus : CanvasLayer
             panel.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","b5cdec",14,24));
             center.AddChild(panel);
             var column = UiKit.Column(14); panel.AddChild(column);
-            column.AddChild(UiKit.Label("Связь с сервером потеряна",23));
+            column.AddChild(UiKit.Label(L.T("Связь с сервером потеряна"),23));
             _reconnectStatus = UiKit.Label("",16,UiKit.Muted); column.AddChild(_reconnectStatus);
-            column.AddChild(UiKit.Button("Выйти в главное меню",_game.ReturnToMainMenu));
+            column.AddChild(UiKit.Button(L.T("Выйти в главное меню"),_game.ReturnToMainMenu));
         }
         if (!_reconnect.Visible)
         {
@@ -377,8 +380,8 @@ public partial class GameMenus : CanvasLayer
         if (_lastSeconds == seconds) return;
         _lastSeconds = seconds;
         _reconnectStatus.Text = seconds > 0
-            ? $"Возвращаемся в матч · осталось {seconds / 60}:{seconds % 60:00}\nМатч продолжается. Приказы временно недоступны."
-            : "Не удалось вернуться за две минуты.\nПроверьте связь и доступность сервера.";
+            ? L.F("Возвращаемся в матч · осталось {0}:{1:00}\nМатч продолжается. Приказы временно недоступны.",seconds / 60,seconds % 60)
+            : L.T("Не удалось вернуться за две минуты.\nПроверьте связь и доступность сервера.");
     }
 
     public override void _Process(double delta)

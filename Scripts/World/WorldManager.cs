@@ -146,26 +146,26 @@ public partial class WorldManager : Node2D
     }
     public string ValidateYardSite(Team team,Vector2 at)
     {
-        if (YardsFor(team).Count() >= 2) return "У стороны уже есть две верфи.";
+        if (YardsFor(team).Count() >= 2) return L.T("У стороны уже есть две верфи.");
         var station = Bases.First(b => b.Team == team);
-        if (station.Position.DistanceTo(at) > YardBuildRadius) return "Стройте не дальше 650 м от своей базы.";
-        if (ClampPosition(at,80).DistanceSquaredTo(at) > 1) return "Площадка за границей карты.";
-        if (Bases.Any(b => b.Position.DistanceTo(at) < b.Radius + 110) || Yards.Any(y => y.Position.DistanceTo(at) < 165)) return "Слишком близко к другому строению.";
-        if (Nearby(at,230).Any(s => s.Position.DistanceTo(at) < s.Radius + 75)) return "Освободите площадку от кораблей.";
-        if (Points.Any(p => p.Position.DistanceTo(at) < CapturePoint.CaptureRadius + 70)) return "Точка захвата мешает строительству.";
-        if (Asteroids.Any(a => a.Position.DistanceTo(at) < a.Radius + 100)) return "Астероид мешает строительству.";
-        if (RepairDocks.Any(d => d.Position.DistanceTo(at) < RepairDock.BodyRadius + 100)) return "Слишком близко к ремонтной верфи.";
+        if (station.Position.DistanceTo(at) > YardBuildRadius) return L.T("Стройте не дальше 650 м от своей базы.");
+        if (ClampPosition(at,80).DistanceSquaredTo(at) > 1) return L.T("Площадка за границей карты.");
+        if (Bases.Any(b => b.Position.DistanceTo(at) < b.Radius + 110) || Yards.Any(y => y.Position.DistanceTo(at) < 165)) return L.T("Слишком близко к другому строению.");
+        if (Nearby(at,230).Any(s => s.Position.DistanceTo(at) < s.Radius + 75)) return L.T("Освободите площадку от кораблей.");
+        if (Points.Any(p => p.Position.DistanceTo(at) < CapturePoint.CaptureRadius + 70)) return L.T("Точка захвата мешает строительству.");
+        if (Asteroids.Any(a => a.Position.DistanceTo(at) < a.Radius + 100)) return L.T("Астероид мешает строительству.");
+        if (RepairDocks.Any(d => d.Position.DistanceTo(at) < RepairDock.BodyRadius + 100)) return L.T("Слишком близко к ремонтной верфи.");
         return "";
     }
     public bool TryBuildYard(Team team,Vector2 at,out string message)
     {
         message = ValidateYardSite(team,at);
         if (message != "" || _game.Finished || _game.MainMenuOpen) return false;
-        if (!_game.Economy.Spend(team,ExtraYardCost)) { message = "Для второй верфи нужно 2000 ресурсов."; return false; }
+        if (!_game.Economy.Spend(team,ExtraYardCost)) { message = L.T("Для второй верфи нужно 2000 ресурсов."); return false; }
         var yard = new Shipyard(); yard.Initialize(_game,team,at,2,10); Yards.Add(yard); AddChild(yard);
         EmitSignal(SignalName.ShipyardsChanged);
         AudioService.Instance?.Play(SoundCue.Build,at);
-        message = "Вторая верфь заложена. Строительство: 10 с."; return true;
+        message = L.T("Вторая верфь заложена. Строительство: 10 с."); return true;
     }
     public override void _PhysicsProcess(double delta)
     {

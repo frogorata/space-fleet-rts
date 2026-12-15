@@ -15,7 +15,8 @@ public partial class Installation : Node2D, ICombatTarget
     public InstallationUpgrades.Option? Pending { get; private set; }
     public float UpgradeRemaining { get; private set; }
     public float UpgradeProgress => Pending == null ? 0 : 1 - UpgradeRemaining / Pending.Duration;
-    public string Title => UpgradeInfo?.Name ?? StrategicEconomy.NameOf(Kind);
+    public string Title => L.T(TitleKey);
+    internal string TitleKey => UpgradeInfo?.Name ?? StrategicEconomy.NameOf(Kind);
     public InstallationUpgrades.Option? UpgradeInfo => Array.Find(InstallationUpgrades.For(Kind),option => option.Id == Upgrade);
     public float Hp { get; set; } = 450;
     public float MaxHp => Upgrade switch
@@ -127,7 +128,7 @@ public partial class Installation : Node2D, ICombatTarget
             var completed = Pending;
             Pending = null;
             ChangeUpgrade(completed.Id);
-            System.Game.Network.Notice(Team,$"{Title} · улучшение завершено",SoundCue.Build);
+            System.Game.Network.Notice(Team,L.Message("{0} · улучшение завершено",TitleKey),SoundCue.Build);
         }
         QueueRedraw();
     }
@@ -221,7 +222,7 @@ public partial class Installation : Node2D, ICombatTarget
             for (int i = 0; i < 32; i++)
                 DrawArc(Vector2.Zero,BlastRadius,i * Mathf.Tau / 32,(i + 1) * Mathf.Tau / 32,5,i % 2 == 0 ? yellow : Colors.Black,9,true);
             DrawRect(new Rect2(-44,-103,88,36),new Color("141921"));
-            DrawString(ThemeDB.FallbackFont,new Vector2(-34,-76),$"{Mathf.Max(0,Countdown):0.0} с",HorizontalAlignment.Left,-1,25,yellow);
+            DrawString(ThemeDB.FallbackFont,new Vector2(-34,-76),L.F("{0:0.0} с",Mathf.Max(0,Countdown)),HorizontalAlignment.Left,-1,25,yellow);
             return;
         }
         if (ShieldCapacity > 0)

@@ -90,13 +90,13 @@ public partial class MatchNetwork : Node
             }
             if (OnlineLobby)
             {
-                Status = "Подключено. Ожидаем ответа сервера.";
+                Status = L.T("Подключено. Ожидаем ответа сервера.");
                 RpcId(1,MethodName.RequestRoom,GameManager.VersionLabel + "|" + _onlineRequest);
             }
-            else { Connecting = false; Status = "Подключено. Ожидаем запуска матча."; }
+            else { Connecting = false; Status = L.T("Подключено. Ожидаем запуска матча."); }
         };
-        Multiplayer.ConnectionFailed += () => ConnectionLost("Не удалось подключиться.");
-        Multiplayer.ServerDisconnected += () => ConnectionLost("Соединение с сервером закрыто.");
+        Multiplayer.ConnectionFailed += () => ConnectionLost(L.T("Не удалось подключиться."));
+        Multiplayer.ServerDisconnected += () => ConnectionLost(L.T("Соединение с сервером закрыто."));
         Multiplayer.PeerDisconnected += id =>
         {
             _joinOrder.Remove((int)id);
@@ -152,9 +152,9 @@ public partial class MatchNetwork : Node
         _rules = rules;
         var peer = new ENetMultiplayerPeer();
         var result = peer.CreateServer(Port,rules.Seats == MatchSeats.Teams ? 3 : 1);
-        if (result != Error.Ok) { peer.Dispose(); Status = $"Не удалось открыть UDP {Port}: {result}"; return; }
+        if (result != Error.Ok) { peer.Dispose(); Status = L.F("Не удалось открыть UDP {0}: {1}",Port,result); return; }
         _peer = peer; Multiplayer.MultiplayerPeer = peer;
-        Status = $"Комната открыта · UDP {Port}";
+        Status = L.F("Комната открыта · UDP {0}",Port);
     }
     public bool StartDedicated(int port,bool loopback = false)
     {
@@ -181,16 +181,16 @@ public partial class MatchNetwork : Node
     {
         Close();
         if (tunnel.Length > 0 && !ValidTunnel(tunnel))
-        { Status = "Укажите публичный адрес туннеля с внешним портом."; return false; }
+        { Status = L.T("Укажите публичный адрес туннеля с внешним портом."); return false; }
         if (Dedicated || !rules.ValidLobby(true) || rules.Positions![0].Bot)
-        { Status = "Проверьте состав участников и команд."; return false; }
+        { Status = L.T("Проверьте состав участников и команд."); return false; }
         var peer = new ENetMultiplayerPeer();
         if (tunnel.Length > 0) peer.SetBindIP("127.0.0.1");
         var error = peer.CreateServer(port,24);
         if (error != Error.Ok)
         {
             peer.Dispose();
-            Status = $"Не удалось открыть сервер на UDP {port}. Возможно, этот порт уже занят.";
+            Status = L.F("Не удалось открыть сервер на UDP {0}. Возможно, этот порт уже занят.",port);
             return false;
         }
         _peer = peer;
@@ -205,12 +205,12 @@ public partial class MatchNetwork : Node
         Occupants[0] = _owner;
         _seats[_owner] = Team.Player;
         ChangeCode();
-        Status = "Комната открыта на этом ПК";
-        Reachability = mapRouter ? "Проверяем доступ через роутер…" : "Доступно по локальной сети.";
+        Status = L.T("Комната открыта на этом ПК");
+        Reachability = mapRouter ? L.T("Проверяем доступ через роутер…") : L.T("Доступно по локальной сети.");
         if (tunnel.Length > 0)
         {
             InternetEndpoint = tunnel;
-            Reachability = $"Playit · {tunnel}   →   UDP 127.0.0.1:{port}   ·   Держите агент открытым. Доступ извне не проверен.";
+            Reachability = L.F("Playit · {0}   →   UDP 127.0.0.1:{1}   ·   Держите агент открытым. Доступ извне не проверен.",tunnel,port);
         }
         else if (mapRouter) _portMapping = new RoomPortMapping(port);
         LobbyRevision++;
@@ -224,25 +224,25 @@ public partial class MatchNetwork : Node
         Close();
         bool loopback = string.Equals(host,"localhost",StringComparison.OrdinalIgnoreCase) ||
             System.Net.IPAddress.TryParse(host,out var ip) && System.Net.IPAddress.IsLoopback(ip);
-        Status = loopback ? $"Локальный сервер на UDP {port} не ответил. Выберите «Создать комнату» на компьютере хозяина."
-            : $"{message} Проверьте приглашение и доступ к UDP {port} на компьютере хозяина.";
+        Status = loopback ? L.F("Локальный сервер на UDP {0} не ответил. Выберите «Создать комнату» на компьютере хозяина.",port)
+            : L.F("{0} Проверьте приглашение и доступ к UDP {1} на компьютере хозяина.",message,port);
     }
 
     public void OpenOnline(string endpoint,MatchRules? rules,string code = "",int position = 0)
     {
         Close();
         if (rules == null && !ValidRoomCode(code))
-        { Status = "Введите код комнаты из 8 символов."; return; }
+        { Status = L.T("Введите код комнаты из 8 символов."); return; }
         if (!TryEndpoint(endpoint,out _serverAddress,out _serverPort))
-        { Status = "Укажите адрес сервера и допустимый порт."; return; }
+        { Status = L.T("Укажите адрес сервера и допустимый порт."); return; }
         OnlineLobby = true;
         _onlineRequest = rules != null ? JsonSerializer.Serialize(new CreateRoom(rules,position)) : code.Trim().ToUpperInvariant();
         var peer = new ENetMultiplayerPeer();
         var error = peer.CreateClient(_serverAddress,_serverPort);
-        if (error != Error.Ok) { peer.Dispose(); Status = $"Не удалось подключиться: {error}"; return; }
+        if (error != Error.Ok) { peer.Dispose(); Status = L.F("Не удалось подключиться: {0}",error); return; }
         _peer = peer;
         Multiplayer.MultiplayerPeer = peer;
-        Status = "Подключение к серверу…";
+        Status = L.T("Подключение к серверу…");
         Connecting = true; _connectStarted = Time.GetTicksMsec();
     }
 
@@ -298,7 +298,7 @@ public partial class MatchNetwork : Node
         string prefix = GameManager.VersionLabel + "|";
         if (!request.StartsWith(prefix,StringComparison.Ordinal))
         {
-            Reject(sender,$"Версии игры различаются. Для этой комнаты нужна версия {GameManager.VersionLabel}.");
+            Reject(sender,L.Message("Версии игры различаются. Для этой комнаты нужна версия {0}.",GameManager.VersionLabel));
             return;
         }
         request = request[prefix.Length..];
@@ -343,7 +343,7 @@ public partial class MatchNetwork : Node
         if (!OnlineLobby) return;
         Close();
         OnlineLobby = true;
-        Status = message;
+        Status = L.ReadMessage(message);
     }
 
     private void BroadcastRoom()
@@ -362,7 +362,7 @@ public partial class MatchNetwork : Node
         RoomCode = code; _owner = owner; Occupants = playerIds;
         Connecting = false;
         LobbyRevision++;
-        Status = "Комната открыта";
+        Status = L.T("Комната открыта");
     }
 
     public void SelectSeat(int position)
@@ -478,12 +478,12 @@ public partial class MatchNetwork : Node
     public void Join(string address)
     {
         Close();
-        if (!TryEndpoint(address,out var host,out int port)) { Status = "Укажите адрес хозяина и допустимый порт."; return; }
+        if (!TryEndpoint(address,out var host,out int port)) { Status = L.T("Укажите адрес хозяина и допустимый порт."); return; }
         _serverAddress = host; _serverPort = port;
         var peer = new ENetMultiplayerPeer();
         var result = peer.CreateClient(host,port);
-        if (result != Error.Ok) { peer.Dispose(); Status = $"Не удалось подключиться: {result}"; return; }
-        _peer = peer; Multiplayer.MultiplayerPeer = peer; Status = "Подключение…";
+        if (result != Error.Ok) { peer.Dispose(); Status = L.F("Не удалось подключиться: {0}",result); return; }
+        _peer = peer; Multiplayer.MultiplayerPeer = peer; Status = L.T("Подключение…");
         Connecting = true; _connectStarted = Time.GetTicksMsec();
     }
     public bool CanStart => IsHosting && !InMatch && Connected == RequiredPlayers;
@@ -599,7 +599,7 @@ public partial class MatchNetwork : Node
     [Rpc(TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     private void NotifyClient(string message,int sound)
     {
-        _game.Hud.Notify(message);
+        _game.Hud.Notify(L.ReadMessage(message));
         if (sound >= 0) _game.Audio.Play((SoundCue)sound);
     }
     public void Alert(Team team,TacticalEvent kind,Vector2 at,string message)
@@ -613,6 +613,7 @@ public partial class MatchNetwork : Node
 
     private bool StoreAlert(Team team,TacticalEvent kind,Vector2 at,string message)
     {
+        message = L.ReadMessage(message);
         var alerts = _alerts[(int)team];
         alerts.RemoveAll(a => a.Expires <= _game.Elapsed);
         var contact = alerts.FirstOrDefault(a => a.Kind == kind &&
@@ -709,7 +710,7 @@ public partial class MatchNetwork : Node
             if (targetShip == null) return;
             if (!targetShip.NeedsRepair) { Notice(team,"Корабль исправен."); return; }
             station.Dock.Prioritize(targetShip);
-            Notice(team,$"Приоритет ремонта · {targetShip.BlueprintName} #{targetShip.Serial:00}");
+            Notice(team,L.Message("Приоритет ремонта · {0} #{1:00}",targetShip.Design,targetShip.Serial));
             return;
         }
         if (action is "upgrade-structures" or "rollback-structures" or "cancel-upgrades")
@@ -746,14 +747,14 @@ public partial class MatchNetwork : Node
             var building = _game.Strategy.Installations.Find(s => s.Serial == value && s.Team == team && s.Alive);
             if (building == null) return;
             string error = _game.Strategy.Repair(ships,building,append);
-            Notice(team,error.Length > 0 ? error : $"Ремонт · {building.Title}");
+            Notice(team,error.Length > 0 ? error : L.Message("Ремонт · {0}",building.TitleKey));
             return;
         }
         if (action == "clear-area")
         {
             if (value <= 0) return;
             int count = _game.Strategy.ClearArea(team,ships,at,value,append);
-            Notice(team,count > 0 ? $"Обломков для разбора · {count}" : "В области нет видимых обломков.");
+            Notice(team,count > 0 ? L.Message("Обломков для разбора · {0}",count) : "В области нет видимых обломков.");
             return;
         }
         if (action == "assist")
@@ -823,7 +824,7 @@ public partial class MatchNetwork : Node
         if (target != null && !append)
         {
             int empty = ships.Count(s => s.OutOfAmmo && s.EngagementRange <= 0);
-            if (empty > 0) Notice(team,$"Без боезапаса · {empty}. Идут к цели. Пополнение у своей базы или верфи.");
+            if (empty > 0) Notice(team,L.Message("Без боезапаса · {0}. Идут к цели. Пополнение у своей базы или верфи.",empty));
         }
     }
 
@@ -838,7 +839,7 @@ public partial class MatchNetwork : Node
         if (_reserved.Count > 0) ExpireSeats();
         if (Connecting && Time.GetTicksMsec() - _connectStarted > 10000)
         {
-            ConnectionError("Сервер не ответил.");
+            ConnectionError(L.T("Сервер не ответил."));
         }
         if (_portMapping?.Result is { IsCompletedSuccessfully: true } result)
         {
@@ -919,7 +920,7 @@ public partial class MatchNetwork : Node
         {
             GD.Print($"NET restored after {_attempts} attempts");
             _reconnectUntil = 0;
-            _game.Hud.Notify("Связь восстановлена. Флот снова под вашим управлением.");
+            _game.Hud.Notify(L.T("Связь восстановлена. Флот снова под вашим управлением."));
         }
     }
 }

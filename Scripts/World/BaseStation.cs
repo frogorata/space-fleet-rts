@@ -88,8 +88,8 @@ public partial class BaseStation : StaticBody2D, ICombatTarget
         DrawCircle(Vector2.Zero,9,Colors.White);
         DrawRect(new Rect2(-75,120,150,6),new Color("e2e8f0"));
         DrawRect(new Rect2(-75,120,150 * Hp / MaxHp,6),color);
-        string title = _game.Rules.Positions != null ? _game.Rules.PositionName((int)Team) : Team == Team.Player ? "01 / ОПЛОТ" : "02 / РЕДУТ";
+        string title = _game.Rules.Positions != null ? _game.Rules.PositionName((int)Team) : Team == Team.Player ? L.T("01 / ОПЛОТ") : L.T("02 / РЕДУТ");
         DrawString(ThemeDB.FallbackFont,new Vector2(-75,-120),title,HorizontalAlignment.Left,-1,19,color);
-        DrawString(ThemeDB.FallbackFont,new Vector2(-65,151),$"БАЗА · {Hp:0} HP",HorizontalAlignment.Left,-1,14,color);
+        DrawString(ThemeDB.FallbackFont,new Vector2(-65,151),L.F("БАЗА · {0:0} HP",Hp),HorizontalAlignment.Left,-1,14,color);
     }
 }

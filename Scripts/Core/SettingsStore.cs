@@ -6,6 +6,7 @@ namespace SpaceFleet;
 public partial class SettingsStore : Node
 {
     public GameBindings Keys { get; } = new();
+    public string Language { get; set; } = "en";
     public string StoragePath { get; set; } = "user://settings-v04.cfg";
     public float MasterVolume { get; set; } = .8f;
     public float MusicVolume { get; set; } = .3f;
@@ -26,6 +27,8 @@ public partial class SettingsStore : Node
     public void LoadSettings()
     {
         using var file = new ConfigFile(); if (file.Load(StoragePath) != Error.Ok) return;
+        // Existing profiles predate localization and used Russian.
+        Language = file.GetValue("interface","language","ru").AsString() == "ru" ? "ru" : "en";
         Keys.Load(file);
         float Read(string key,float fallback)
         {
@@ -56,6 +59,7 @@ public partial class SettingsStore : Node
     {
         using var file = new ConfigFile();
         Keys.Save(file);
+        file.SetValue("interface","language",Language);
         file.SetValue("audio","master",MasterVolume); file.SetValue("audio","music",MusicVolume); file.SetValue("audio","sfx",SfxVolume);
         file.SetValue("video","fullscreen",Fullscreen); file.SetValue("video","resolution",Resolution); file.SetValue("video","effects",EffectsQuality);
         file.SetValue("video","dark_theme",DarkTheme);
@@ -65,7 +69,7 @@ public partial class SettingsStore : Node
         file.SetValue("network","server",OnlineServer);
         file.SetValue("network","host_tunnel",HostTunnel);
         for (int id = 1; id <= LevelCatalog.Count; id++) file.SetValue("match",$"difficulty_{id}",GetDifficulty(id));
-        var error = file.Save(StoragePath); LastError = error == Error.Ok ? "" : "Не удалось сохранить настройки: " + error; return error == Error.Ok;
+        var error = file.Save(StoragePath); LastError = error == Error.Ok ? "" : L.T("Не удалось сохранить настройки: ") + error; return error == Error.Ok;
     }
     public void ApplyAudio()
     {

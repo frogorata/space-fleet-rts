@@ -12,7 +12,7 @@ public partial class Minimap : Control
     public void Initialize(GameManager game)
     {
         _game = game; CustomMinimumSize = new Vector2(270,150); MouseDefaultCursorShape = CursorShape.Cross;
-        TooltipText = "Нажмите или перетащите, чтобы переместить камеру";
+        TooltipText = L.T("Нажмите или перетащите, чтобы переместить камеру");
     }
     public override void _Process(double delta) { _redrawClock -= (float)delta; if (_redrawClock <= 0) { _redrawClock = .05f; QueueRedraw(); } }
     public override void _GuiInput(InputEvent @event)

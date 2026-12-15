@@ -38,7 +38,7 @@ public partial class StrategicEconomy : Node2D
         if (targets.Any(s => !s.Alive || s.IsQueuedForDeletion() || s.Team != first.Team || s.Kind != first.Kind ||
             s.Pending != null || s.Upgrade != option.Parent)) return "Состав группы изменился. Проверьте выделение.";
         int cost = option.Cost * targets.Length;
-        if (Game.Economy.Resources(first.Team) < cost) return $"Не хватает сплава. Нужно {cost} спл.";
+        if (Game.Economy.Resources(first.Team) < cost) return L.Message("Не хватает сплава. Нужно {0} спл.",cost);
         float radius = Installation.FieldRadius(option.Id);
         if (radius > 0)
         {
@@ -216,7 +216,7 @@ public partial class StrategicEconomy : Node2D
             foreach (var job in added)
                 if (QueueJob(builder,job)) accepted++;
         }
-        return accepted > 0 ? "" : $"Очередь уже содержит эти планы или заполнена ({MaxPlans}).";
+        return accepted > 0 ? "" : L.Message("Очередь уже содержит эти планы или заполнена ({0}).",MaxPlans);
     }
 
     private static bool SitesOverlap(Vector2 a,Vector2 b) => a.DistanceSquaredTo(b) < 150 * 150;
@@ -406,7 +406,7 @@ public partial class StrategicEconomy : Node2D
                 int recovered = (int)(work.Progress * .45);
                 Finish(work);
                 Game.Economy.Refund(work.Team,recovered);
-                Game.Network.Notice(work.Team,$"Стройка разобрана · +{recovered} {ResourceUnit}",SoundCue.Reclaim);
+                Game.Network.Notice(work.Team,L.Message("Стройка разобрана · +{0} {1}",recovered,ResourceUnit),SoundCue.Reclaim);
             }
             else if (work.DismantleId != 0)
             {
@@ -420,7 +420,7 @@ public partial class StrategicEconomy : Node2D
                 station.Yard?.CancelProduction();
                 Remove(station);
                 Game.Economy.Refund(work.Team,recovered);
-                Game.Network.Notice(work.Team,$"Постройка разобрана · +{recovered} {ResourceUnit}",SoundCue.Reclaim);
+                Game.Network.Notice(work.Team,L.Message("Постройка разобрана · +{0} {1}",recovered,ResourceUnit),SoundCue.Reclaim);
                 Finish(work);
             }
             else if (work.Kind == null)
@@ -432,7 +432,7 @@ public partial class StrategicEconomy : Node2D
                 if (work.Progress < SalvageCost(wreck)) continue;
                 Wrecks.Remove(wreck);
                 Game.Economy.Collect(work.Team,(int)wreck.Resources);
-                Game.Network.Notice(work.Team,$"Обломки разобраны · +{(int)wreck.Resources} {ResourceUnit}",SoundCue.Reclaim);
+                Game.Network.Notice(work.Team,L.Message("Обломки разобраны · +{0} {1}",(int)wreck.Resources,ResourceUnit),SoundCue.Reclaim);
                 foreach (var other in _sites.Where(j => j.WreckId == wreck.Id).ToArray()) Finish(other);
             }
             else
@@ -463,7 +463,7 @@ public partial class StrategicEconomy : Node2D
                 work.Progress += paid;
                 if (work.Progress + .001 < Price(kind)) continue;
                 Spawn(kind,work.Team,work.Site);
-                Game.Network.Notice(work.Team,$"{NameOf(kind)} · строительство завершено",SoundCue.YardBuild);
+                Game.Network.Notice(work.Team,L.Message("{0} · строительство завершено",NameOf(kind)),SoundCue.YardBuild);
                 Finish(work);
             }
         }
@@ -634,8 +634,8 @@ public partial class StrategicEconomy : Node2D
             var at = new Vector2(plan.X,plan.Y);
             if (plan.Repairing)
             {
-                string text = plan.Number > 1 ? $"Ремонт · очередь {plan.Number}" :
-                    plan.Waiting ? (plan.UnderFire ? "Под огнём" : "Нужен сплав") : $"Ремонт · {plan.Progress:P0}";
+                string text = plan.Number > 1 ? L.F("Ремонт · очередь {0}",plan.Number) :
+                    plan.Waiting ? (plan.UnderFire ? L.T("Под огнём") : L.T("Нужен сплав")) : L.F("Ремонт · {0:P0}",plan.Progress);
                 DrawString(ThemeDB.FallbackFont,at + new Vector2(-105,110),text,
                     HorizontalAlignment.Center,210,14,plan.Waiting ? VisualStyle.Amber : VisualStyle.Cyan);
             }
@@ -648,15 +648,15 @@ public partial class StrategicEconomy : Node2D
                     DrawRect(bar,VisualStyle.Navy);
                     DrawRect(new Rect2(bar.Position,new Vector2(bar.Size.X * plan.Progress,bar.Size.Y)),VisualStyle.Amber);
                 }
-                DrawString(ThemeDB.FallbackFont,at + new Vector2(-35,111),"Разбор",HorizontalAlignment.Left,-1,14,VisualStyle.Amber);
+                DrawString(ThemeDB.FallbackFont,at + new Vector2(-35,111),L.T("Разбор"),HorizontalAlignment.Left,-1,14,VisualStyle.Amber);
             }
             else if (plan.Kind is { } kind)
             {
                 DrawBlueprint(this,kind,at,1,VisualStyle.Cyan,plan.Progress);
                 float labelY = kind == InstallationKind.Mine ? -61 : 72;
                 bool paused = plan.Owned && plan.BuilderId == 0;
-                string text = paused ? $"{NameOf(kind)} · Пауза · {plan.Progress * 100:0}%" :
-                    plan.Waiting ? "НЕ ХВАТАЕТ СПЛАВА" : NameOf(kind);
+                string text = paused ? L.F("{0} · Пауза · {1:0}%",L.T(NameOf(kind)),plan.Progress * 100) :
+                    plan.Waiting ? L.T("НЕ ХВАТАЕТ СПЛАВА") : L.T(NameOf(kind));
                 DrawString(ThemeDB.FallbackFont,at + new Vector2(-120,labelY),text,
                     HorizontalAlignment.Center,240,14,paused || plan.Waiting ? VisualStyle.Amber : ModuleCatalog.Ink);
             }

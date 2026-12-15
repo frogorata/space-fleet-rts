@@ -1,4 +1,31 @@
-SPACE FLEET RTS   /   Windows x64   /   Мультиплеер
+SPACE FLEET RTS   /   Windows x64   /   Multiplayer
+
+ENGLISH
+
+Check the version in the main menu. Everyone needs the same version.
+Select Play → Multiplayer. Guests only need the game.
+
+GUEST
+Open Join by code. Paste the full invitation, including the address, port and
+code after #. Click Join. Once connected, the game remembers the address.
+Next time, Code only works if the server address and port stay the same.
+
+HOST
+1. Link the Playit Windows agent to your account at https://playit.gg/download/windows
+2. Set up one UDP tunnel to 127.0.0.1 on local port 24731. Use Global
+   and leave Proxy Protocol off. Keep the agent running.
+3. Choose Host via Playit. Enter the public domain and external port given
+   by Playit (domain:port) and click Create room.
+4. Click Copy for internet. Send the invitation privately to your friends.
+   Never share the Playit agent claim link. Keep the game open.
+5. Assign teams and leave open slots for guests. Click Start match when ready.
+
+On the same LAN, use Create room and copy the LAN invitation instead.
+If disconnected, stay in the game for up to two minutes to reconnect.
+Only run Start-Server.cmd if using a separate dedicated server process.
+https://github.com/frogorata/space-fleet-rts/blob/main/docs/MULTIPLAYER.en.md
+
+РУССКИЙ
 
 Распакуйте архив целиком. Запускайте SpaceFleetRTS.exe рядом с папкой
 data_SpaceFleetRTS_windows_x86_64. Используйте одинаковую версию игры.

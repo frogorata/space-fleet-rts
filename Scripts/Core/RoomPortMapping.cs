@@ -25,7 +25,7 @@ internal sealed class RoomPortMapping
 
     private async Task Map(int port)
     {
-        const string localOnly = "Роутер не открыл порт автоматически. Локальное приглашение доступно.";
+        string localOnly = L.T("Роутер не открыл порт автоматически. Локальное приглашение доступно.");
         bool acquired = false;
         try
         {
@@ -36,12 +36,12 @@ internal sealed class RoomPortMapping
             { _result.TrySetResult(("",localOnly)); return; }
             string address = upnp.QueryExternalAddress();
             if (!IsPublicIPv4(address))
-            { _result.TrySetResult(("","Роутер не сообщает публичный IPv4. Локальное приглашение доступно.")); return; }
+            { _result.TrySetResult(("",L.T("Роутер не сообщает публичный IPv4. Локальное приглашение доступно."))); return; }
             const int lease = 3600;
             if (upnp.AddPortMapping(port,port,"SpaceFleetRoom","UDP",lease) != (int)Upnp.UpnpResult.Success)
             { _result.TrySetResult(("",localOnly)); return; }
 
-            _result.TrySetResult(($"{address}:{port}","Роутер принял проброс UDP. Доступность проверится при входе друга."));
+            _result.TrySetResult(($"{address}:{port}",L.T("Роутер принял проброс UDP. Доступность проверится при входе друга.")));
             // Retire this mapping before another room in this process can open it.
             try { await Task.Delay(TimeSpan.FromSeconds(lease),_closed.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { upnp.DeletePortMapping(port,"UDP"); }

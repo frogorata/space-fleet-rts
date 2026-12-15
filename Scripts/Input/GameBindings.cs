@@ -53,9 +53,9 @@ public sealed class GameBindings
         or Key.Up or Key.Down or Key.Left or Key.Right or Key.Pageup or Key.Pagedown or Key.Backspace;
     public string Bind(ShortcutId id,Key key)
     {
-        if (!Allowed(key)) return "Выберите букву, стрелку, клавишу навигации, Space, Tab или F1–F10, F12.";
+        if (!Allowed(key)) return L.T("Выберите букву, стрелку, клавишу навигации, Space, Tab или F1–F10, F12.");
         if (Find(key) is { } taken && taken != id)
-            return $"Эта клавиша занята. Действие «{Actions.First(a => a.Id == taken).Name}».";
+            return L.F("Эта клавиша занята. Действие «{0}».",L.T(Actions.First(a => a.Id == taken).Name));
         _keys[id] = key;
         Changed?.Invoke();
         return "";

@@ -62,7 +62,7 @@ public partial class Shipyard : Node2D
         }
         LastError = _game.Rules.Strategic ? blueprint.ValidateStrategic() : blueprint.Validate();
         if (LastError != "" || _game.Finished) return false;
-        if (_game.Rules.Strategic && !IsBase && blueprint.Tier != Tier) { LastError = $"Верфь производит только T{Tier}."; return false; }
+        if (_game.Rules.Strategic && !IsBase && blueprint.Tier != Tier) { LastError = L.Message("Верфь производит только T{0}.",Tier); return false; }
         int room = (_game.Rules.Strategic ? QueueLimit : 30) - QueuedShips;
         if (room <= 0) { LastError = "Очередь заполнена."; return false; }
         if (!ReadyForProduction) { LastError = "Верфь ещё строится."; return false; }
@@ -73,7 +73,7 @@ public partial class Shipyard : Node2D
         if (_game.Rules.Strategic && last != null && SameDesign(last.Blueprint,blueprint)) last.Count += accepted;
         else Queue.Add(new ProductionItem { Blueprint = blueprint.Copy(), Duration = stats.BuildTime / _game.Level.ProductionSpeed,
             Paid = stats.Cost, Count = accepted, OrderId = ++_nextOrder });
-        if (accepted < count) LastError = $"Принято {accepted} из {count}. Проверьте ресурсы и место в очереди.";
+        if (accepted < count) LastError = L.Message("Принято {0} из {1}. Проверьте ресурсы и место в очереди.",accepted,count);
         EmitSignal(SignalName.QueueChanged); return true;
     }
 
@@ -112,7 +112,7 @@ public partial class Shipyard : Node2D
         if (!ReadyForProduction)
         {
             ConstructionRemaining = Mathf.Max(0,ConstructionRemaining - (float)delta);
-            if (ReadyForProduction) { EmitSignal(SignalName.QueueChanged); if (Team == Team.Player) { _game.Hud.Notify("Вторая верфь готова. Две очереди работают параллельно."); AudioService.Instance?.Play(SoundCue.YardBuild); } }
+            if (ReadyForProduction) { EmitSignal(SignalName.QueueChanged); if (Team == Team.Player) { _game.Hud.Notify(L.T("Вторая верфь готова. Две очереди работают параллельно.")); AudioService.Instance?.Play(SoundCue.YardBuild); } }
             QueueRedraw(); return;
         }
         if (Queue.Count == 0 && RepeatPlan != null && _game.Economy.Resources(Team) >= _repeatCost)
@@ -131,8 +131,8 @@ public partial class Shipyard : Node2D
             EmitSignal(SignalName.QueueChanged); EmitSignal(SignalName.ShipProduced, ship);
             if (Team == _game.LocalTeam)
             {
-                string source = IsBase ? "база" : $"верфь {YardNumber}";
-                _game.Hud?.Notify($"{ship.BlueprintName} #{ship.Serial:00} готов · {source}");
+                string source = IsBase ? L.T("база") : L.F("верфь {0}",YardNumber);
+                _game.Hud?.Notify(L.F("{0} #{1:00} готов · {2}",ship.BlueprintName,ship.Serial,source));
                 AudioService.Instance?.Play(SoundCue.Build);
             }
         }
@@ -168,6 +168,6 @@ public partial class Shipyard : Node2D
             DrawDashedLine(Vector2.Zero,RallyPoint - Position,new Color(color,.5f),1.5f,12);
             DrawArc(RallyPoint - Position,16,0,Mathf.Tau,24,color,2,true);
         }
-        DrawString(ThemeDB.FallbackFont,new Vector2(-48,68),!ReadyForProduction ? $"СТРОИТСЯ {ConstructionRemaining:0} с" : $"ВЕРФЬ T{Tier} / {YardNumber:00}",HorizontalAlignment.Left,-1,13,color.Darkened(.2f));
+        DrawString(ThemeDB.FallbackFont,new Vector2(-48,68),!ReadyForProduction ? L.F("СТРОИТСЯ {0:0} с",ConstructionRemaining) : L.F("ВЕРФЬ T{0} / {1:00}",Tier,YardNumber),HorizontalAlignment.Left,-1,13,color.Darkened(.2f));
     }
 }

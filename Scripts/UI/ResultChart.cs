@@ -35,17 +35,18 @@ public partial class ResultChart : Control
             MouseDefaultCursorShape = CursorShape.Cross,
             _report = game.Report, _local = (int)game.LocalTeam,
             _names = Enumerable.Range(0,game.Rules.PositionCount)
-                .Select(i => game.Rules.PositionName(i) + (i == (int)game.LocalTeam ? " · вы" : game.Network.IsBot((Team)i) ? " · ИИ" : "")).ToArray(),
+                .Select(i => game.Rules.PositionName(i) + (i == (int)game.LocalTeam ? L.T(" · вы") : game.Network.IsBot((Team)i) ? L.T(" · ИИ") : "")).ToArray(),
             _note = UiKit.Label("",13,UiKit.Muted)
         };
         for (int i=0;i<Titles.Length;i++)
         {
             int metric = i;
             float value = game.Report.Final.Sides[chart._local].Metric(i);
-            var tab = UiKit.Button($"{Titles[i]}\n{value:N0} {(i == 0 ? "спл./с" : "спл.")}",() => chart.SelectMetric(metric));
+            string unit = i == 0 ? L.T("спл./с") : L.T("спл.");
+            var tab = UiKit.Button($"{L.T(Titles[i])}\n{value:N0} {unit}",() => chart.SelectMetric(metric));
             tab.Name = $"ResultMetric{i}";
             tab.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            tab.TooltipText = Notes[i];
+            tab.TooltipText = L.T(Notes[i]);
             chart._tabs[i] = tab;
             tabs.AddChild(tab);
         }
@@ -58,7 +59,7 @@ public partial class ResultChart : Control
     private void SelectMetric(int metric)
     {
         _metric = metric;
-        _note.Text = Notes[metric];
+        _note.Text = L.T(Notes[metric]);
         for (int i=0;i<_tabs.Length;i++)
         {
             var tab = _tabs[i];
@@ -108,7 +109,7 @@ public partial class ResultChart : Control
             float y = plot.End.Y-plot.Size.Y*i/4;
             float v = _ceiling*i/4;
             DrawLine(new(plot.Position.X,y),new(plot.End.X,y),grid);
-            Text(0,y+4,v >= 100000 ? $"{v/1000:0.#}к" : $"{v:N0}",UiKit.Muted,64,HorizontalAlignment.Right);
+            Text(0,y+4,v >= 100000 ? L.F("{0:0.#}к",v/1000) : $"{v:N0}",UiKit.Muted,64,HorizontalAlignment.Right);
         }
         for (int i=0;i<=5;i++)
         {
@@ -127,7 +128,7 @@ public partial class ResultChart : Control
         }
         float left = plot.End.X+37;
         DrawLine(new(left-14,14),new(left-14,Size.Y-14),grid);
-        Text(left,26,(_hover < 0 ? "ИТОГ" : "ВРЕМЯ") + "   " + Clock(current.Time),UiKit.Muted,170);
+        Text(left,26,(_hover < 0 ? L.T("ИТОГ") : L.T("ВРЕМЯ")) + "   " + Clock(current.Time),UiKit.Muted,170);
         int row = 0;
         foreach (int i in Enumerable.Range(0,_names.Length).OrderByDescending(i => current.Sides[i].Metric(_metric)))
         {

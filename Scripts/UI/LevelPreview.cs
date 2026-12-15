@@ -51,7 +51,7 @@ public partial class LevelPreview : Control
             }
         }
         if (Thumbnail) return;
-        DrawString(ThemeDB.FallbackFont,new Vector2(18,22),$"СЕКТОР {Level.Id:00} / {Level.PointCount} УЗЛОВ",HorizontalAlignment.Left,-1,12,UiKit.Muted);
+        DrawString(ThemeDB.FallbackFont,new Vector2(18,22),L.F("СЕКТОР {0:00} / {1} УЗЛОВ",Level.Id,Level.PointCount),HorizontalAlignment.Left,-1,12,UiKit.Muted);
         DrawString(ThemeDB.FallbackFont,new Vector2(18,Size.Y - 14),$"{Level.MapSize.X:0} × {Level.MapSize.Y:0}",HorizontalAlignment.Left,-1,12,UiKit.Muted);
     }
 }

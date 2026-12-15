@@ -6,7 +6,7 @@ namespace SpaceFleet;
 
 public partial class EnemyAI : Node
 {
-    public string Strategy { get; private set; } = "Экспансия";
+    public string Strategy { get; private set; } = L.T("Экспансия");
     public bool Enabled { get; set; } = true;
     private GameManager _game = null!;
     private Team _side;
@@ -133,7 +133,7 @@ public partial class EnemyAI : Node
             && _game.Economy.Income(Team.Enemy) >= 40 && _game.World.YardsFor(Team.Enemy).Count() < 2;
         if (expand && _game.Elapsed - _game.World.Bases[1].LastDamaged > 12)
         {
-            Strategy = "Расширение производства";
+            Strategy = L.T("Расширение производства");
             if (_game.Economy.Resources(Team.Enemy) >= WorldManager.ExtraYardCost + 300) TryExpandProduction();
             else return; // Reserve the same 2000 resources that the player pays.
         }
@@ -179,12 +179,12 @@ public partial class EnemyAI : Node
             if (_resupplying.Contains(ship.Serial)) ship.GiveOrder(OrderKind.Move,_game.World.Bases[1].Position + new Vector2(-265,0));
         }
         own = own.Where(s => !_resupplying.Contains(s.Serial) && s.Order != OrderKind.Repair).ToArray();
-        if (own.Length == 0) { Strategy = "Пополнение боезапаса"; return; }
+        if (own.Length == 0) { Strategy = L.T("Пополнение боезапаса"); return; }
         var station = _game.World.Bases[1];
         var threat = _game.World.Nearby(station.Position,850).Where(s => s.Team == Team.Player).OrderBy(s => s.Position.DistanceSquaredTo(station.Position)).FirstOrDefault();
         if (threat != null || _game.Elapsed - station.LastDamaged < 15)
         {
-            Strategy = "Оборона базы";
+            Strategy = L.T("Оборона базы");
             if (threat != null) FleetOrders.Issue(own, OrderKind.Attack, threat.Position, threat);
             else FleetOrders.Issue(own, OrderKind.AttackMove, station.Position + new Vector2(-330,0));
             return;
@@ -195,7 +195,7 @@ public partial class EnemyAI : Node
         var available = own.ToList();
         if (invaded != null)
         {
-            Strategy = "Защита территории";
+            Strategy = L.T("Защита территории");
             var defense = available.OrderBy(s => s.Position.DistanceSquaredTo(invaded.Point.Position)).Take(Math.Max(2,own.Length / 3)).ToArray();
             FleetOrders.Issue(defense,OrderKind.Attack,invaded.Threat!.Position,invaded.Threat);
             foreach (var ship in defense) available.Remove(ship);
@@ -218,10 +218,10 @@ public partial class EnemyAI : Node
             || _game.Elapsed > _game.Level.AiAttackAfter * 2.7f && available.Count >= 2;
         if (attack)
         {
-            Strategy = "Ударная группа";
+            Strategy = L.T("Ударная группа");
             if (_game.Level.Id >= 3)
             {
-                Strategy = "Два направления наступления";
+                Strategy = L.T("Два направления наступления");
                 foreach (var flank in available.GroupBy(s => s.Serial % 2))
                 {
                     var ships = flank.ToArray();
@@ -239,7 +239,7 @@ public partial class EnemyAI : Node
         }
         else if (available.Count > 0)
         {
-            Strategy = "Экспансия и сбор флота";
+            Strategy = L.T("Экспансия и сбор флота");
             var point = uncaptured.OrderBy(p => p.Position.DistanceSquaredTo(available[0].Position)).FirstOrDefault()
                 ?? _game.World.Points.OrderBy(p => p.Position.X).ElementAt(_game.World.Points.Count / 2);
             FleetOrders.Issue(available,OrderKind.AttackMove,point.Position);

@@ -32,7 +32,7 @@ public partial class RoomSetup : VBoxContainer
             : _rules with { Map = map };
         if (online) _rules = game.Network.LobbyRules;
         AddThemeConstantOverride("separation",10);
-        AddChild(UiKit.Label(online ? "Онлайн-комната" : sandbox ? "Песочница" : "Сражение",28));
+        AddChild(UiKit.Label(online ? L.T("Онлайн-комната") : sandbox ? L.T("Песочница") : L.T("Сражение"),28));
         AddMaps();
 
         var row = UiKit.Row(14);
@@ -45,11 +45,11 @@ public partial class RoomSetup : VBoxContainer
         {
             var options = UiKit.Row(8);
             left.AddChild(options);
-            _mode = Choice(new[] { "Захват точек","Истощение" },(int)_rules.Mode - 1,index => ChangeMatch(_rules.Map,(MatchMode)(index + 1),_rules.Fog));
+            _mode = Choice(new[] { L.T("Захват точек"),L.T("Истощение") },(int)_rules.Mode - 1,index => ChangeMatch(_rules.Map,(MatchMode)(index + 1),_rules.Fog));
             _mode.Name = "MatchMode";
             _mode.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             options.AddChild(_mode);
-            _fog = new CheckButton { Text = "Туман войны",ButtonPressed = _rules.Fog };
+            _fog = new CheckButton { Text = L.T("Туман войны"),ButtonPressed = _rules.Fog };
             _fog.Toggled += enabled => ChangeMatch(_rules.Map,_rules.Mode,enabled);
             options.AddChild(_fog);
         }
@@ -58,10 +58,10 @@ public partial class RoomSetup : VBoxContainer
         row.AddChild(right);
         var title = UiKit.Row(8);
         right.AddChild(title);
-        var players = UiKit.Label("Игроки и боты",17);
+        var players = UiKit.Label(L.T("Игроки и боты"),17);
         players.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         title.AddChild(players);
-        _add = UiKit.Button("+ Добавить место",AddSeat);
+        _add = UiKit.Button(L.T("+ Добавить место"),AddSeat);
         title.AddChild(_add);
         var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0,254),HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         right.AddChild(scroll);
@@ -78,44 +78,44 @@ public partial class RoomSetup : VBoxContainer
         }
         var footer = UiKit.Row(7);
         AddChild(footer);
-        footer.AddChild(UiKit.Button("Назад",() =>
+        footer.AddChild(UiKit.Button(L.T("Назад"),() =>
         {
             if (_online) { game.Network.Close(); menus.ShowMultiplayer(); }
             else menus.ShowPlayModes();
         }));
         if (online)
         {
-            _copy = UiKit.Button("Копировать код",() =>
+            _copy = UiKit.Button(L.T("Копировать код"),() =>
             {
                 var network = game.Network;
                 string invitation = network.LocalRoom
                     ? MatchNetwork.Invitation(network.InternetEndpoint.Length > 0 ? network.InternetEndpoint : network.LanEndpoint,network.RoomCode)
                     : network.RoomCode;
                 DisplayServer.ClipboardSet(invitation);
-                _copy!.Text = network.LocalRoom ? "Приглашение скопировано" : "Код скопирован";
+                _copy!.Text = network.LocalRoom ? L.T("Приглашение скопировано") : L.T("Код скопирован");
             });
             footer.AddChild(_copy);
             if (game.Network.LocalRoom && game.Network.LanEndpoint.Length == 0)
             {
-                var shortCode = UiKit.Button("Только код",() => DisplayServer.ClipboardSet(game.Network.RoomCode));
-                shortCode.TooltipText = "Для друзей, которые уже подключались через этот туннель.";
+                var shortCode = UiKit.Button(L.T("Только код"),() => DisplayServer.ClipboardSet(game.Network.RoomCode));
+                shortCode.TooltipText = L.T("Для друзей, которые уже подключались через этот туннель.");
                 footer.AddChild(shortCode);
             }
             else if (game.Network.LocalRoom)
             {
-                _copyLan = UiKit.Button("Копировать для LAN",() =>
+                _copyLan = UiKit.Button(L.T("Копировать для LAN"),() =>
                     DisplayServer.ClipboardSet(MatchNetwork.Invitation(game.Network.LanEndpoint,game.Network.RoomCode)));
                 footer.AddChild(_copyLan);
             }
-            _rotate = UiKit.Button("Пересоздать код",game.Network.RegenerateCode);
-            _rotate.TooltipText = "Предыдущий код перестанет действовать. Подключённые игроки останутся.";
+            _rotate = UiKit.Button(L.T("Пересоздать код"),game.Network.RegenerateCode);
+            _rotate.TooltipText = L.T("Предыдущий код перестанет действовать. Подключённые игроки останутся.");
             footer.AddChild(_rotate);
-            _launch = UiKit.Button("Начать матч",game.Network.RequestLaunch,true);
+            _launch = UiKit.Button(L.T("Начать матч"),game.Network.RequestLaunch,true);
             footer.AddChild(_launch);
         }
         else
         {
-            _launch = UiKit.Button("Играть",() => game.StartMatch(_rules),true);
+            _launch = UiKit.Button(L.T("Играть"),() => game.StartMatch(_rules),true);
             footer.AddChild(_launch);
         }
         RefreshRows();
@@ -133,7 +133,7 @@ public partial class RoomSetup : VBoxContainer
             var card = UiKit.Column(2);
             card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             cards.AddChild(card);
-            var button = UiKit.Button(level.Title,() => ChangeMatch(map,_rules.Mode,_rules.Fog));
+            var button = UiKit.Button(L.T(level.Title),() => ChangeMatch(map,_rules.Mode,_rules.Fog));
             button.ToggleMode = true;
             button.SetPressedNoSignal(map == _rules.Map);
             _maps[i] = button;
@@ -189,22 +189,22 @@ public partial class RoomSetup : VBoxContainer
         if (_copy != null)
         {
             _copy.Disabled = !network.LobbyReady;
-            _copy.Text = !network.LocalRoom ? "Копировать код" : network.InternetEndpoint.Length > 0
-                ? "Копировать для интернета" : "Только для LAN";
+            _copy.Text = !network.LocalRoom ? L.T("Копировать код") : network.InternetEndpoint.Length > 0
+                ? L.T("Копировать для интернета") : L.T("Только для LAN");
         }
         if (_copyLan != null) _copyLan.Visible = network.InternetEndpoint.Length > 0;
         if (_reachability != null) _reachability.Text = network.Reachability;
         if (_rotate != null) _rotate.Visible = editable;
-        string objective = _rules.Mining ? "Стройте шахты на руде и уничтожьте базы противника."
-            : $"Удерживайте точки до {MatchRules.TargetScore} очков. Шахты доступны в «Истощении».";
-        _status.Text = _online ? network.Status : _sandbox ? "Стройте флот и проверяйте чертежи без противников и условия победы."
-            : !_rules.ValidLobby(false) ? "Нужно минимум две команды, до пяти мест в каждой." : objective;
+        string objective = _rules.Mining ? L.T("Стройте шахты на руде и уничтожьте базы противника.")
+            : L.F("Удерживайте точки до {0} очков. Шахты доступны в «Истощении».",MatchRules.TargetScore);
+        _status.Text = _online ? network.Status : _sandbox ? L.T("Стройте флот и проверяйте чертежи без противников и условия победы.")
+            : !_rules.ValidLobby(false) ? L.T("Нужно минимум две команды, до пяти мест в каждой.") : objective;
         if (_online && !network.LobbyReady) return;
         if (_online)
         {
             int occupied = network.Occupants.Count(p => p != 0);
             int expected = positions.Count(p => !p.Bot);
-            _status.Text = $"Код {network.RoomCode}  ·  Игроки {occupied}/{expected}  ·  {objective}";
+            _status.Text = L.F("Код {0}  ·  Игроки {1}/{2}  ·  {3}",network.RoomCode,occupied,expected,objective);
         }
         for (int i = 0; i < positions.Length; i++)
         {
@@ -215,19 +215,19 @@ public partial class RoomSetup : VBoxContainer
             var row = UiKit.Row(6); _table.AddChild(row);
             var identifier = UiKit.Label(_rules.PositionName(i),16,ModuleCatalog.ColorFor((Team)slot.Group));
             identifier.CustomMinimumSize = new Vector2(38,0); row.AddChild(identifier);
-            var team = Choice(Enumerable.Range(0,MatchRules.MaxGroups).Select(n => $"Команда {(char)('A' + n)}").ToArray(),slot.Group,value => Edit(index,slot with { Group = value }));
+            var team = Choice(Enumerable.Range(0,MatchRules.MaxGroups).Select(n => L.F("Команда {0}",(char)('A' + n))).ToArray(),slot.Group,value => Edit(index,slot with { Group = value }));
             team.CustomMinimumSize = new Vector2(116,0); team.Disabled = !editable || _sandbox; row.AddChild(team);
-            string[] kinds = { mine ? "Вы" : peer != 0 ? $"Игрок {i + 1}" : "Открыто для игрока","ИИ" };
+            string[] kinds = { mine ? L.T("Вы") : peer != 0 ? L.F("Игрок {0}",i + 1) : L.T("Открыто для игрока"),L.T("ИИ") };
             var kind = Choice(kinds,slot.Bot ? 1 : 0,value => Edit(index,slot with { Difficulty = value == 0 ? -1 : 1 }));
             kind.CustomMinimumSize = new Vector2(145,0); kind.Disabled = !editable || peer != 0 || !_online; row.AddChild(kind);
-            var difficulty = Choice(DifficultyNames,Math.Max(0,slot.Difficulty),value => Edit(index,slot with { Difficulty = value }));
+            var difficulty = Choice(DifficultyNames.Select(L.T).ToArray(),Math.Max(0,slot.Difficulty),value => Edit(index,slot with { Difficulty = value }));
             difficulty.CustomMinimumSize = new Vector2(112,0);
             difficulty.Disabled = !editable; difficulty.Visible = slot.Bot;
             var difficultyField = new MarginContainer { CustomMinimumSize = new Vector2(112,0) };
             difficultyField.AddChild(difficulty); row.AddChild(difficultyField);
             if (!mine)
             {
-                var select = UiKit.Button("Занять",() => TakeSeat(index));
+                var select = UiKit.Button(L.T("Занять"),() => TakeSeat(index));
                 select.Disabled = peer != 0 || (_online && slot.Bot && !editable);
                 row.AddChild(select);
             }
@@ -235,7 +235,7 @@ public partial class RoomSetup : VBoxContainer
             {
                 var remove = UiKit.Button("×",() => RemoveSeat(index));
                 remove.Disabled = peer != 0 || positions.Length <= 2;
-                remove.TooltipText = "Удалить место";
+                remove.TooltipText = L.T("Удалить место");
                 row.AddChild(remove);
             }
         }
@@ -245,7 +245,7 @@ public partial class RoomSetup : VBoxContainer
     {
         var positions = _rules.Positions!.ToArray();
         if (positions.Where((_,i) => i != index).Count(p => p.Group == slot.Group) >= 5)
-        { RefreshRows(); _status.Text = "В команде может быть до пяти мест."; return; }
+        { RefreshRows(); _status.Text = L.T("В команде может быть до пяти мест."); return; }
         positions[index] = slot;
         Commit(positions);
     }
@@ -280,7 +280,7 @@ public partial class RoomSetup : VBoxContainer
         if (_online)
         {
             if ((_rules with { Positions = positions }).ValidLobby(true)) _game.Network.EditRoom(positions,removed);
-            else { RefreshRows(); _status.Text = "В комнате должны остаться хотя бы две команды."; }
+            else { RefreshRows(); _status.Text = L.T("В комнате должны остаться хотя бы две команды."); }
         }
         else { _rules = _rules with { Positions = positions }; RefreshRows(); }
     }

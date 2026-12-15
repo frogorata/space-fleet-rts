@@ -200,7 +200,7 @@ public partial class RoomChecks : Node
                     net.OpenOnline(endpoint,null,"");
                     Check(!net.Connecting && !net.LobbyReady,"empty code never starts a network connection");
                     net.OpenOnline(endpoint,null,invite[1]);
-                    await Wait(() => net.Status.Contains("не найдена"));
+                    await Wait(() => net.Status == L.T("Комната с таким кодом не найдена."));
                     Check(!net.LobbyReady,"wrong room code rejects a join");
                     net.OpenOnline(endpoint,null,code);
                     await Wait(() => net.LobbyReady);
@@ -280,10 +280,13 @@ public partial class RoomChecks : Node
         else
         {
             await Wait(() => game.Strategy.Installations.Any(s => s.Team == Team.Player && s.Kind == InstallationKind.Defense));
+            Check(guest.BlueprintName == L.T("Сборщик"),"guest sees stock ship in local language");
             var target = game.Strategy.Installations.First(s => s.Team == Team.Player && s.Kind == InstallationKind.Defense);
             game.InputController.Select(new[] {guest});
             game.InputController.Command(target.Position,false);
             await Wait(() => game.Strategy.ConstructionPlan(Team.Player).Any(p => p.Repairing && p.Working));
+            Check(game.Hud.FindChildren("*","Label",true,false).OfType<Label>()
+                .Any(l => l.Text == L.F("Ремонт · {0}",L.T("Турель"))),"guest sees repair notice in local language");
             Check(game.Report.History.Count == 0,"opponent history is unavailable during play");
             await Wait(() => game.Finished);
         }

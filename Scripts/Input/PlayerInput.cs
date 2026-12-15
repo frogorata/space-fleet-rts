@@ -58,22 +58,22 @@ public partial class PlayerInput : Node
         if (!HasBuilderSelected) return;
         if (_placing == null) CancelMode();
         _placing = kind;
-        string location = kind == InstallationKind.Mine ? "ЛКМ по месторождению." : "Протяните ЛКМ, чтобы поставить ряд.";
-        _game.Hud.Notify($"{location} Shift+ЛКМ — добавить в очередь.");
+        string location = kind == InstallationKind.Mine ? L.T("ЛКМ по месторождению.") : L.T("Протяните ЛКМ, чтобы поставить ряд.");
+        _game.Hud.Notify(L.F("{0} Shift+ЛКМ — добавить в очередь.",location));
     }
     public void StartDismantle()
     {
         if (!Selected.Any(s => s.CanBuild)) return;
         CancelMode();
         DismantleMode = true;
-        _game.Hud.Notify("ЛКМ по своей постройке или чертежу — разобрать. Shift добавит разбор в очередь.");
+        _game.Hud.Notify(L.T("ЛКМ по своей постройке или чертежу — разобрать. Shift добавит разбор в очередь."));
     }
     public void StartSalvage()
     {
         if (!Selected.Any(s => s.CanBuild)) return;
         CancelMode();
         SalvageMode = true;
-        _game.Hud.Notify("Зажмите ЛКМ в центре и потяните до края зоны. Shift — добавить в очередь.");
+        _game.Hud.Notify(L.T("Зажмите ЛКМ в центре и потяните до края зоны. Shift — добавить в очередь."));
     }
     [Signal] public delegate void YardSelectionChangedEventHandler();
     public Vector2 LastOrderPosition { get; private set; }
@@ -92,7 +92,7 @@ public partial class PlayerInput : Node
         var key = (Key)((int)Key.Key0 + number);
         if (!append || !_groups.ContainsKey(key)) _groups[key] = new();
         foreach (var ship in Selected) if (!_groups[key].Contains(ship)) _groups[key].Add(ship);
-        _game.Hud.Notify($"Группа {number} · состав: {GroupSize(number)}. {number} — выбрать, дважды — камера.");
+        _game.Hud.Notify(L.F("Группа {0} · состав: {1}. {2} — выбрать, дважды — камера.",number,GroupSize(number),number));
     }
     public void RecallGroup(int number,bool append = false)
     {
@@ -162,25 +162,25 @@ public partial class PlayerInput : Node
     {
         if (Selected.Count == 0) return;
         CancelMode(); FormationMode = true;
-        _game.Hud.Notify("Зажмите ЛКМ на месте построения и потяните в сторону, куда должен смотреть строй.");
+        _game.Hud.Notify(L.T("Зажмите ЛКМ на месте построения и потяните в сторону, куда должен смотреть строй."));
     }
     public void StartPatrol()
     {
         if (Selected.Count == 0) return;
         CancelMode(); PatrolMode = true;
-        _game.Hud.Notify("Укажите вторую точку патруля левой кнопкой.");
+        _game.Hud.Notify(L.T("Укажите вторую точку патруля левой кнопкой."));
     }
-    public void SetAttackMode() { CancelMode(); AttackMode = true; _game.Hud.Notify("Укажите цель или точку атаки левой кнопкой. Esc — отмена."); }
-    public void SetRallyMode() { CancelMode(); RallyMode = true; _game.Hud.Notify("Укажите общую точку сбора выбранных верфей."); }
+    public void SetAttackMode() { CancelMode(); AttackMode = true; _game.Hud.Notify(L.T("Укажите цель или точку атаки левой кнопкой. Esc — отмена.")); }
+    public void SetRallyMode() { CancelMode(); RallyMode = true; _game.Hud.Notify(L.T("Укажите общую точку сбора выбранных верфей.")); }
     public void SetBuildYardMode()
     {
         if (_game.Rules.Strategic) { Place(InstallationKind.Yard1); return; }
-        if (_game.World.YardsFor(Team.Player).Count() >= 2) { _game.Hud.Notify("Обе верфи уже построены."); return; }
-        if (_game.Economy.Resources(Team.Player) < WorldManager.ExtraYardCost) { _game.Hud.Notify("Для второй верфи нужно 2000 ресурсов."); return; }
-        CancelMode(); BuildYardMode = true; _game.Hud.Notify("Выберите свободную площадку в радиусе 650 м от базы. ЛКМ — строить; Esc — отмена.",8);
+        if (_game.World.YardsFor(Team.Player).Count() >= 2) { _game.Hud.Notify(L.T("Обе верфи уже построены.")); return; }
+        if (_game.Economy.Resources(Team.Player) < WorldManager.ExtraYardCost) { _game.Hud.Notify(L.T("Для второй верфи нужно 2000 ресурсов.")); return; }
+        CancelMode(); BuildYardMode = true; _game.Hud.Notify(L.T("Выберите свободную площадку в радиусе 650 м от базы. ЛКМ — строить; Esc — отмена."),8);
     }
-    public void Hold() { _game.Network.Order(Selected,OrderKind.Hold,Vector2.Zero); _game.Hud.Notify("Удержание позиции"); }
-    public void Stop() { _game.Network.Order(Selected,OrderKind.Idle,Vector2.Zero); _game.Hud.Notify("Приказ остановки"); }
+    public void Hold() { _game.Network.Order(Selected,OrderKind.Hold,Vector2.Zero); _game.Hud.Notify(L.T("Удержание позиции")); }
+    public void Stop() { _game.Network.Order(Selected,OrderKind.Idle,Vector2.Zero); _game.Hud.Notify(L.T("Приказ остановки")); }
     public void SelectAll() => Select(_game.World.Ships.Where(s => s.Team == _game.LocalTeam));
     public void SelectRepairDock(RepairDock dock)
     {
@@ -190,16 +190,16 @@ public partial class PlayerInput : Node
         SelectedRepairDock = dock; dock.Selected = true; dock.QueueRedraw();
         SelectedInstallation = _game.Strategy.Installations.Find(s => s.Dock == dock);
         if (SelectedInstallation != null) _structures.Add(SelectedInstallation);
-        _game.Hud.Notify(_game.Rules.Strategic ? "Авторемонт за сплав. ПКМ по кораблю или постройке задаёт приоритет."
-            : $"Выделите корабли и нажмите {_game.Settings.Keys.Label(ShortcutId.Repair)} либо ПКМ по верфи. Ремонт — за ресурсы и время.",5);
+        _game.Hud.Notify(_game.Rules.Strategic ? L.T("Авторемонт за сплав. ПКМ по кораблю или постройке задаёт приоритет.")
+            : L.F("Выделите корабли и нажмите {0} либо ПКМ по верфи. Ремонт — за ресурсы и время.",_game.Settings.Keys.Label(ShortcutId.Repair)),5);
     }
     public void RepairSelected()
     {
-        if (Selected.Count == 0) { _game.Hud.Notify("Сначала выделите корабли для ремонта."); return; }
+        if (Selected.Count == 0) { _game.Hud.Notify(L.T("Сначала выделите корабли для ремонта.")); return; }
         var dock = SelectedRepairDock ?? _game.World.RepairDocks.Where(d => d.Team == _game.LocalTeam).OrderBy(d => d.Position.DistanceSquaredTo(Selected[0].Position)).FirstOrDefault();
-        if (dock == null || !GodotObject.IsInstanceValid(dock)) { _game.Hud.Notify("Постройте ремонтную станцию."); return; }
+        if (dock == null || !GodotObject.IsInstanceValid(dock)) { _game.Hud.Notify(L.T("Постройте ремонтную станцию.")); return; }
         _game.Network.Order(Selected,OrderKind.Repair,dock.Position);
-        _game.Hud.Notify("Корабли направлены на ремонт. Оплата по мере восстановления деталей.");
+        _game.Hud.Notify(L.T("Корабли направлены на ремонт. Оплата по мере восстановления деталей."));
     }
     public void FocusSelected()
     {
@@ -346,7 +346,7 @@ public partial class PlayerInput : Node
                 if (target != null) _game.Network.Dismantle(Selected,target,b.ShiftPressed);
                 else if (_game.Strategy.BlueprintAt(world) is { } plan)
                     _game.Network.DismantleSite(Selected,plan.Id,b.ShiftPressed);
-                else { _game.Hud.Notify("Укажите свою постройку или чертёж."); GetViewport().SetInputAsHandled(); return; }
+                else { _game.Hud.Notify(L.T("Укажите свою постройку или чертёж.")); GetViewport().SetInputAsHandled(); return; }
                 if (!b.ShiftPressed) CancelMode();
                 GetViewport().SetInputAsHandled(); return;
             }
@@ -412,7 +412,7 @@ public partial class PlayerInput : Node
     {
         CancelMode();
         foreach (var yard in _selectedYards.Where(GodotObject.IsInstanceValid)) _game.Network.Rally(yard,at);
-        _game.Hud.Notify("Точка сбора установлена");
+        _game.Hud.Notify(L.T("Точка сбора установлена"));
     }
     private void FinishSelection(bool append)
     {

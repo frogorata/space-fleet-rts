@@ -12,7 +12,8 @@ public partial class RepairDock : StaticBody2D
     public bool Selected { get; set; }
     public ShipController? ActiveShip { get; private set; }
     public Installation? ActiveBuilding { get; private set; }
-    public string Status { get; private set; } = "Свободна";
+    public string Status => L.ReadMessage(StatusKey);
+    internal string StatusKey { get; private set; } = "Свободна";
     public int Waiting { get; private set; }
     public int Tier { get; set; } = 1;
     private GameManager _game = null!;
@@ -28,10 +29,10 @@ public partial class RepairDock : StaticBody2D
     {
         if (target.Dock == this) return "Для ремонта самой станции нужен сборщик или другая станция.";
         if (!target.NeedsRepair) return "Постройка исправна.";
-        if (!CanService(target)) return $"Нужна своя постройка в радиусе {ServiceRadius:0} без разбора.";
+        if (!CanService(target)) return L.Message("Нужна своя постройка в радиусе {0:0} без разбора.",ServiceRadius);
         _priority = null;
         _priorityBuilding = target;
-        return $"Приоритет ремонта · {target.Title}";
+        return L.Message("Приоритет ремонта · {0}",target.TitleKey);
     }
 
     public void Prioritize(ShipController ship)
@@ -66,19 +67,19 @@ public partial class RepairDock : StaticBody2D
         Waiting = requested.Length;
         if (ActiveShip == null || !GodotObject.IsInstanceValid(ActiveShip) || !requested.Contains(ActiveShip)) ActiveShip = requested.FirstOrDefault();
         var ship = ActiveShip;
-        if (ship == null) { Status = "Свободна"; QueueRedraw(); return; }
+        if (ship == null) { StatusKey = "Свободна"; QueueRedraw(); return; }
         Vector2 berth = _game.World.NavigablePosition(Position + new Vector2(Team == Team.Player ? 1 : -1,0) * (BodyRadius + ship.DesignRadius + 45),ship.DesignRadius + 10);
         ship.SetRepairDestination(berth);
         if (!ship.NeedsRepair)
         {
             ship.CompleteOrder();
             if (ship.Order == OrderKind.Idle) ship.GiveOrder(OrderKind.Move,_game.World.NavigablePosition(Staging + new Vector2(0,ship.Serial % 3 * 110),ship.Radius));
-            if (Team == _game.LocalTeam) _game.Hud?.Notify($"{ship.BlueprintName} #{ship.Serial:00}: ремонт завершён.");
-            ActiveShip = null; Status = "Ремонт завершён";
+            if (Team == _game.LocalTeam) _game.Hud?.Notify(L.F("{0} #{1:00}: ремонт завершён.",ship.BlueprintName,ship.Serial));
+            ActiveShip = null; StatusKey = "Ремонт завершён";
         }
-        else if (ship.Position.DistanceTo(berth) > 50 || ship.Velocity.Length() > 35) Status = $"Ожидает #{ship.Serial:00}";
-        else if (_game.Elapsed - ship.LastDamaged < 4) Status = "Под огнём: ремонт приостановлен";
-        else Status = ship.RepairStep((Tier == 2 ? 150 : RepairRate) * dt) > 0 ? $"Ремонт #{ship.Serial:00}" : "Нужны ресурсы / свободное место";
+        else if (ship.Position.DistanceTo(berth) > 50 || ship.Velocity.Length() > 35) StatusKey = L.Message("Ожидает #{0:00}",ship.Serial);
+        else if (_game.Elapsed - ship.LastDamaged < 4) StatusKey = "Под огнём: ремонт приостановлен";
+        else StatusKey = ship.RepairStep((Tier == 2 ? 150 : RepairRate) * dt) > 0 ? L.Message("Ремонт #{0:00}",ship.Serial) : "Нужны ресурсы / свободное место";
         QueueRedraw();
     }
     private void ServiceNearby(float dt)
@@ -130,17 +131,17 @@ public partial class RepairDock : StaticBody2D
         ActiveBuilding = building;
         ActiveShip = building == null ? target : null;
         if (building != null)
-            Status = building.RepairStep((Tier == 2 ? 150 : RepairRate)*dt) > 0
-                ? $"Ремонт · {building.Title}" : "Нужен сплав";
-        else if (target == null) Status = Waiting > 0 ? "Ожидает корабль" : "Авторемонт";
-        else Status = target.RepairStep((Tier == 2 ? 150 : RepairRate) * dt) > 0
-            ? $"Ремонт #{target.Serial:00}" : "Нужны сплав или место";
+            StatusKey = building.RepairStep((Tier == 2 ? 150 : RepairRate)*dt) > 0
+                ? L.Message("Ремонт · {0}",building.TitleKey) : "Нужен сплав";
+        else if (target == null) StatusKey = Waiting > 0 ? "Ожидает корабль" : "Авторемонт";
+        else StatusKey = target.RepairStep((Tier == 2 ? 150 : RepairRate) * dt) > 0
+            ? L.Message("Ремонт #{0:00}",target.Serial) : "Нужны сплав или место";
         QueueRedraw();
     }
 
     public void ApplyReplica(string status,int waiting,ShipController? target,Installation? building = null)
     {
-        Status = status; Waiting = waiting; ActiveShip = target; ActiveBuilding = building; QueueRedraw();
+        StatusKey = status; Waiting = waiting; ActiveShip = target; ActiveBuilding = building; QueueRedraw();
     }
     public override void _Draw()
     {
@@ -153,6 +154,6 @@ public partial class RepairDock : StaticBody2D
         if (Selected && !_game.Rules.Strategic) DrawArc(Vector2.Zero,70,0,Mathf.Tau,40,VisualStyle.Cyan,2,true);
         if (GodotObject.IsInstanceValid(ActiveShip) && ActiveShip is { Alive: true } ship && ship.Position.DistanceTo(Position) <= ServiceRadius)
             DrawDashedLine(Vector2.Zero,ship.Position - Position,new Color(VisualStyle.Cyan,.8f),2,8);
-        DrawString(ThemeDB.FallbackFont,new Vector2(-105,-68),Tier == 2 ? "РЕМОНТНАЯ СТАНЦИЯ T2" : "РЕМОНТНАЯ СТАНЦИЯ",HorizontalAlignment.Center,210,12,color);
+        DrawString(ThemeDB.FallbackFont,new Vector2(-105,-68),Tier == 2 ? L.T("РЕМОНТНАЯ СТАНЦИЯ T2") : L.T("РЕМОНТНАЯ СТАНЦИЯ"),HorizontalAlignment.Center,210,12,color);
     }
 }

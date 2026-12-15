@@ -21,7 +21,8 @@ public readonly record struct ShipStats(float Hp, float Mass, float Thrust, floa
 public sealed class Blueprint
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Name { get; set; } = "Новый корабль";
+    public string Name { get; set; } = L.T("Новый корабль");
+    [JsonIgnore] public string DisplayName => BlueprintLibrary.IsStock(this) ? L.T(Name) : Name;
     public int Tier { get; set; }
     public int Slot { get; set; } = -1;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -62,40 +63,40 @@ public sealed class Blueprint
     }
     public string Validate()
     {
-        if (string.IsNullOrWhiteSpace(Name) || Name.Length > 28) return "Имя должно содержать от 1 до 28 символов.";
-        if (Modules == null || Modules.Count == 0 || Modules.Count > ModuleCatalog.MaxModules) return "Разместите от 1 до 40 модулей.";
-        if (Modules.Any(m => m == null || !Enum.IsDefined(m.Kind) || m.Rotation < 0 || m.Rotation > 3 || m.X < -5 || m.X > 5 || m.Y < -5 || m.Y > 5)) return "Детали должны быть внутри сетки 11×11.";
-        if (Modules.Select(m => m.Cell).Distinct().Count() != Modules.Count) return "Детали не могут накладываться.";
+        if (string.IsNullOrWhiteSpace(Name) || Name.Length > 28) return L.T("Имя должно содержать от 1 до 28 символов.");
+        if (Modules == null || Modules.Count == 0 || Modules.Count > ModuleCatalog.MaxModules) return L.T("Разместите от 1 до 40 модулей.");
+        if (Modules.Any(m => m == null || !Enum.IsDefined(m.Kind) || m.Rotation < 0 || m.Rotation > 3 || m.X < -5 || m.X > 5 || m.Y < -5 || m.Y > 5)) return L.T("Детали должны быть внутри сетки 11×11.");
+        if (Modules.Select(m => m.Cell).Distinct().Count() != Modules.Count) return L.T("Детали не могут накладываться.");
         var hull = Modules.FirstOrDefault(m => m.Kind == ModuleKind.Hull);
-        if (hull == null) return "Нужен хотя бы один корпус.";
+        if (hull == null) return L.T("Нужен хотя бы один корпус.");
         var connected = ConnectedTo(new[] { hull.Cell }, Modules.Select(m => m.Cell));
-        if (connected.Count != Modules.Count) return "Все детали должны соединяться с корпусом по сторонам.";
+        if (connected.Count != Modules.Count) return L.T("Все детали должны соединяться с корпусом по сторонам.");
         foreach (var weapon in Modules.Where(m => ModuleCatalog.IsWeapon(m.Kind)))
             if (!Modules.Any(m => (m.Kind == ModuleKind.Hull || ModuleCatalog.IsArmor(m.Kind)) && Manhattan(m.Cell, weapon.Cell) == 1))
-                return "Оружие должно касаться корпуса или брони по стороне.";
-        if (!Modules.Any(m => m.Kind == ModuleKind.Engine)) return "Добавьте двигатель.";
+                return L.T("Оружие должно касаться корпуса или брони по стороне.");
+        if (!Modules.Any(m => m.Kind == ModuleKind.Engine)) return L.T("Добавьте двигатель.");
         return "";
     }
     public string ValidateStrategic()
     {
         string error = Validate();
         if (error != "") return error;
-        if (!MatchRules.ValidTier(Tier)) return "Выберите класс T1–T3.";
-        if (Modules.Count(m => m.Kind == ModuleKind.Cockpit) != 1) return "Установите одну кабину пилота.";
-        if (!Modules.Any(m => m.Kind == ModuleKind.Battery)) return "Для работы корабля нужна батарея.";
+        if (!MatchRules.ValidTier(Tier)) return L.T("Выберите класс T1–T3.");
+        if (Modules.Count(m => m.Kind == ModuleKind.Cockpit) != 1) return L.T("Установите одну кабину пилота.");
+        if (!Modules.Any(m => m.Kind == ModuleKind.Battery)) return L.T("Для работы корабля нужна батарея.");
         foreach (var part in Modules.Where(p => ModuleCatalog.IsWeapon(p.Kind) || p.Kind is ModuleKind.Cockpit or ModuleKind.Fabricator))
             if (!Modules.Any(m => m.Kind == ModuleKind.Hull && Manhattan(m.Cell,part.Cell) == 1))
-                return "Оружие, кабину и строительный модуль крепите непосредственно к каркасу.";
-        if (Modules.Count > MatchRules.Parts(Tier)) return $"T{Tier}: максимум {MatchRules.Parts(Tier)} блоков.";
-        if (Modules.Count(m => m.Kind == ModuleKind.Shield) > MatchRules.Shields(Tier)) return $"T{Tier}: максимум {MatchRules.Shields(Tier)} щитов.";
-        if (Stats().Cost > MatchRules.Budget(Tier)) return $"T{Tier}: бюджет {MatchRules.Budget(Tier)}.";
+                return L.T("Оружие, кабину и строительный модуль крепите непосредственно к каркасу.");
+        if (Modules.Count > MatchRules.Parts(Tier)) return L.F("T{0}: максимум {1} блоков.",Tier,MatchRules.Parts(Tier));
+        if (Modules.Count(m => m.Kind == ModuleKind.Shield) > MatchRules.Shields(Tier)) return L.F("T{0}: максимум {1} щитов.",Tier,MatchRules.Shields(Tier));
+        if (Stats().Cost > MatchRules.Budget(Tier)) return L.F("T{0}: бюджет {1}.",Tier,MatchRules.Budget(Tier));
         return "";
     }
     public string SupplyWarning()
     {
         var warnings = new List<string>();
-        if (Modules.Any(m => ModuleCatalog.NeedsAmmo(m.Kind)) && !Modules.Any(m => m.Kind == ModuleKind.Ammo)) warnings.Add("Пушки, ракеты и зенитки отключены: нужен блок боезапаса.");
-        if (Modules.Any(m => m.Kind is ModuleKind.Laser or ModuleKind.Shield) && !Modules.Any(m => m.Kind == ModuleKind.Battery)) warnings.Add("Лазеры и щиты отключены: нужна батарея.");
+        if (Modules.Any(m => ModuleCatalog.NeedsAmmo(m.Kind)) && !Modules.Any(m => m.Kind == ModuleKind.Ammo)) warnings.Add(L.T("Пушки, ракеты и зенитки отключены: нужен блок боезапаса."));
+        if (Modules.Any(m => m.Kind is ModuleKind.Laser or ModuleKind.Shield) && !Modules.Any(m => m.Kind == ModuleKind.Battery)) warnings.Add(L.T("Лазеры и щиты отключены: нужна батарея."));
         return string.Join("\n",warnings);
     }
     public static int Manhattan(Vector2I a, Vector2I b) => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y);

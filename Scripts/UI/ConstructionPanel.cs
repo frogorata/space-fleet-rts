@@ -24,22 +24,22 @@ public partial class ConstructionPanel : VBoxContainer
         var row = UiKit.Row(6); _building.AddChild(row);
         _options = new OptionButton { Name = "BuildOptions",SizeFlagsHorizontal = SizeFlags.ExpandFill,FocusMode = FocusModeEnum.None,FitToLongestItem = false }; row.AddChild(_options);
         void Option(string title,InstallationKind kind) => _options.AddItem($"{title} · {StrategicEconomy.Price(kind)}",(int)kind);
-        if (game.Rules.Mining) Option("Шахта",InstallationKind.Mine);
-        Option("Верфь",InstallationKind.Yard1); Option("Станция",InstallationKind.Station); Option("Турель",InstallationKind.Defense);
+        if (game.Rules.Mining) Option(L.T("Шахта"),InstallationKind.Mine);
+        Option(L.T("Верфь"),InstallationKind.Yard1); Option(L.T("Станция"),InstallationKind.Station); Option(L.T("Турель"),InstallationKind.Defense);
         if (!game.Rules.Mining)
         {
-            _options.AddItem("Шахта · режим «Истощение»",(int)InstallationKind.Mine);
+            _options.AddItem(L.T("Шахта · режим «Истощение»"),(int)InstallationKind.Mine);
             _options.SetItemDisabled(_options.ItemCount - 1,true);
         }
-        _build = game.Settings.Keys.Button("Строить",ShortcutId.Build,PlaceSelected); row.AddChild(_build);
-        _hint = UiKit.Label("ЛКМ с протяжкой — ряд. ПКМ по чертежу — помочь, по повреждённой постройке — ремонт. Shift — в очередь.",12,UiKit.Muted); _building.AddChild(_hint);
+        _build = game.Settings.Keys.Button(L.T("Строить"),ShortcutId.Build,PlaceSelected); row.AddChild(_build);
+        _hint = UiKit.Label(L.T("ЛКМ с протяжкой — ряд. ПКМ по чертежу — помочь, по повреждённой постройке — ремонт. Shift — в очередь."),12,UiKit.Muted); _building.AddChild(_hint);
         _hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         var tools = UiKit.Row(5); _building.AddChild(tools);
-        var dismantle = game.Settings.Keys.Button("Разобрать",ShortcutId.Dismantle,game.InputController.StartDismantle);
-        dismantle.TooltipText = "Разобрать свою постройку или чертёж. Возвращается 45% вложенного сплава.";
+        var dismantle = game.Settings.Keys.Button(L.T("Разобрать"),ShortcutId.Dismantle,game.InputController.StartDismantle);
+        dismantle.TooltipText = L.T("Разобрать свою постройку или чертёж. Возвращается 45% вложенного сплава.");
         tools.AddChild(dismantle);
-        var salvage = game.Settings.Keys.Button("Зачистить",ShortcutId.Salvage,game.InputController.StartSalvage);
-        salvage.TooltipText = "Зажмите ЛКМ в центре и растяните круг для сбора обломков. Shift добавит приказ в очередь.";
+        var salvage = game.Settings.Keys.Button(L.T("Зачистить"),ShortcutId.Salvage,game.InputController.StartSalvage);
+        salvage.TooltipText = L.T("Зажмите ЛКМ в центре и растяните круг для сбора обломков. Shift добавит приказ в очередь.");
         salvage.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         tools.AddChild(salvage);
         _improvements = UiKit.Column(5); AddChild(_improvements);
@@ -78,15 +78,15 @@ public partial class ConstructionPanel : VBoxContainer
             _improvements.AddChild(_timer);
             _progress = new ProgressBar { ShowPercentage = false,CustomMinimumSize = new Vector2(0,7) };
             _improvements.AddChild(_progress);
-            var cancel = UiKit.Button($"Отменить улучшение{amount}",() => _game.Network.CancelUpgrade(targets,queued.Id));
-            cancel.TooltipText = "Вернётся стоимость оставшейся части работы.";
+            var cancel = UiKit.Button(L.F("Отменить улучшение{0}",amount),() => _game.Network.CancelUpgrade(targets,queued.Id));
+            cancel.TooltipText = L.T("Вернётся стоимость оставшейся части работы.");
             _improvements.AddChild(cancel);
             RefreshActions();
             return;
         }
         foreach (var option in InstallationUpgrades.For(station.Kind).Where(o => o.Parent == stage))
         {
-            var button = UiKit.Button($"{option.Name}{amount} · {option.Cost * count}",
+            var button = UiKit.Button($"{L.T(option.Name)}{amount} · {option.Cost * count}",
                 () => _game.Network.Upgrade(targets,option.Id),true);
             button.AddThemeFontSizeOverride("font_size",count > 1 ? 13 : 15);
             button.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -95,9 +95,9 @@ public partial class ConstructionPanel : VBoxContainer
         }
         if (station.UpgradeInfo is { } current)
         {
-            var rollback = UiKit.Button($"Откатить{amount} · +{current.Cost / 2 * count} спл.",
+            var rollback = UiKit.Button(L.F("Откатить{0} · +{1} спл.",amount,current.Cost / 2 * count),
                 () => _game.Network.Rollback(targets,stage));
-            rollback.TooltipText = "Вернуться на предыдущую ступень с возвратом половины её цены.";
+            rollback.TooltipText = L.T("Вернуться на предыдущую ступень с возвратом половины её цены.");
             _improvements.AddChild(rollback);
         }
         RefreshActions();
@@ -108,15 +108,15 @@ public partial class ConstructionPanel : VBoxContainer
         if (_targets.Length == 0) return;
         if (_targets[0].Pending is { } pending)
         {
-            _timer.Text = $"{pending.Name} · {Mathf.CeilToInt(_targets.Max(s => s.UpgradeRemaining))} с";
+            _timer.Text = L.F("{0} · {1} с",L.T(pending.Name),Mathf.CeilToInt(_targets.Max(s => s.UpgradeRemaining)));
             _progress.Value = _targets.Average(s => s.UpgradeProgress) * 100;
         }
         foreach (var (button,option) in _buttons)
         {
-            var error = _game.Strategy.UpgradeError(_targets,option);
+            var error = L.ReadMessage(_game.Strategy.UpgradeError(_targets,option));
             button.Disabled = error.Length > 0;
-            button.TooltipText = $"{option.Description} · {option.Duration} с" +
-                (_targets.Length > 1 ? $"\n{_targets.Length} × {option.Cost} = {_targets.Length * option.Cost} спл." : "") +
+            button.TooltipText = L.F("{0} · {1} с",L.T(option.Description),option.Duration) +
+                (_targets.Length > 1 ? L.F("\n{0} × {1} = {2} спл.",_targets.Length,option.Cost,_targets.Length * option.Cost) : "") +
                 (button.Disabled ? "\n" + error : "");
         }
     }

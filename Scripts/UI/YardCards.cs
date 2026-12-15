@@ -23,20 +23,20 @@ public partial class YardCards : VBoxContainer
     {
         _game = game;
         var header = UiKit.Row(6); AddChild(header);
-        _rally = UiKit.Button("Точка сбора",game.InputController.SetRallyMode);
-        _rally.TooltipText = "Можно сразу указать точку сбора правой кнопкой на карте.";
+        _rally = UiKit.Button(L.T("Точка сбора"),game.InputController.SetRallyMode);
+        _rally.TooltipText = L.T("Можно сразу указать точку сбора правой кнопкой на карте.");
         _rally.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         header.AddChild(_rally);
-        header.AddChild(UiKit.Label("Кол-во",12,UiKit.Muted));
+        header.AddChild(UiKit.Label(L.T("Кол-во"),12,UiKit.Muted));
         _quantity = new SpinBox { MinValue = 1,MaxValue = Shipyard.BatchLimit,Step = 1,Value = 1,CustomMinimumSize = new Vector2(63,0),
-            TooltipText = "Количество кораблей в одном заказе" };
+            TooltipText = L.T("Количество кораблей в одном заказе") };
         header.AddChild(_quantity);
         _cards = UiKit.Column(5); AddChild(_cards);
         var statusRow = UiKit.Row(4); AddChild(statusRow);
         _status = UiKit.Label("",13,UiKit.Muted); _status.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _status.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; statusRow.AddChild(_status);
         _stopRepeat = UiKit.Button("∞ ×",() => _game.Network.RepeatProduction(_game.InputController.SelectedYards,null));
-        _stopRepeat.TooltipText = "Остановить повтор на выбранных верфях. Оплаченные заказы останутся в очереди.";
+        _stopRepeat.TooltipText = L.T("Остановить повтор на выбранных верфях. Оплаченные заказы останутся в очереди.");
         statusRow.AddChild(_stopRepeat);
         _progress = new ProgressBar { ShowPercentage = false,CustomMinimumSize = new Vector2(0,5) }; AddChild(_progress);
         _queueScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
@@ -65,7 +65,7 @@ public partial class YardCards : VBoxContainer
         var yard = _yard!;
         _rally.Visible = !yard.IsBase;
         var designs = yard.IsBase ? new[] { FleetCatalogue.Builder() } : FleetCatalogue.ForTier(_game.Library,yard.Tier);
-        if (designs.Length == 0) _cards.AddChild(UiKit.Button("Создать чертёж",_game.Hud.OpenDesigner));
+        if (designs.Length == 0) _cards.AddChild(UiKit.Button(L.T("Создать чертёж"),_game.Hud.OpenDesigner));
         for (int i = 0; i < designs.Length; i++)
         {
             int slot = i;
@@ -75,7 +75,7 @@ public partial class YardCards : VBoxContainer
             var heading = UiKit.Row(6); column.AddChild(heading);
             heading.AddChild(new TextureRect { Texture = BlueprintIcons.Get(design),CustomMinimumSize = new Vector2(34,28),
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered });
-            var title = UiKit.Label(design.Name,14);
+            var title = UiKit.Label(design.DisplayName,14);
             title.SizeFlagsHorizontal = SizeFlags.ExpandFill; title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             heading.AddChild(title);
             if (!yard.IsBase)
@@ -87,16 +87,16 @@ public partial class YardCards : VBoxContainer
                     _game.Network.RepeatProduction(targets,targets.All(y => y.Repeats(design)) ? null : design);
                 });
                 repeat.ToggleMode = true;
-                repeat.TooltipText = $"Бесконечно выпускать «{design.Name}» после очереди. Нажмите ещё раз, чтобы остановить.";
+                repeat.TooltipText = L.F("Бесконечно выпускать «{0}» после очереди. Нажмите ещё раз, чтобы остановить.",design.DisplayName);
                 repeat.AddThemeStyleboxOverride("pressed",UiKit.Box("2875dc","2875dc",7,10));
                 repeat.AddThemeColorOverride("font_pressed_color",Colors.White);
                 heading.AddChild(repeat); _repeatButtons.Add((repeat,design));
                 var edit = UiKit.Button("✎",() => _game.Hud.EditYardSlot(design,yard.Tier,slot));
-                edit.TooltipText = $"Редактировать «{design.Name}»"; heading.AddChild(edit);
+                edit.TooltipText = L.F("Редактировать «{0}»",design.DisplayName); heading.AddChild(edit);
             }
             var actions = UiKit.Row(5); column.AddChild(actions);
             var stats = design.Stats();
-            var build = UiKit.Button($"Заказать · {stats.Cost}",() =>
+            var build = UiKit.Button(L.F("Заказать · {0}",stats.Cost),() =>
             {
                 if (!GodotObject.IsInstanceValid(yard)) return;
                 _quantity.Apply();
@@ -105,12 +105,12 @@ public partial class YardCards : VBoxContainer
                 if (matching.Length == 0) _game.Network.Produce(yard,design,count);
                 else foreach (var target in matching) _game.Network.Produce(target,design,count);
             },true);
-            build.TooltipText = $"{stats.Hp:0} HP · {stats.Dps:0} DPS\nShift+нажатие — заказать пять";
+            build.TooltipText = L.F("{0:0} HP · {1:0} DPS\nShift+нажатие — заказать пять",stats.Hp,stats.Dps);
             build.SizeFlagsHorizontal = SizeFlags.ExpandFill; actions.AddChild(build);
             _buildButtons.Add((build,stats.Cost));
             if (!yard.IsBase)
             {
-                var choose = UiKit.Button("Выбрать",() => _game.Hud.ChooseYardSlot(yard.Tier,slot));
+                var choose = UiKit.Button(L.T("Выбрать"),() => _game.Hud.ChooseYardSlot(yard.Tier,slot));
                 actions.AddChild(choose);
             }
         }
@@ -130,12 +130,12 @@ public partial class YardCards : VBoxContainer
             var row = UiKit.Row(5); _queue.AddChild(row);
             row.AddChild(new TextureRect { Texture = BlueprintIcons.Get(item.Blueprint),CustomMinimumSize = new Vector2(28,24),
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered });
-            var label = UiKit.Label(item.Blueprint.Name,12);
+            var label = UiKit.Label(item.Blueprint.DisplayName,12);
             label.SizeFlagsHorizontal = SizeFlags.ExpandFill; label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             row.AddChild(label);
             row.AddChild(UiKit.Label($"×{item.Count}",13,ModuleCatalog.Blue));
             var cancel = UiKit.Button("×",() => _game.Network.CancelProduction(yard,item.OrderId));
-            cancel.TooltipText = "Снять один корабль с заказа"; row.AddChild(cancel);
+            cancel.TooltipText = L.T("Снять один корабль с заказа"); row.AddChild(cancel);
         }
     }
 
@@ -155,11 +155,11 @@ public partial class YardCards : VBoxContainer
             button.Disabled = !yard.ReadyForProduction || _game.Finished;
             button.SetPressedNoSignal(selected.Count > 1 ? selected.Where(y => y.Tier == yard.Tier).All(y => y.Repeats(plan)) : yard.Repeats(plan));
         }
-        _status.Text = selected.Count > 1 ? $"T{yard.Tier} · {selected.Count(y => y.Tier == yard.Tier)} верф. · в очередях {selected.Sum(y => y.QueuedShips)}"
-            : !yard.ReadyForProduction ? $"Строится ещё {yard.ConstructionRemaining:0} с"
-            : yard.RepeatPlan != null && item == null ? $"∞ Ждём сплав · {yard.RepeatPlan.Name}"
-            : item == null ? "Очередь пуста" : $"Очередь · {yard.QueuedShips} · {Mathf.Max(0,item.Duration - item.Progress):0} с";
-        _status.TooltipText = yard.RepeatPlan == null ? _status.Text : $"Повтор · {yard.RepeatPlan.Name}\n{_status.Text}";
+        _status.Text = selected.Count > 1 ? L.F("T{0} · {1} верф. · в очередях {2}",yard.Tier,selected.Count(y => y.Tier == yard.Tier),selected.Sum(y => y.QueuedShips))
+            : !yard.ReadyForProduction ? L.F("Строится ещё {0:0} с",yard.ConstructionRemaining)
+            : yard.RepeatPlan != null && item == null ? L.F("∞ Ждём сплав · {0}",yard.RepeatPlan.DisplayName)
+            : item == null ? L.T("Очередь пуста") : L.F("Очередь · {0} · {1:0} с",yard.QueuedShips,Mathf.Max(0,item.Duration - item.Progress));
+        _status.TooltipText = yard.RepeatPlan == null ? _status.Text : L.F("Повтор · {0}\n{1}",yard.RepeatPlan.DisplayName,_status.Text);
         _progress.Visible = item != null;
         if (item != null) _progress.Value = item.Progress / item.Duration * 100;
         foreach (var (button,cost) in _buildButtons)

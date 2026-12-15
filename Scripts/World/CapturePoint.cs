@@ -30,8 +30,8 @@ public partial class CapturePoint : Node2D
             : red > 0 && Owner != Team.Enemy ? Team.Enemy : Team.Neutral;
         if (capturing != Team.Neutral && capturing != _capturing)
         {
-            _game.Network.Alert(capturing,TacticalEvent.Capture,Position,$"Наш флот захватывает точку {Code}");
-            if (Owner != Team.Neutral) _game.Network.Alert(Owner,TacticalEvent.Capture,Position,$"Противник захватывает нашу точку {Code}");
+            _game.Network.Alert(capturing,TacticalEvent.Capture,Position,L.Message("Наш флот захватывает точку {0}",Code));
+            if (Owner != Team.Neutral) _game.Network.Alert(Owner,TacticalEvent.Capture,Position,L.Message("Противник захватывает нашу точку {0}",Code));
         }
         _capturing = capturing;
         if (!Contested && (blue > 0 || red > 0))
@@ -57,8 +57,8 @@ public partial class CapturePoint : Node2D
             {
                 if (_capturing != side)
                 {
-                    _game.Network.Alert(side,TacticalEvent.Capture,Position,$"Наш флот захватывает точку {Code}");
-                    if (Owner != Team.Neutral) _game.Network.Alert(Owner,TacticalEvent.Capture,Position,$"Противник захватывает нашу точку {Code}");
+                    _game.Network.Alert(side,TacticalEvent.Capture,Position,L.Message("Наш флот захватывает точку {0}",Code));
+                    if (Owner != Team.Neutral) _game.Network.Alert(Owner,TacticalEvent.Capture,Position,L.Message("Противник захватывает нашу точку {0}",Code));
                 }
                 _capturing = side;
             }
@@ -86,7 +86,7 @@ public partial class CapturePoint : Node2D
     private void SetOwner(Team team)
     {
         if (Owner == team) return; Owner = team; EmitSignal(SignalName.OwnershipChanged, (int)team);
-        if (team != Team.Neutral) _game.Network.Alert(team,TacticalEvent.Captured,Position,$"Точка {Code} захвачена");
+        if (team != Team.Neutral) _game.Network.Alert(team,TacticalEvent.Captured,Position,L.Message("Точка {0} захвачена",Code));
         if (team == _game.LocalTeam) AudioService.Instance?.Play(SoundCue.Capture);
     }
     public override void _Draw()
@@ -113,7 +113,7 @@ public partial class CapturePoint : Node2D
         DrawCircle(Vector2.Zero,4,VisualStyle.Amber);
         var font = ThemeDB.FallbackFont;
         DrawString(font,new Vector2(-13,76),Code,HorizontalAlignment.Left,-1,18,ModuleCatalog.Ink);
-        string info = _game.Rules.Mining ? "РУДА" : _game.Rules.Mode == MatchMode.Control ? "1 ОЧКО/С" : $"+{_game.Level.PointIncome:0} / с";
-        DrawString(font,new Vector2(-24,95),Contested ? "СПОР" : info,HorizontalAlignment.Left,-1,12,color.Darkened(.2f));
+        string info = _game.Rules.Mining ? L.T("РУДА") : _game.Rules.Mode == MatchMode.Control ? L.T("1 ОЧКО/С") : L.F("+{0:0} / с",_game.Level.PointIncome);
+        DrawString(font,new Vector2(-24,95),Contested ? L.T("СПОР") : info,HorizontalAlignment.Left,-1,12,color.Darkened(.2f));
     }
 }

@@ -37,7 +37,7 @@ public sealed record MatchSnapshot(float Time,double Blue,double Red,float BlueS
             world.Points.Select(p => new PointState(p.Owner,p.Control,p.Contested,p.Controller)).ToArray(),
             game.Strategy.Installations.Where(s => s.Team == viewer || See(s.Position)).Select(s =>
                 new StationState(s.Serial,s.Kind,s.Team,s.Position.X,s.Position.Y,s.Hp,s.Upgrade,s.Countdown,
-                    s.Yard?.YardNumber ?? 0,s.Dock?.Status ?? "",s.Dock?.Waiting ?? 0,s.Shield,s.TurretAngle,
+                    s.Yard?.YardNumber ?? 0,s.Dock?.StatusKey ?? "",s.Dock?.Waiting ?? 0,s.Shield,s.TurretAngle,
                     s.Pending?.Id ?? InstallationUpgrade.None,s.UpgradeRemaining,s.Dock?.ActiveShip?.Serial ?? 0,s.Dock?.ActiveBuilding?.Serial ?? 0)).ToArray(),
             game.Strategy.Wrecks.Where(w => See(w.Position)).Select(w => new WreckState(w.Id,w.Position.X,w.Position.Y,w.Resources,w.Rotation,w.Design)).ToArray(),
             world.ProductionFor(viewer).Select(y => new YardState(y.YardNumber,y.RallyPoint.X,y.RallyPoint.Y,
