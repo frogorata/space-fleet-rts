@@ -50,13 +50,28 @@ public static class Navigation
     private static bool BlocksTraffic(ShipController ship,ShipController? actor) => ship != actor && ship.Alive &&
         ship.Order is (OrderKind.Idle or OrderKind.Hold or OrderKind.Repair) && ship.Velocity.LengthSquared() <= 225;
 
-    public static List<Vector2> Route(WorldManager world,Vector2 from,Vector2 to,float radius,ShipController? actor = null,int visitLimit = 20000)
+    private static bool InCluster(WorldManager world,Vector2 from,float radius)
     {
+        float nearby = radius + Installation.CollisionRadius + 65;
+        int neighbors = 0;
+        foreach (var station in world.Installations)
+            if (station.Alive && station.Yard == null && from.DistanceSquaredTo(station.Site) < nearby*nearby && ++neighbors == 2) return true;
+        return false;
+    }
+
+    public static List<Vector2> Route(WorldManager world,Vector2 from,Vector2 to,float radius,ShipController? actor = null,int visitLimit = 20000)
+        => Route(world,from,to,radius,actor,visitLimit,out _);
+
+    public static List<Vector2> Route(WorldManager world,Vector2 from,Vector2 to,float radius,ShipController? actor,int visitLimit,out bool tight)
+    {
+        // Use the physical separation (+8) and one extra pixel inside clusters.
+        tight = InCluster(world,from,radius);
+        float padding = tight ? 1 : 10;
         // Read scene positions once per search, rather than crossing into the engine for every grid edge.
         var obstacles = world.Asteroids.Select(a => (a.Center,a.Radius + 10))
             .Concat(world.Bases.Where(b => b.Alive).Select(b => (b.Position,b.Radius + 10)))
-            .Concat(world.RepairDocks.Select(d => (d.Position,RepairDock.BodyRadius + 10)))
-            .Concat(world.Installations.Where(s => s.BlocksMovement).Select(s => (s.Site,Installation.CollisionRadius + 10)));
+            .Concat(world.RepairDocks.Select(d => (d.Position,RepairDock.BodyRadius + padding)))
+            .Concat(world.Installations.Where(s => s.BlocksMovement).Select(s => (s.Site,Installation.CollisionRadius + padding)));
         if (actor != null)
             obstacles = obstacles.Concat(world.Ships.Where(s => BlocksTraffic(s,actor)).Select(s => (s.Position,s.Radius + 8)));
         const float bucketSize = 480;
@@ -86,10 +101,11 @@ public static class Navigation
             return true;
         }
         if (Passable(from,to)) return new() { to };
-        // Use the finer grid around tight turns and a wider grid for remote orders.
-        float cell = from.DistanceSquaredTo(to) > 4000 * 4000 ? 120 : 72;
-        Vector2I Cell(Vector2 p) => new(Mathf.RoundToInt(p.X / cell),Mathf.RoundToInt(p.Y / cell));
-        Vector2 At(Vector2I p) => new(p.X * cell,p.Y * cell);
+        // In a station cluster an entire exit can fall between two coarse grid rows.
+        float cell = tight ? 16 : from.DistanceSquaredTo(to) > 4000 * 4000 ? 120 : 72;
+        Vector2 origin = tight ? from : Vector2.Zero;
+        Vector2I Cell(Vector2 p) => new(Mathf.RoundToInt((p.X-origin.X) / cell),Mathf.RoundToInt((p.Y-origin.Y) / cell));
+        Vector2 At(Vector2I p) => origin + new Vector2(p.X * cell,p.Y * cell);
         var start = Cell(from); var end = Cell(to);
         var open = new PriorityQueue<Vector2I,float>(); open.Enqueue(start,0);
         var costs = new Dictionary<Vector2I,float> { [start] = 0 };
@@ -102,6 +118,13 @@ public static class Navigation
             if (!closed.Add(current)) continue;
             var position = current == start ? from : At(current);
             if ((current == end || position.DistanceTo(to) < cell * 1.5f) && Passable(position,to)) { goal = current; found = true; break; }
+            // Only use fine steps to leave the cluster. Resume long-range routing outside it.
+            if (tight && position.DistanceSquaredTo(from) >= 320*320)
+            {
+                goal = current;
+                found = Passable(position,to);
+                break;
+            }
             float remaining = position.DistanceSquaredTo(to);
             if (remaining < closest) { goal = current; closest = remaining; }
             for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)

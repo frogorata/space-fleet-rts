@@ -2,7 +2,7 @@ using Godot;
 
 namespace SpaceFleet;
 
-public partial class ShipModule : Node2D
+public sealed class ShipModule
 {
     public ModulePlacement Placement { get; private set; } = new();
     public ModuleDefinition Definition { get; private set; } = null!;
@@ -11,42 +11,33 @@ public partial class ShipModule : Node2D
     public bool Alive => Hp > 0;
     public float Cooldown { get; set; }
     public float AimAngle { get; set; }
-    internal float DrawnAngle { get; private set; }
+    internal float ReplicaAngle { get; set; }
+    public Vector2 Position => Offset;
+    public Vector2 GlobalPosition => Ship.ToGlobal(Offset);
+    public Rect2 HitBox { get; private set; }
+    internal int Wear => Hp < Definition.HitPoints * .45f ? 2 : Hp < Definition.HitPoints * .85f ? 1 : 0;
     internal Vector2 Offset { get; private set; }
     public void Initialize(ShipController ship, ModulePlacement placement,float healthFraction = 1)
     {
         Ship = ship; Placement = placement.Copy(); Definition = ModuleCatalog.Get(placement.Kind);
-        Hp = Definition.HitPoints * healthFraction; Position = Offset = new Vector2(placement.X, placement.Y) * ModuleCatalog.CellSize;
+        Hp = Definition.HitPoints * healthFraction; Offset = placement.Center * ModuleCatalog.CellSize;
+        var size = (Vector2)placement.Size * ModuleCatalog.CellSize;
+        HitBox = new Rect2(Offset - size/2,size);
         Cooldown = (placement.X * 7 + placement.Y * 11 + 37) % 9 * .055f;
-        AimAngle = placement.Rotation * Mathf.Pi / 2;
+        ReplicaAngle = AimAngle = placement.Rotation * Mathf.Pi / 2;
     }
     public void Damage(float amount)
     {
         if (!Alive) return;
-        Hp = Mathf.Max(0, Hp - amount); QueueRedraw();
+        SetHealth(Mathf.Max(0, Hp - amount));
         if (!Alive) Ship.OnModuleDestroyed(this);
     }
-    public void Repair(float amount) { Hp = Mathf.Min(Definition.HitPoints,Hp + amount); QueueRedraw(); }
-    public void ApplyReplica(float hp) { if (Hp != hp) { Hp = hp; QueueRedraw(); } }
-    public override void _Draw()
+    public void Repair(float amount) => SetHealth(Mathf.Min(Definition.HitPoints,Hp + amount));
+    public void ApplyReplica(float hp) { if (hp != Hp) SetHealth(hp); }
+    private void SetHealth(float value)
     {
-        DrawnAngle = AimAngle;
-        bool thrusting = Placement.Kind == ModuleKind.Engine && Ship.Velocity.LengthSquared() > 900;
-        if (Ship.World.Atlas?.TryDraw(this,Ship.Visual.Detail,thrusting) == true) return;
-        float wear = Hp / Definition.HitPoints;
-        float time = Ship.VisualTime + Placement.Y * .17f + Placement.X * .47f + Ship.Serial * .23f;
-        ModulePainter.Draw(this,Placement.Kind,Vector2.Zero,ModuleCatalog.CellSize,
-            Placement.Rotation * Mathf.Pi / 2,ModuleCatalog.ColorFor(Ship.Team),wear,AimAngle,
-            thrusting,Ship.Visual.Detail,time);
-        if (wear >= .45f || Ship.Visual.Detail < 2) return;
-        var hot = new Color("ff7533");
-        VisualStyle.Glow(this,Vector2.Zero,13 + 3 * Mathf.Sin(time * 17),hot,.8f);
-        for (int i = 0; i < 3; i++)
-        {
-            float t = Mathf.PosMod(time * 1.6f + i / 3f,1);
-            var at = new Vector2(-21 * t,Mathf.Sin(time * 7 + i) * 5 * t);
-            DrawCircle(at,3 + 6 * t,new Color(.17f,.19f,.23f,.58f * (1 - t)));
-            DrawCircle(at + Vector2.Up * 3,1.8f * (1 - t),VisualStyle.Amber);
-        }
+        int wear = Wear;
+        Hp = value;
+        if (Wear != wear) Ship.Visual.RefreshHull();
     }
 }

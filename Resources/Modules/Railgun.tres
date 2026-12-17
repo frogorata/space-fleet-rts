@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 23
+DisplayName = "Рельсотрон"
+HitPoints = 355.0
+Mass = 94.0
+Cost = 490
+Damage = 118.0
+Reload = 5.4
+Range = 630.0
+ArcDegrees = 56.0
+Description = "Курсовой модуль 3×2. До шести модулей. Расход 90 энергии. Сектор ±28°."

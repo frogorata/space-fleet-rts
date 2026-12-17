@@ -109,6 +109,9 @@ public partial class VisualChecks : Node
         await Capture("settings-controls");
         game.Menus.CloseToMatch();
         await Capture("hud-builder");
+        UiKit.ApplyTheme(GetTree().Root,true);
+        await Capture("hud-builder-dark");
+        UiKit.ApplyTheme(GetTree().Root,false);
         game.InputController.TrySelectStructure(game.Home.Position);
         await Capture("hq-production");
         var firstYard = game.Strategy.Spawn(InstallationKind.Yard1,game.LocalTeam,game.Home.Position + new Vector2(175,200)).Yard!;
@@ -118,6 +121,24 @@ public partial class VisualChecks : Node
         game.Hud.ShowYard(); await Capture("hud-yard");
         game.Hud.ChooseYardSlot(1,1); await Capture("hud-library"); game.Hud.CloseModal();
         game.Hud.EditYardSlot(FleetCatalogue.Defaults()[1],1,1); await Capture("strategy-designer"); game.Hud.CloseModal();
+        game.Hud.Designer.Open(FleetCatalogue.Defaults()[9]);
+        var palette=(ScrollContainer)game.Hud.Designer.FindChild("ModulePalette",true,false);
+        await Frames(3);
+        palette.ScrollVertical = (int)palette.GetVScrollBar().MaxValue - (int)palette.Size.Y - 155;
+        await Capture("pixel-t3");
+        var designer = game.Hud.Designer;
+        var grid = designer.FindChildren("*","",true,false).OfType<DesignerGrid>().Single();
+        ((Button)designer.FindChild("Symmetry",true,false)).ButtonPressed = true;
+        grid.Brush = ModuleKind.ArmorFin;
+        using var hover = new InputEventMouseMotion { Position = new Vector2(198,198) };
+        grid._GuiInput(hover);
+        await ToSignal(GetTree().CreateTimer(1.65,true,false,true),SceneTreeTimer.SignalName.Timeout);
+        await Capture("designer-info");
+        hover.Position = new Vector2(198+4*36,198-3*36);
+        grid._GuiInput(hover);
+        await Capture("designer-symmetry");
+        palette.ScrollVertical = 0;
+        game.Hud.CloseModal();
         var point = game.World.Points[0];
         var builder = game.World.Ships.First(s => s.Team == Team.Player);
         builder.Position = point.Position + new Vector2(-190,0);
@@ -229,6 +250,10 @@ public partial class VisualChecks : Node
         }
         await Frames(52); await Capture("graphics-battle");
         await Frames(36); await Capture("graphics-battle-late");
+        using var away = new InputEventMouseButton { ButtonIndex=MouseButton.WheelDown,Pressed=true };
+        game.Camera._UnhandledInput(away); game.Camera._UnhandledInput(away);
+        game.Camera.Focus(center);
+        await Frames(110); await Capture("pixel-combat");
         UiKit.ApplyTheme(GetTree().Root,game.Settings.DarkTheme);
         game.QuitGame();
     }

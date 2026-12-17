@@ -5,7 +5,8 @@ namespace SpaceFleet;
 public enum Team { Neutral = -1, Player = 0, Enemy = 1, Side3, Side4, Side5, Side6, Side7, Side8, Side9, Side10 }
 // Append new kinds to preserve numeric IDs in saved blueprints.
 public enum ModuleKind { Hull, Armor, Engine, Turret, Laser, Battery, Ammo, Missile, Flak, Shield, Cockpit, Fabricator,
-    ArmorCorner, ArmorSlope, ArmorWedge }
+    ArmorCorner, ArmorSlope, ArmorWedge, ArmorBevel, ArmorFin, HeavyHull, HeavyArmor, Cannon, Artillery, Blaster, TwinBlaster, Railgun }
+public enum WeaponFamily { None, Kinetic, Energy, Missile }
 public enum OrderKind { Idle, Move, AttackMove, Attack, Hold, Repair, Patrol }
 
 [GlobalClass]

@@ -10,6 +10,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     [Signal] public delegate void DestroyedEventHandler(int team);
     public Team Team { get; private set; }
     public bool Alive { get; private set; } = true;
+    internal int SpatialIndex { get; set; }
     public float Radius { get; private set; }
     public string BlueprintName { get; private set; } = "";
     public Blueprint Design { get; private set; } = null!;
@@ -20,12 +21,12 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     private float _buildPower;
     public float BuildPower => Alive ? _buildPower : 0;
     public bool Mounted(ShipModule module) => !_game.Rules.Strategic ||
-        Modules.Any(m => m.Placement.Kind == ModuleKind.Hull && Blueprint.Manhattan(m.Placement.Cell,module.Placement.Cell) == 1);
+        Modules.Any(m => ModuleCatalog.IsHull(m.Placement.Kind) && m.Placement.Touches(module.Placement));
     public RepairDock? RepairStation { get; set; }
     private Vector2 _replicaPosition;
     private float _replicaAngle;
     public bool NeedsRepair => Alive && (Modules.Count < Design.Modules.Count || Hp < InitialHp - .05f);
-    public float DesignRadius => Design.Modules.Select(m => m.Cell.Length() * ModuleCatalog.CellSize + 13).DefaultIfEmpty(13).Max();
+    public float DesignRadius { get; private set; }
     private readonly Queue<ShipCommand> _orders = new();
     private Vector2 _patrolOrigin;
     private float? _arrivalFacing;
@@ -52,6 +53,19 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     public int Serial { get; private set; }
     public List<ShipModule> Modules { get; } = new();
     private ShipModule?[] _partsBySlot = Array.Empty<ShipModule?>();
+    // Stable design order, including lost mounts. Only rotating heads cost a byte.
+    internal byte[] Headings()
+    {
+        int count = 0;
+        foreach (var m in Design.Modules) if (ModuleCatalog.Rotating(m.Kind)) count++;
+        if (count == 0) return Array.Empty<byte>();
+        var data = new byte[count];
+        int index = 0;
+        for (int i=0;i<_partsBySlot.Length;i++)
+            if (ModuleCatalog.Rotating(Design.Modules[i].Kind))
+                data[index++] = (byte)(Mathf.RoundToInt((_partsBySlot[i]?.AimAngle ?? 0) * (256 / Mathf.Tau)) & 255);
+        return data;
+    }
     public float[] ModuleHealth()
     {
         var health = new float[_partsBySlot.Length];
@@ -91,8 +105,8 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
             return usesAmmo;
         }
     }
-    private bool CanFire(ModuleKind weapon) => weapon == ModuleKind.Laser ? EnergyCapacity > 0
-        : !ModuleCatalog.NeedsAmmo(weapon) || Ammo >= (weapon == ModuleKind.Missile ? 4 : 1);
+    private bool CanFire(ModuleKind weapon) => ModuleCatalog.EnergyCost(weapon) > 0 ? EnergyCapacity >= ModuleCatalog.EnergyCost(weapon)
+        : !ModuleCatalog.NeedsAmmo(weapon) || Ammo >= ModuleCatalog.AmmoCost(weapon);
     public float EngagementRange
     {
         get
@@ -109,6 +123,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     private CollisionShape2D _collider = null!;
     private GameManager _game = null!;
     public WorldManager World => _game.World;
+    private bool _tightRoute;
     private float _routeRetry, _progressClock = 2, _detourTime;
     private Vector2 _progressAnchor, _detour;
     private bool _adjustedArrival;
@@ -124,15 +139,16 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         foreach (var placement in blueprint.Modules)
         {
             int slot = Modules.Count;
-            var module = new ShipModule(); module.Initialize(this, placement); Modules.Add(module); AddChild(module);
+            var module = new ShipModule(); module.Initialize(this, placement); Modules.Add(module);
             _partsBySlot[slot] = module;
         }
         _collider = new CollisionShape2D { Shape = new CircleShape2D() }; AddChild(_collider);
-        Recalculate(); InitialHp = Hp; Ammo = AmmoCapacity; Energy = EnergyCapacity; Shield = ShieldCapacity;
+        Recalculate(); DesignRadius = Radius; InitialHp = Hp; Ammo = AmmoCapacity; Energy = EnergyCapacity; Shield = ShieldCapacity;
     }
     private void Recalculate()
     {
         // Mounts only change when modules are added, detached or destroyed.
+        Visual.RefreshHull();
         Weapons.Clear();
         Fabricators.Clear();
         _buildPower = WeaponRange = 0;
@@ -151,7 +167,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         }
         if (!HasWeapons) WeaponRange = 100;
         Stats = Blueprint.Calculate(Modules.Select(m => m.Definition));
-        Radius = Modules.Select(m => m.Position.Length() + ModuleCatalog.CellSize * .72f).DefaultIfEmpty(12).Max();
+        Radius = Modules.Select(m => m.Placement.Radius).DefaultIfEmpty(12).Max();
         ((CircleShape2D)_collider.Shape).Radius = Radius;
         AmmoCapacity = Modules.Count(m => m.Placement.Kind == ModuleKind.Ammo) * 120;
         EnergyCapacity = Modules.Count(m => m.Placement.Kind == ModuleKind.Battery) * 100;
@@ -192,21 +208,25 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         for (int i = 0; i < state.Route.Length; i += 2)
             _orders.Enqueue(new ShipCommand(OrderKind.Move,new Vector2(state.Route[i],state.Route[i + 1])));
         bool changed = false;
+        int heading = 0;
         for (int i = 0; i < Design.Modules.Count; i++)
         {
             var placement = Design.Modules[i];
             var part = _partsBySlot[i];
+            int head = ModuleCatalog.Rotating(placement.Kind) ? heading++ : -1;
             float hp = state.Health[i];
             if (hp <= 0)
             {
-                if (part != null) { part.Hide(); part.QueueFree(); Modules.Remove(part); _partsBySlot[i] = null; changed = true; }
+                if (part != null) { Modules.Remove(part); _partsBySlot[i] = null; changed = true; }
                 continue;
             }
             if (part == null)
             {
-                part = new ShipModule(); part.Initialize(this,placement); Modules.Add(part); AddChild(part); changed = true;
+                part = new ShipModule(); part.Initialize(this,placement); Modules.Add(part); changed = true;
                 _partsBySlot[i] = part;
             }
+            if (head >= 0 && state.Headings != null && head < state.Headings.Length)
+                part.ReplicaAngle = state.Headings[head] * (Mathf.Tau / 256);
             part.ApplyReplica(hp);
         }
         if (changed) Recalculate();
@@ -217,6 +237,8 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     {
         if (_replicaPosition == Vector2.Zero) return;
         float weight = 1 - Mathf.Exp(-delta * 13);
+        foreach (var part in Weapons)
+            part.AimAngle = Mathf.LerpAngle(part.AimAngle,part.ReplicaAngle,weight);
         var next = Position.Lerp(_replicaPosition,weight);
         if (delta > 0) Velocity = (next - Position) / delta;
         Position = next;
@@ -241,7 +263,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         if (part == null)
         {
             if (!World.IsClear(Position,DesignRadius + 2) || World.Nearby(Position,DesignRadius + World.MaxShipRadius + 5).Any(s => s != this && s.Position.DistanceTo(Position) < DesignRadius + s.Radius + 3)) return 0;
-            missing = Design.Modules.FirstOrDefault(p => !Modules.Any(m => m.Placement.Cell == p.Cell) && Modules.Any(m => Blueprint.Manhattan(m.Placement.Cell,p.Cell) == 1));
+            missing = Design.Modules.FirstOrDefault(p => !Modules.Any(m => m.Placement.Cell == p.Cell) && Modules.Any(m => m.Placement.Touches(p)));
             if (missing == null) return 0;
         }
         var definition = part?.Definition ?? ModuleCatalog.Get(missing!.Kind);
@@ -250,20 +272,21 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         if (!_game.Economy.Spend(Team,price)) return 0;
         if (part == null)
         {
-            part = new ShipModule(); part.Initialize(this,missing!,0); Modules.Add(part); AddChild(part);
+            part = new ShipModule(); part.Initialize(this,missing!,0); Modules.Add(part);
             _partsBySlot[Design.Modules.IndexOf(missing!)] = part;
         }
-        part.Repair(restore); Recalculate(); QueueRedraw(); return restore;
+        part.Repair(restore); if (missing != null) Recalculate(); QueueRedraw(); return restore;
     }
     public bool TryConsume(ModuleKind weapon)
     {
-        if (weapon == ModuleKind.Laser)
+        int energy = ModuleCatalog.EnergyCost(weapon);
+        if (energy > 0)
         {
-            if (EnergyCapacity <= 0 || Energy < 14) return false;
-            Energy -= 14; return true;
+            if (EnergyCapacity <= 0 || Energy < energy) return false;
+            Energy -= energy; return true;
         }
         if (!ModuleCatalog.NeedsAmmo(weapon)) return true;
-        float cost = weapon == ModuleKind.Missile ? 4 : 1;
+        float cost = ModuleCatalog.AmmoCost(weapon);
         if (AmmoCapacity <= 0 || Ammo < cost) return false;
         Ammo -= cost; return true;
     }
@@ -272,8 +295,13 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         Energy = Mathf.Min(EnergyCapacity,Energy + EnergyCapacity / 100 * 16 * dt);
         if (Ammo < AmmoCapacity)
         {
-            bool resupply = _game.World.Bases.Any(b => b.Team == Team && b.Alive && b.Position.DistanceTo(Position) < 390)
-                || _game.World.YardsFor(Team).Any(y => y.ReadyForProduction && y.Position.DistanceTo(Position) < 230);
+            var at = Position;
+            bool resupply = false;
+            foreach (var b in World.Bases)
+                if (b.Team==Team && b.Alive && b.Position.DistanceSquaredTo(at)<390*390) { resupply=true; break; }
+            if (!resupply)
+                foreach (var y in World.Yards)
+                    if (y.Team==Team && y.ReadyForProduction && y.Position.DistanceSquaredTo(at)<230*230) { resupply=true; break; }
             if (resupply) Ammo = Mathf.Min(AmmoCapacity,Ammo + 18 * dt);
         }
         if (_game.Elapsed - LastDamaged > 4 && Shield < ShieldCapacity)
@@ -366,10 +394,10 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
                     var occupied = World.Ships.Where(s => s != this && s.Order is OrderKind.Idle or OrderKind.Hold).Select(s => (s.Position,s.Radius)).ToList();
                     endpoint = World.FleetSlot(endpoint,Radius + 10,occupied); _adjustedArrival = true;
                 }
-                _route.AddRange(Navigation.Route(_game.World,GlobalPosition,endpoint,Radius + 8,this,visitLimit: Navigation.SearchBudget));
+                _route.AddRange(Navigation.Route(_game.World,GlobalPosition,endpoint,Radius + 8,this,Navigation.SearchBudget,out _tightRoute));
                 _partialRoute = _route.Count > 0 && _route[^1] != endpoint;
             }
-            while (_route.Count > 1 && (GlobalPosition.DistanceTo(_route[0]) < 40 || Navigation.Clear(_game.World,GlobalPosition,_route[1],Radius + 10) && Navigation.ClearTraffic(World,Position,_route[1],Radius,this))) _route.RemoveAt(0);
+            while (_route.Count > 1 && (GlobalPosition.DistanceTo(_route[0]) < (_tightRoute ? 4 : 40) || Navigation.Clear(_game.World,GlobalPosition,_route[1],Radius + 10) && Navigation.ClearTraffic(World,Position,_route[1],Radius,this))) _route.RemoveAt(0);
             if (_route.Count > 0)
             {
                 offset = _route[0] - GlobalPosition;
@@ -428,7 +456,8 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         var direction = (offset.Normalized() + avoid).Normalized();
         float distance = offset.Length();
         float topSpeed = Stats.Speed > 0 ? Stats.Speed : Order == OrderKind.Repair ? 40 : 0;
-        float desiredSpeed = moving ? Mathf.Min(topSpeed, Mathf.Sqrt(2 * Math.Max(Stats.Acceleration, 25) * Mathf.Max(0,distance - 12))) : 0;
+        float stopDistance = _tightRoute && _route.Count > 1 ? 1 : 12;
+        float desiredSpeed = moving ? Mathf.Min(topSpeed, Mathf.Sqrt(2 * Math.Max(Stats.Acceleration, 25) * Mathf.Max(0,distance - stopDistance))) : 0;
         var wantedVelocity = direction * desiredSpeed;
         float acceleration = moving ? Mathf.Max(Stats.Acceleration,Order == OrderKind.Repair ? 25 : 0) : Mathf.Max(65, Stats.Acceleration * 1.6f);
         Velocity = Velocity.MoveToward(wantedVelocity, acceleration * dt);
@@ -476,30 +505,61 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         }
         return ToGlobal(point);
     }
-    public Vector2 ReceiveHit(float damage, Vector2 origin, Vector2 aim)
+    public Vector2 ReceiveHit(float damage,Vector2 origin,Vector2 aim) => ReceiveHit(damage,origin,aim,ModuleKind.Turret);
+    internal Vector2 ReceiveHit(float damage,Vector2 origin,Vector2 aim,ModuleKind kind)
     {
+        bool pulse = kind is ModuleKind.Blaster or ModuleKind.TwinBlaster;
         if (!Alive || Modules.Count == 0) return aim;
         LastDamaged = _game.Elapsed;
         if (Shield > 0)
         {
-            float absorbed = Mathf.Min(Shield,damage); Shield -= absorbed; damage -= absorbed;
+            float multiplier = pulse ? 1.6f : 1;
+            float absorbed = Mathf.Min(Shield,damage * multiplier); Shield -= absorbed; damage -= absorbed / multiplier;
             var surface = GlobalPosition + (origin - GlobalPosition).Normalized() * ShieldRadius;
             _game.Combat.AddBurst(surface,VisualStyle.Cyan,18);
             if (damage <= 0) return surface;
         }
-        // Trace the shot through local module rectangles: the first exposed part absorbs the hit.
+        int depth = kind switch { ModuleKind.Cannon => 2, ModuleKind.Artillery => 4, ModuleKind.Railgun => 6, _ => 1 };
         var start = ToLocal(origin); var end = ToLocal(aim);
-        ShipModule? first = null; float nearest = float.MaxValue;
-        foreach (var module in Modules)
+        if (depth > 1) end += (end - start).Normalized() * (Radius * 2);
+        // Keep only the nearest distinct modules. A large plate counts once.
+        Span<int> indices = stackalloc int[6];
+        Span<float> entries = stackalloc float[6];
+        int count = 0;
+        for (int i=0;i<Modules.Count;i++)
         {
-            if (!module.Alive) continue;
-            var rect = new Rect2(module.Offset - Vector2.One * 9, Vector2.One * 18);
-            if (!SegmentRect(start, end, rect, out float t) || t >= nearest) continue;
-            nearest = t; first = module;
+            if (!SegmentRect(start,end,Modules[i].HitBox,out float t)) continue;
+            int at = 0;
+            while (at < count && entries[at] < t - .00001f) at++;
+            if (at >= depth || at < count && Mathf.Abs(entries[at] - t) < .00001f) continue;
+            count = Math.Min(depth,count+1);
+            for (int j=count-1;j>at;j--) { indices[j]=indices[j-1]; entries[j]=entries[j-1]; }
+            indices[at]=i; entries[at]=t;
         }
-        first ??= Modules.OrderBy(m => m.GlobalPosition.DistanceSquaredTo(aim)).First();
-        var hit = first.GlobalPosition; LastDamaged = _game.Elapsed; first.Damage(damage); return hit;
+        if (count == 0) { indices[0] = Modules.IndexOf(Modules.MinBy(m => m.GlobalPosition.DistanceSquaredTo(aim))!); count=1; }
+        // Destruction can detach other modules synchronously.
+        var first = Modules[indices[0]];
+        if (count == 1)
+        {
+            var hit = first.GlobalPosition;
+            first.Damage(pulse && ModuleCatalog.IsArmor(first.Definition.Kind) ? damage * .55f : damage);
+            return hit;
+        }
+        var path = _pierced ??= new ShipModule[6];
+        for (int i=0;i<count;i++) path[i] = Modules[indices[i]];
+        var last = aim;
+        for (int i=0;i<count && Alive;i++)
+        {
+            var part = path[i];
+            if (!Modules.Contains(part)) continue;
+            last = part.GlobalPosition;
+            part.Damage(damage);
+            damage *= kind == ModuleKind.Railgun ? .82f : .68f;
+        }
+        Array.Clear(path,0,count);
+        return last;
     }
+    private ShipModule[]? _pierced;
     public static bool SegmentRect(Vector2 from, Vector2 to, Rect2 rect, out float t)
     {
         float lo = 0, hi = 1; var d = to - from;
@@ -519,20 +579,23 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     public void OnModuleDestroyed(ShipModule module)
     {
         RemoveModule(module);
-        var hulls = Modules.Where(m => m.Placement.Kind == ModuleKind.Hull).Select(m => m.Placement.Cell).ToArray();
+        var hulls = Modules.Where(m => ModuleCatalog.IsHull(m.Placement.Kind)).Select(m => m.Placement.Cell).ToArray();
         if (hulls.Length == 0) { DestroyShip(); return; }
         if (_game.Rules.Strategic)
         {
             var cockpit = Modules.FirstOrDefault(m => m.Placement.Kind == ModuleKind.Cockpit);
             if (cockpit == null) { DestroyShip(); return; }
-            var network = Blueprint.ConnectedTo(new[] { cockpit.Placement.Cell },Modules.Select(m => m.Placement.Cell));
+            var network = Blueprint.ConnectedTo(new[] { cockpit.Placement.Cell },Modules.SelectMany(m => m.Placement.Cells()));
             foreach (var part in Modules.Where(m => !network.Contains(m.Placement.Cell)).ToArray()) RemoveModule(part);
             if (!Modules.Any(m => m.Placement.Kind == ModuleKind.Battery) ||
-                !Modules.Any(m => m.Placement.Kind == ModuleKind.Hull && Blueprint.Manhattan(m.Placement.Cell,cockpit.Placement.Cell) == 1))
+                !Modules.Any(m => ModuleCatalog.IsHull(m.Placement.Kind) && m.Placement.Touches(cockpit.Placement)))
             { DestroyShip(); return; }
         }
-        var connected = Blueprint.ConnectedTo(hulls, Modules.Select(m => m.Placement.Cell));
-        foreach (var detached in Modules.Where(m => !connected.Contains(m.Placement.Cell)).ToArray()) RemoveModule(detached);
+        else
+        {
+            var connected = Blueprint.ConnectedTo(hulls,Modules.SelectMany(m => m.Placement.Cells()));
+            foreach (var detached in Modules.Where(m => !connected.Contains(m.Placement.Cell)).ToArray()) RemoveModule(detached);
+        }
         Recalculate();
     }
     private void RemoveModule(ShipModule module)
@@ -541,7 +604,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         _game.Combat.AddBurst(module.GlobalPosition,ModuleCatalog.ColorFor(Team),24);
         int slot = Array.IndexOf(_partsBySlot,module);
         if (slot >= 0) _partsBySlot[slot] = null;
-        Modules.Remove(module); module.Hide(); module.QueueFree();
+        Modules.Remove(module);
     }
     public void DestroyShip()
     {

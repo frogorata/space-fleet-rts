@@ -44,7 +44,7 @@ public sealed record MatchRules(int Map = 1, MatchMode Mode = MatchMode.Control,
     public const int TargetScore = 500;
     public static bool ValidTier(int tier) => tier is >= 1 and <= 3;
     public static int Slots(int tier) => tier == 3 ? 2 : 4;
-    public static int Parts(int tier) => tier switch { 1 => 14, 2 => 26, _ => 40 };
-    public static int Budget(int tier) => tier switch { 1 => 580, 2 => 1200, _ => 2400 };
+    public static int Parts(int tier) => tier switch { 1 => 14, 2 => 28, _ => 56 };
+    public static int Budget(int tier) => tier switch { 1 => 580, 2 => 1450, _ => 3200 };
     public static int Shields(int tier) => tier - 1;
 }

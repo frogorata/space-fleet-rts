@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 21
+DisplayName = "Бластер"
+HitPoints = 70.0
+Mass = 12.0
+Cost = 72
+Damage = 9.0
+Reload = 0.36
+Range = 315.0
+Description = "Энергоимпульсы. ×1,6 по щитам, ×0,55 по броне. Расход 4 энергии."

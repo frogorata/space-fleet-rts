@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 17
+DisplayName = "Каркас"
+HitPoints = 800.0
+Mass = 72.0
+Cost = 148
+Description = "Каркас 2×2. Крепите модули вдоль любой стороны."

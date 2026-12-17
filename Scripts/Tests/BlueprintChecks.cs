@@ -33,9 +33,11 @@ public partial class BlueprintChecks : Node
             var yard = game.World.YardsFor(Team.Player).First();
             Check(yard.Enqueue(original),"queue captures the original blueprint");
             var ship = game.World.SpawnShip(Team.Player,original,new Vector2(600,400));
+            original.Modules[0].Flip(true);
             original.Name = "Переименованный корабль";
             Check(library.Save(original) && library.Blueprints.Count == 1,"rename updates the same entry without duplication");
             library.LoadLibrary();
+            Check(library.Blueprints.Single().Modules[0].Mirrored && !yard.Queue[0].Blueprint.Modules[0].Mirrored,"mirror flag round-trips independently of old saves");
             Check(library.Blueprints.Single().Id == id && library.Blueprints.Single().Name == original.Name,"rename and ID persist after reload");
             Check(yard.Queue[0].Blueprint.Name == "Старый пользовательский" && ship.BlueprintName == "Старый пользовательский","existing ships and orders retain their construction snapshot");
             var collision = BlueprintLibrary.Frigate(); collision.Name = original.Name.ToUpperInvariant();

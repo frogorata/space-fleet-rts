@@ -14,13 +14,23 @@ public partial class SquadBar : FlowContainer
     public void Initialize(GameManager game)
     {
         _game = game;
+        GrowVertical = GrowDirection.Begin;
         for (int i = 0; i < _cards.Length; i++)
         {
             int number = i + 1;
             var card = UiKit.Button("",() => game.InputController.RecallGroup(number));
             card.TooltipText = L.F("Отряд {0} · {1} — выбрать · Shift+{2} — заменить · двойной щелчок — камера",number,number,number);
             card.AddThemeConstantOverride("icon_max_width",27);
-            _cards[i] = card; AddChild(card); card.Hide();
+            var row = UiKit.Row(1);
+            var remove = UiKit.Button("×",() =>
+            {
+                game.InputController.RemoveGroup(number);
+                _refresh = 0;
+            });
+            remove.Name = $"RemoveGroup{number}";
+            remove.TooltipText = L.F("Расформировать отряд {0}. Корабли останутся под вашим управлением.",number);
+            _cards[i] = card;
+            row.AddChild(card); row.AddChild(remove); AddChild(row); row.Hide();
         }
         _empty = UiKit.Button(L.T("+ Отряд"),() =>
         {
@@ -43,7 +53,7 @@ public partial class SquadBar : FlowContainer
             int number = i + 1;
             var card = _cards[i];
             int count = _game.InputController.GroupSize(number);
-            card.Visible = count > 0;
+            card.GetParent<Control>().Visible = count > 0;
             if (count == 0) { if (_next == 0) _next = number; continue; }
             card.Text = L.F("{0} · {1} кор.",number,count);
             var design = _game.InputController.GroupDesign(number);

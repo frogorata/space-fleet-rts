@@ -92,7 +92,7 @@ public partial class Shipyard : Node2D
     }
     private static bool SameDesign(Blueprint first,Blueprint second) => first.Id == second.Id && first.Name == second.Name &&
         first.Modules.Count == second.Modules.Count && first.Modules.Zip(second.Modules).All(pair =>
-            pair.First.Kind == pair.Second.Kind && pair.First.Cell == pair.Second.Cell && pair.First.Rotation == pair.Second.Rotation);
+            pair.First.Kind == pair.Second.Kind && pair.First.Cell == pair.Second.Cell && pair.First.Rotation == pair.Second.Rotation && pair.First.Mirrored == pair.Second.Mirrored);
 
     public void CancelOrder(int orderId) => Cancel(Queue.FindIndex(item => item.OrderId == orderId));
 

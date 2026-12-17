@@ -3,11 +3,11 @@
 [resource]
 script = ExtResource("1")
 Kind = 3
-DisplayName = "Турель"
+DisplayName = "Гатлинг"
 HitPoints = 90.0
 Mass = 12.0
 Cost = 65
-Damage = 20.0
-Reload = 0.85
+Damage = 7.0
+Reload = 0.28
 Range = 330.0
-Description = "Поворот на 360°. Требуется блок боезапаса: 1 ед. за выстрел. Крепится к корпусу или броне."
+Description = "Быстрые очереди. Расход 1 ед. боезапаса за выстрел."

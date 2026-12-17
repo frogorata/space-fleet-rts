@@ -146,15 +146,17 @@ public partial class MatchNetwork : Node
         }
         foreach (var alerts in _alerts) alerts.Clear();
     }
-    public void Host(MatchRules rules)
+    public void Host(MatchRules rules,int? loopbackPort = null)
     {
         Close();
         _rules = rules;
         var peer = new ENetMultiplayerPeer();
-        var result = peer.CreateServer(Port,rules.Seats == MatchSeats.Teams ? 3 : 1);
-        if (result != Error.Ok) { peer.Dispose(); Status = L.F("Не удалось открыть UDP {0}: {1}",Port,result); return; }
+        if (loopbackPort.HasValue) peer.SetBindIP("127.0.0.1");
+        int port = loopbackPort ?? Port;
+        var result = peer.CreateServer(port,rules.Seats == MatchSeats.Teams ? 3 : 1);
+        if (result != Error.Ok) { peer.Dispose(); Status = L.F("Не удалось открыть UDP {0}: {1}",port,result); return; }
         _peer = peer; Multiplayer.MultiplayerPeer = peer;
-        Status = L.F("Комната открыта · UDP {0}",Port);
+        Status = L.F("Комната открыта · UDP {0}",port);
     }
     public bool StartDedicated(int port,bool loopback = false)
     {

@@ -1,59 +1,117 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 namespace SpaceFleet;
 
-/// <summary>Render undamaged, stationary parts once with the same painter as the editor.</summary>
-public partial class ModuleAtlas : SubViewport
+/// <summary>One nearest-filtered sheet per team. Shared by the editor and every ship.</summary>
+internal sealed class ModuleAtlas
 {
-    private const int Tile = 48;
-    private const int Padding = 4;
-    private readonly ModuleKind[] _kinds = Enum.GetValues<ModuleKind>();
-    private int _teams;
-    private Texture2D _sheet = null!;
-    private static int Row(int team,int detail,int rotation) => (team*2 + detail-1)*4 + rotation;
-
-    public void Initialize(int teams)
+    private static readonly Dictionary<uint,ModuleAtlas> Sheets = new();
+    private const int Stride=512, Slot=48, Columns=10;
+    private readonly Texture2D _sheet;
+    private readonly Dictionary<(ModuleKind,int,bool),Rect2> _tiles = new();
+    private readonly Dictionary<ModuleKind,Rect2> _heads = new();
+    public static ModuleAtlas Get(Color color)
     {
-        _teams = teams;
-        Disable3D = true;
-        TransparentBg = true;
-        Size = new Vector2I(_kinds.Length*Tile,teams*8*Tile);
-        RenderTargetUpdateMode = UpdateMode.Once;
-        var layer = new Node2D();
-        AddChild(layer);
-        layer.Draw += () =>
+        uint key=color.ToRgba32();
+        if (!Sheets.TryGetValue(key,out var atlas)) Sheets[key]=atlas=new ModuleAtlas(color);
+        return atlas;
+    }
+    public static void Release()
+    {
+        foreach (var sheet in Sheets.Values) sheet._sheet.Dispose();
+        Sheets.Clear();
+    }
+    private ModuleAtlas(Color color)
+    {
+        int count=0;
+        var pixels=new byte[Stride*768*4];
+        var painter=new ModulePainter(pixels,Stride,color);
+        Vector2I Next()
         {
-            for (int team=0; team<teams; team++)
-            for (int detail=1; detail<=2; detail++)
-            for (int turn=0; turn<4; turn++)
-            foreach (var kind in _kinds)
+            int id=count++;
+            return new Vector2I(id%Columns,id/Columns)*Slot;
+        }
+        foreach(var k in ModuleCatalog.Kinds)
+        {
+            for(int mask=0;mask<(ModuleCatalog.IsHull(k)?16:1);mask++)
+            for(int detail=0;detail<=1;detail++)
             {
-                if (turn != 0 && !Rotates(kind)) continue;
-                var center = new Vector2((int)kind+.5f,Row(team,detail,turn)+.5f)*Tile;
-                float angle = turn*Mathf.Pi/2;
-                ModulePainter.Draw(layer,kind,center,Tile-2*Padding,angle,ModuleCatalog.ColorFor((Team)team),
-                    turretAngle:angle,detail:detail);
+                var at=Next();
+                painter.Tile(k,at,mask,detail==1);
+                _tiles[(k,mask,detail==1)]=new Rect2(at,ModuleCatalog.Size(k)*16);
             }
-        };
-        _sheet = GetTexture();
+            if (!ModuleCatalog.Rotating(k)) continue;
+            var center=Next()+new Vector2I(24,24);
+            int scale=ModuleCatalog.Size(k).X;
+            painter.Head(k,center,scale);
+            var half=new Vector2I(12,12)*scale;
+            _heads[k]=new Rect2(center-half,half*2);
+        }
+        using var img=Image.CreateFromData(Stride,768,false,Image.Format.Rgba8,pixels);
+        _sheet=ImageTexture.CreateFromImage(img);
+    }
+    private void Blit(CanvasItem c,Vector2 center,float size,float angle,Rect2 src,Color tint,bool mirrored=false)
+    {
+        var world=src.Size*(size/16);
+        bool rotated=angle!=0 || mirrored;
+        if (rotated) c.DrawSetTransform(center,angle,mirrored ? new Vector2(1,-1) : Vector2.One);
+        c.DrawTextureRectRegion(_sheet,new Rect2((rotated?Vector2.Zero:center)-world/2,world),src,tint);
+        if (rotated) c.DrawSetTransform(Vector2.Zero);
+    }
+    public void Body(CanvasItem c,ModuleKind k,Vector2 at,float size,int turn,Color tint,int mask=0,bool close=true,bool mirrored=false)
+    {
+        Blit(c,at,size,ModuleCatalog.IsHull(k)?0:turn*Mathf.Pi/2,_tiles[(k,mask,close)],tint,mirrored && !ModuleCatalog.IsHull(k));
+    }
+    public void Wreck(CanvasItem c,ModulePlacement p,Vector2 at,float rotation)
+    {
+        Blit(c,at,ModuleCatalog.CellSize,rotation+p.Rotation*Mathf.Pi/2,_tiles[(p.Kind,0,false)],new Color(.58f,.61f,.67f),p.Mirrored);
+    }
+    public void Head(CanvasItem c,ModuleKind k,Vector2 at,float size,float angle,Color tint,bool mirrored=false)
+    {
+        if (_heads.TryGetValue(k,out var src)) Blit(c,at,size,angle,src,tint,mirrored);
+    }
+    public void Preview(CanvasItem c,ModuleKind k,Vector2 center,float size,int turn,Color color,bool mirrored=false)
+    {
+        Body(c,k,center,size,turn,color,mirrored:mirrored);
+        Head(c,k,center,size,turn*Mathf.Pi/2,color,mirrored);
     }
 
-    private static bool Rotates(ModuleKind kind) => ModuleCatalog.IsArmor(kind) ||
-        kind is ModuleKind.Engine or ModuleKind.Cockpit or ModuleKind.Laser or ModuleKind.Missile or ModuleKind.Turret or ModuleKind.Flak;
-
-    internal bool TryDraw(ShipModule module,int detail,bool thrusting)
+    // Sample the original tiles for small library cards, preserving part silhouettes.
+    public static Texture2D Icon(Blueprint blueprint)
     {
-        var part = module.Placement;
-        int team = (int)module.Ship.Team;
-        if (team < 0 || team >= _teams || detail < 1 || module.Hp < module.Definition.HitPoints ||
-            part.Kind == ModuleKind.Engine && thrusting ||
-            part.Kind is ModuleKind.Turret or ModuleKind.Flak && module.AimAngle != part.Rotation * Mathf.Pi / 2)
-            return false;
-        int turn = Rotates(part.Kind) ? part.Rotation & 3 : 0;
-        var source = new Rect2((int)part.Kind * Tile,Row(team,detail,turn) * Tile,Tile,Tile);
-        float side = ModuleCatalog.CellSize * Tile / (Tile-2*Padding);
-        module.DrawTextureRectRegion(_sheet,new Rect2(Vector2.One*(-side/2),Vector2.One*side),source);
-        return true;
+        int left=5,right=-5,top=5,bottom=-5;
+        foreach(var p in blueprint.Modules)
+        {
+            left=Math.Min(left,p.X); right=Math.Max(right,p.Bounds.End.X);
+            top=Math.Min(top,p.Y); bottom=Math.Max(bottom,p.Bounds.End.Y);
+        }
+        using var icon=Image.CreateEmpty(48,36,false,Image.Format.Rgba8);
+        icon.Fill(Colors.Transparent);
+        int cell=Math.Min(8,Math.Min(46/Math.Max(1,right-left),34/Math.Max(1,bottom-top)));
+        int ox=(48-(right-left)*cell)/2,oy=(36-(bottom-top)*cell)/2;
+        var pixels=new byte[48*48*4];
+        var painter=new ModulePainter(pixels,48,ModuleCatalog.Blue);
+        foreach(var p in blueprint.Modules)
+        {
+            Array.Clear(pixels);
+            painter.Tile(p.Kind,Vector2I.Zero,0,false);
+            var src=ModuleCatalog.Size(p.Kind)*16;
+            if(ModuleCatalog.Rotating(p.Kind)) painter.Head(p.Kind,src/2,src.X/16);
+            for (int y=0;y<p.Size.Y*cell;y++)
+            for (int x=0;x<p.Size.X*cell;x++)
+            {
+                int u=(x*16+8)/cell,v=(y*16+8)/cell;
+                var (sx,sy)=p.Rotation switch
+                {
+                    1=>(v,src.Y-1-u),2=>(src.X-1-u,src.Y-1-v),3=>(src.X-1-v,u),_=>(u,v)
+                };
+                if (p.Mirrored) sy=src.Y-1-sy;
+                int b=(sy*48+sx)*4;
+                if(pixels[b+3]!=0) icon.SetPixel(ox+(p.X-left)*cell+x,oy+(p.Y-top)*cell+y,Color.Color8(pixels[b],pixels[b+1],pixels[b+2]));
+            }
+        }
+        return ImageTexture.CreateFromImage(icon);
     }
 }

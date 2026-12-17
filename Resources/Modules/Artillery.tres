@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 20
+DisplayName = "Артиллерия"
+HitPoints = 310.0
+Mass = 74.0
+Cost = 515
+Damage = 156.0
+Reload = 4.8
+Range = 710.0
+Description = "Башня 2×2. До четырёх модулей. Расход 9 ед. боезапаса."

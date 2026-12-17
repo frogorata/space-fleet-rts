@@ -18,6 +18,7 @@ public partial class ShipDesigner : Control
     private ConfirmationDialog _deleteDialog = null!;
     private string? _editingId, _pendingDeleteId;
     private readonly System.Collections.Generic.Dictionary<ModuleKind,Button> _moduleButtons = new();
+    private readonly System.Collections.Generic.Dictionary<ModuleKind,Control> _rows = new();
     private int? _yardTier, _yardSlot;
     private Action? _returnToLibrary;
     private bool _loading;
@@ -51,40 +52,69 @@ public partial class ShipDesigner : Control
         _name.TextChanged += text => { if (!_loading) { _grid.Blueprint.Name = text; UpdateStats(); } };
         _save = UiKit.Button(L.T("Сохранить изменения"),Save,true); _save.Name = "SaveBlueprint"; editName.AddChild(_save);
         var body = UiKit.Row(22); column.AddChild(body);
-        var paletteScroll = new ScrollContainer { CustomMinimumSize = new Vector2(230,396),HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,SizeFlagsVertical = SizeFlags.Fill }; body.AddChild(paletteScroll);
-        var palette = UiKit.Column(5); palette.CustomMinimumSize = new Vector2(205,0); paletteScroll.AddChild(palette);
+        var paletteScroll = new ScrollContainer { Name="ModulePalette",CustomMinimumSize = new Vector2(252,396),HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,SizeFlagsVertical = SizeFlags.Fill }; body.AddChild(paletteScroll);
+        var palette = UiKit.Column(5); palette.CustomMinimumSize = new Vector2(230,0); paletteScroll.AddChild(palette);
         palette.AddChild(UiKit.Label(L.T("МОДУЛИ"),12,UiKit.Muted));
         ModuleKind[] paletteOrder =
         {
-            ModuleKind.Cockpit, ModuleKind.Hull, ModuleKind.Armor, ModuleKind.ArmorCorner,
-            ModuleKind.ArmorSlope, ModuleKind.ArmorWedge, ModuleKind.Engine,
-            ModuleKind.Battery, ModuleKind.Ammo, ModuleKind.Fabricator,
-            ModuleKind.Turret, ModuleKind.Laser, ModuleKind.Missile, ModuleKind.Flak, ModuleKind.Shield
+            ModuleKind.Cockpit, ModuleKind.Hull, ModuleKind.HeavyHull, ModuleKind.Armor, ModuleKind.HeavyArmor,
+            ModuleKind.ArmorCorner, ModuleKind.ArmorSlope, ModuleKind.ArmorWedge, ModuleKind.ArmorBevel, ModuleKind.ArmorFin,
+            ModuleKind.Engine, ModuleKind.Battery, ModuleKind.Ammo, ModuleKind.Fabricator, ModuleKind.Shield,
+            ModuleKind.Turret, ModuleKind.Cannon, ModuleKind.Artillery, ModuleKind.Flak,
+            ModuleKind.Blaster, ModuleKind.TwinBlaster, ModuleKind.Laser, ModuleKind.Railgun, ModuleKind.Missile
         };
         foreach (var kind in paletteOrder)
         {
+            string group = kind switch
+            {
+                ModuleKind.Hull => L.T("Каркас и броня"), ModuleKind.Engine => L.T("Системы"),
+                ModuleKind.Turret => L.T("Кинетика"), ModuleKind.Blaster => L.T("Энергетическое"),
+                ModuleKind.Missile => L.T("Ракетное"), _ => ""
+            };
+            if (group != "") palette.AddChild(UiKit.Label(group.ToUpperInvariant(),12,UiKit.Muted));
             var local = kind; var definition = ModuleCatalog.Get(kind);
-            var button = UiKit.Button($"{L.T(definition.DisplayName)} · {definition.Cost}",() => Choose(local));
+            var size = ModuleCatalog.Size(kind);
+            string dimensions = size.X > 1 ? $" {size.X}×{size.Y}" : "";
+            var button = UiKit.Button($"{L.T(definition.DisplayName)}{dimensions} · {definition.Cost}",() => Choose(local));
             button.AddThemeFontSizeOverride("font_size",13);
-            button.Alignment = HorizontalAlignment.Left; button.TooltipText = L.T(definition.Description);
+            button.Alignment = HorizontalAlignment.Left; button.TooltipText = L.T(definition.DisplayName) + "\n" + L.T(definition.Description);
+            if (definition.Damage > 0) button.TooltipText += "\n" + L.F("Урон {0} · Дальность {1} · Интервал {2} с",definition.Damage,definition.Range,definition.Reload);
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            var line = UiKit.Row(4); palette.AddChild(line);
-            var preview = new ModuleThumbnail { Kind = kind,CustomMinimumSize = new Vector2(27,30),MouseFilter = MouseFilterEnum.Ignore,TooltipText = L.T(definition.Description) };
+            var line = UiKit.Row(4); palette.AddChild(line); _rows.Add(kind,line);
+            var preview = new ModuleThumbnail { Kind = kind,CustomMinimumSize = new Vector2(27,30),MouseFilter = MouseFilterEnum.Ignore,TooltipText = button.TooltipText };
             line.AddChild(preview); line.AddChild(button); _moduleButtons.Add(kind,button);
         }
         _rotation = UiKit.Label("",13,ModuleCatalog.Blue); palette.AddChild(_rotation);
-        palette.AddChild(UiKit.Button(L.T("Повернуть [R]"),() => { _grid.RotatePart(); UpdateStats(); }));
         _description = UiKit.Label("",13,UiKit.Muted); _description.AutowrapMode = TextServer.AutowrapMode.WordSmart; _description.CustomMinimumSize = new Vector2(205,70); palette.AddChild(_description);
-        var gridColumn = UiKit.Column(10); body.AddChild(gridColumn);
+        var gridColumn = UiKit.Column(5); body.AddChild(gridColumn);
         _grid = new DesignerGrid(); _grid.Initialize(); _grid.DesignChanged += UpdateStats; gridColumn.AddChild(_grid);
-        var front = UiKit.Label(L.T("НОС КОРАБЛЯ →  /  ЛКМ добавить · ПКМ удалить"),12,UiKit.Muted); front.HorizontalAlignment = HorizontalAlignment.Center; gridColumn.AddChild(front);
+        var tools = UiKit.Row(4); gridColumn.AddChild(tools);
+        Button Tool(string text,Action? action,string tooltip)
+        {
+            var button = UiKit.Button(text,() => { action?.Invoke(); UpdateStats(); });
+            button.AddThemeFontSizeOverride("font_size",13);
+            button.TooltipText = tooltip;
+            button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            tools.AddChild(button);
+            return button;
+        }
+        Tool(L.T("Повернуть [R]"),_grid.RotatePart,L.T("Повернуть кисть. R над деталью поворачивает её на месте."));
+        Tool("↔ [F]",() => _grid.FlipPart(true),L.T("Отразить по горизонтали. F над деталью отражает её на месте."));
+        Tool("↕ [V]",() => _grid.FlipPart(false),L.T("Отразить по вертикали. V над деталью отражает её на месте."));
+        var symmetry = Tool(L.T("Симметрия"),null,L.T("Ставить и снимать парные детали по обе стороны от оси корабля."));
+        symmetry.Name = "Symmetry";
+        symmetry.ToggleMode = true;
+        symmetry.Toggled += _grid.SetSymmetry;
         var specs = UiKit.Column(12); specs.CustomMinimumSize = new Vector2(205,0); body.AddChild(specs);
         specs.AddChild(UiKit.Label(L.T("ХАРАКТЕРИСТИКИ"),12,UiKit.Muted));
         _count = UiKit.Label("",24); specs.AddChild(_count);
         _stats = UiKit.Label("",13); specs.AddChild(_stats);
         specs.AddChild(new HSeparator());
-        var rules = UiKit.Label(L.T("Оружие, кабина и строитель крепятся к каркасу.\nПушки требуют боезапас.\nR — повернуть деталь."),13,UiKit.Muted);
+        var rules = UiKit.Label(L.T("Лимит считается по клеткам.\n2×2 занимает 4, 3×2 — 6."),13,UiKit.Muted);
         rules.AutowrapMode = TextServer.AutowrapMode.WordSmart; rules.CustomMinimumSize = new Vector2(205,0); specs.AddChild(rules);
+        var front = UiKit.Label(L.T("Нос →   ЛКМ добавить\nПКМ удалить · R повернуть\nF и V отразить деталь"),12,UiKit.Muted);
+        front.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        front.CustomMinimumSize = new Vector2(205,0); specs.AddChild(front);
         _validation = UiKit.Label("",13); _validation.AutowrapMode = TextServer.AutowrapMode.WordSmart; _validation.CustomMinimumSize = new Vector2(900,40); column.AddChild(_validation);
         var hint = UiKit.Label(L.T("Измените имя и сохраните — выбранный чертёж переименуется. Для отдельного корабля нажмите «Сохранить копию»."),12,UiKit.Muted);
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart; hint.CustomMinimumSize = new Vector2(900,0); column.AddChild(hint);
@@ -151,7 +181,7 @@ public partial class ShipDesigner : Control
     private void NewBlueprint() => LoadBlueprint(new Blueprint { Name = _game.Library.UniqueName(L.T("Мой корабль")),Tier = Strategic ? _tier.Selected + 1 : 0 });
     private void Choose(ModuleKind kind)
     {
-        if (Strategic && _grid.Blueprint.Tier == 1 && kind == ModuleKind.Shield) return;
+        if (Strategic && _grid.Blueprint.Tier > 0 && _grid.Blueprint.Tier < ModuleCatalog.Tier(kind)) return;
         _grid.Brush = kind;
         foreach (var button in _moduleButtons.Values) button.Modulate = Colors.White;
         _moduleButtons[kind].Modulate = new Color("b7d5fc");
@@ -164,12 +194,14 @@ public partial class ShipDesigner : Control
     private void UpdateStats()
     {
         var b = _grid.Blueprint; var s = b.Stats();
-        _count.Text = Strategic && b.Tier > 0 ? $"T{b.Tier} · {b.Modules.Count}/{MatchRules.Parts(b.Tier)}" : $"{b.Modules.Count:00} / 40";
+        _count.Text = Strategic && b.Tier > 0 ? $"T{b.Tier} · {b.CellCount}/{MatchRules.Parts(b.Tier)}" : $"{b.CellCount:00} / {ModuleCatalog.MaxModules}";
+        _count.TooltipText = L.T("Занято клеток");
         int batteries = b.Modules.Count(m => m.Kind == ModuleKind.Battery);
         _stats.Text = L.F("Прочность       {0:0}\nМасса               {1:0} т\nСкорость          {2:0}\nDPS                     {3:0.0}\nЩит                    {4}\nБоезапас          {5}\nЭнергия             {6}\n\nСтоимость      {7}\nСборка               {8:0.0} с",s.Hp,s.Mass,s.Speed,s.Dps,(batteries > 0 ? b.Modules.Count(m => m.Kind == ModuleKind.Shield) * 180 : 0),b.Modules.Count(m => m.Kind == ModuleKind.Ammo) * 120,batteries * 100,s.Cost,s.BuildTime / _game.Level.ProductionSpeed);
         string error = _game.Library.ValidateSave(b); _save.Disabled = error != "";
-        _moduleButtons[ModuleKind.Shield].Disabled = Strategic && b.Tier == 1;
-        if (Strategic && b.Tier == 1 && _grid.Brush == ModuleKind.Shield)
+        int available = Strategic && b.Tier > 0 ? b.Tier : 3;
+        foreach (var (kind,row) in _rows) row.Visible = ModuleCatalog.Tier(kind) <= available;
+        if (ModuleCatalog.Tier(_grid.Brush) > available)
         {
             Choose(ModuleKind.Hull);
             return;
@@ -182,7 +214,7 @@ public partial class ShipDesigner : Control
         string warning = b.SupplyWarning();
         _validation.Text = error != "" ? error : warning != "" ? warning : L.T("✓ Конструкция готова к производству.");
         _validation.AddThemeColorOverride("font_color",error != "" ? ModuleCatalog.Red : warning != "" ? new Color("be873d") : new Color("298568"));
-        _rotation.Text = L.F("Направление кисти: {0}°",_grid.BrushRotation * 90);
+        _rotation.Text = L.F("Направление кисти: {0}°",_grid.BrushRotation * 90) + (_grid.BrushMirrored ? "  ↕" : "");
     }
     private void Save()
     {
@@ -238,7 +270,13 @@ public partial class ShipDesigner : Control
     {
         if (!Visible || GetViewport().GuiGetFocusOwner() is LineEdit) return;
         if (@event is not InputEventKey { Pressed: true, Echo: false } k) return;
-        if (k.Keycode == Key.R) { _grid.RotatePart(); UpdateStats(); GetViewport().SetInputAsHandled(); }
+        var key = GameBindings.Physical(k);
+        if (key is Key.R or Key.F or Key.V)
+        {
+            if (key == Key.R) _grid.RotatePart();
+            else _grid.FlipPart(key == Key.F);
+            UpdateStats(); GetViewport().SetInputAsHandled();
+        }
         if (k.Keycode >= Key.Key1 && k.Keycode <= Key.Key9) { Choose((ModuleKind)((int)k.Keycode - (int)Key.Key1)); GetViewport().SetInputAsHandled(); }
         if (k.Keycode == Key.Key0) { Choose(ModuleKind.Shield); GetViewport().SetInputAsHandled(); }
     }

@@ -57,6 +57,7 @@ public partial class PlayerInput : Node
     {
         if (!HasBuilderSelected) return;
         if (_placing == null) CancelMode();
+        PlacementDragging = false;
         _placing = kind;
         string location = kind == InstallationKind.Mine ? L.T("ЛКМ по месторождению.") : L.T("Протяните ЛКМ, чтобы поставить ряд.");
         _game.Hud.Notify(L.F("{0} Shift+ЛКМ — добавить в очередь.",location));
@@ -93,6 +94,11 @@ public partial class PlayerInput : Node
         if (!append || !_groups.ContainsKey(key)) _groups[key] = new();
         foreach (var ship in Selected) if (!_groups[key].Contains(ship)) _groups[key].Add(ship);
         _game.Hud.Notify(L.F("Группа {0} · состав: {1}. {2} — выбрать, дважды — камера.",number,GroupSize(number),number));
+    }
+    public void RemoveGroup(int number)
+    {
+        _groups.Remove((Key)((int)Key.Key0 + number));
+        if (_lastGroup == number) _lastGroup = 0;
     }
     public void RecallGroup(int number,bool append = false)
     {

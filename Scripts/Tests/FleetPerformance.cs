@@ -70,7 +70,7 @@ public partial class FleetPerformance : Node
         async System.Threading.Tasks.Task Sample(string name,int seconds)
         {
             var ticks = new List<double>(4096);
-            for (int i=0; i<30; i++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            for (int i=0;i<30;i++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             long allocated = GC.GetTotalAllocatedBytes();
             ulong start = Time.GetTicksUsec(),previous = start;
             while (previous-start < (ulong)seconds*1000000)
@@ -89,9 +89,22 @@ public partial class FleetPerformance : Node
         using var zoom = new InputEventMouseButton { ButtonIndex = MouseButton.WheelDown,Pressed = true };
         for (int i=0;i<5;i++) game.Camera._UnhandledInput(zoom);
         var designs = FleetCatalogue.Defaults();
-        for (int i=0; i<30; i++)
+        // Keep the 0.6 benchmark geometry available when comparing renderers.
+        if (OS.GetCmdlineUserArgs().Contains("--legacy-fleet"))
         {
-            var offset = new Vector2(330+195*(i/10),(i%10-4.5f)*170);
+            designs[6] = FleetCatalogue.Design("A",2,"  BAA"," EEHT"," SCHT","  HHM","  W  ");
+            designs[7] = FleetCatalogue.Design("B",2,"  BB "," EEHF"," SCHT","  HHA","  WE ");
+            designs[8] = FleetCatalogue.Design("C",3,"  BHM)"," EBHHT/","EECHHA>","  SHHM(","  SBHW","     A");
+            designs[9] = FleetCatalogue.Design("D",3,"  BHL/","EECHHL)","EEBHHL>","  SHHA(","  SBA\\");
+            foreach (var m in designs[8].Modules) m.X++;
+            foreach (var m in designs[9].Modules) m.X++;
+        }
+        bool stress = OS.GetCmdlineUserArgs().Contains("--stress-fleet");
+        if (stress) for (int i=0;i<6;i++) game.Camera._UnhandledInput(zoom);
+        for (int i=0; i<(stress ? 124 : 30); i++)
+        {
+            var offset = stress ? new Vector2(330+225*(i/20),(i%20-9.5f)*225)
+                : new Vector2(330+195*(i/10),(i%10-4.5f)*170);
             var a = game.World.SpawnShip(Team.Player,designs[6+i%4],center + offset * new Vector2(-1,1));
             var b = game.World.SpawnShip(Team.Enemy,designs[6+i%4],center + offset);
             a.GiveOrder(OrderKind.Attack,b.Position,b);

@@ -20,7 +20,7 @@ public static class VisualStyle
     {
         if (Dark == dark) return;
         Dark = dark; _background = null;
-        RenderingServer.SetDefaultClearColor(new Color(dark ? "080d15" : "f9fbfd"));
+        RenderingServer.SetDefaultClearColor(dark ? Colors.Black : new Color("f9fbfd"));
     }
     public static readonly Color Cyan = new("53dfeb"), Amber = new("f2ba62"), Violet = new("9d8ce8"), Navy = new("233e60");
     private static readonly Dictionary<uint,Texture2D> Glows = new();
@@ -58,6 +58,7 @@ public static class VisualStyle
     }
     public static void ReleaseResources()
     {
+        ModuleAtlas.Release(); BlueprintIcons.Release();
         foreach (var texture in Glows.Values) texture.Dispose(); Glows.Clear(); _background?.Dispose(); _background = null; _knob?.Dispose(); _knob = null;
     }
 }

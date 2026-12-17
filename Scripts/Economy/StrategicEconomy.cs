@@ -621,9 +621,12 @@ public partial class StrategicEconomy : Node2D
         foreach (var wreck in Wrecks)
         {
             if (!Game.World.CanSee(Game.LocalTeam,wreck.Position)) continue;
-            DrawSetTransform(wreck.Position,wreck.Rotation);
+            var atlas = ModuleAtlas.Get(new Color("65738a"));
             foreach (var part in wreck.Design.Modules)
-                DrawColoredPolygon(ModulePainter.Outline(part.Kind,(Vector2)part.Cell * 18,16,part.Rotation * Mathf.Pi / 2),new Color("667083"));
+            {
+                var at = wreck.Position + (part.Center * ModuleCatalog.CellSize).Rotated(wreck.Rotation);
+                atlas.Wreck(this,part,at,wreck.Rotation);
+            }
         }
         DrawSetTransform(Vector2.Zero);
         var plans = ConstructionPlan(Game.LocalTeam);

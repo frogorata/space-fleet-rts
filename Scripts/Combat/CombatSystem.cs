@@ -39,6 +39,7 @@ public partial class CombatSystem : Node2D
     private readonly RandomNumberGenerator _rng = new() { Seed = 404 };
     private GameManager _game = null!;
     private float _targetClock;
+    private readonly List<ShipController> _actors = new();
     private int _missileId;
     private float _shotTime = -1;
     private sealed class ReplicaMissile
@@ -164,51 +165,74 @@ public partial class CombatSystem : Node2D
         float dt = (float)delta; _targetClock -= dt;
         bool retarget = _targetClock <= 0;
         if (retarget) _targetClock = .23f;
-        foreach (var ship in _game.World.Ships.ToArray())
+        _actors.Clear();
+        _actors.AddRange(_game.World.Ships);
+        foreach (var ship in _actors)
         {
             if (!ship.Alive) continue;
             if (retarget) ship.AutoTarget = FindTarget(ship.Team, ship.GlobalPosition, ship.Order == OrderKind.AttackMove ? 610 : ship.WeaponRange + 80);
             var target = ship.AttackTarget is { Alive: true } ? ship.AttackTarget : ship.AutoTarget;
+            var position = target is { Alive:true } ? target.GlobalPosition : Vector2.Zero;
+            var transform = ship.GlobalTransform;
             foreach (var module in ship.Weapons)
             {
                 var def = module.Definition; module.Cooldown -= dt;
                 if (ship.Resupplying && ModuleCatalog.NeedsAmmo(def.Kind)) continue;
                 if (def.Kind == ModuleKind.Flak && module.Cooldown <= 0 && Intercept(ship,module)) continue;
                 if (def.Damage <= 0 || target is not { Alive: true }) continue;
-                var aim = target.AimPoint(module.GlobalPosition);
-                var offset = aim - module.GlobalPosition;
-                if (offset.Length() > def.Range) continue;
+                bool rotates = ModuleCatalog.Rotating(def.Kind);
+                if (!rotates && module.Cooldown > 0) continue;
+                var origin = transform * module.Offset;
+                if (origin.DistanceSquaredTo(position) > (def.Range + target.Radius) * (def.Range + target.Radius)) continue;
+                // During reload a turret only needs the bearing, not a full search over the target hull.
+                var aim = module.Cooldown > 0 ? position : target.AimPoint(origin);
+                var offset = aim - origin;
+                if (offset.LengthSquared() > def.Range * def.Range) continue;
                 float desired = offset.Angle() - ship.Rotation;
-                if (def.Kind is ModuleKind.Turret or ModuleKind.Flak or ModuleKind.Missile)
+                if (rotates)
                 {
                     module.AimAngle += Mathf.Clamp(Mathf.AngleDifference(module.AimAngle, desired), -dt * 6, dt * 6);
                     if (Mathf.Abs(Mathf.AngleDifference(module.AimAngle, desired)) > .12f) continue;
                 }
                 else if (Mathf.Abs(Mathf.AngleDifference(module.Placement.Rotation * Mathf.Pi / 2, desired)) > Mathf.DegToRad(def.ArcDegrees / 2)) continue;
                 if (module.Cooldown > 0) continue;
-                if (!Navigation.Clear(_game.World,module.GlobalPosition,aim,0) || !ship.TryConsume(def.Kind)) continue;
+                if (!Navigation.Clear(_game.World,origin,aim,0) || !ship.TryConsume(def.Kind)) continue;
                 module.Cooldown = def.Reload / ship.Stats.ReloadBonus;
-                if (def.Kind == ModuleKind.Missile) LaunchMissile(module.GlobalPosition,target,def.Damage,ship.Team);
-                else Fire(module.GlobalPosition, target, aim, def.Damage, ship.Team, def.Kind == ModuleKind.Laser);
+                if (def.Kind == ModuleKind.Missile) LaunchMissile(origin,target,def.Damage,ship.Team);
+                else Fire(origin,target,aim,def.Damage,ship.Team,def.Kind);
             }
         }
         foreach (var station in _game.World.Bases) station.TickDefense(dt);
         TickMissiles(dt);
         TickEffects(dt);
     }
-    public void Fire(Vector2 from, ICombatTarget target, Vector2 aim, float damage, Team team, bool laser)
+    public void Fire(Vector2 from, ICombatTarget target, Vector2 aim, float damage, Team team, bool laser) =>
+        Fire(from,target,aim,damage,team,laser ? ModuleKind.Laser : ModuleKind.Turret);
+    private void Fire(Vector2 from,ICombatTarget target,Vector2 aim,float damage,Team team,ModuleKind kind)
     {
         if (!target.Alive) return;
         Vector2 hit = aim;
         bool hitRock = TryAsteroidHit(from,aim,out hit);
-        damage = InterceptShield(team,target,from,ref hit,damage);
+        bool pulse = kind is ModuleKind.Blaster or ModuleKind.TwinBlaster;
+        float multiplier = pulse ? 1.6f : 1;
+        damage = InterceptShield(team,target,from,ref hit,damage * multiplier) / multiplier;
         if (!hitRock && damage > 0)
         {
             ReportContact(target,team);
-            hit = target.ReceiveHit(damage, from, aim);
+            hit = target is ShipController ship ? ship.ReceiveHit(damage,from,aim,kind) : target.ReceiveHit(damage,from,aim);
         }
         ShotsFired++;
-        AddBeam(from,hit,team,laser ? .22f : .12f,laser ? 3 : 1.7f);
+        if (pulse)
+        {
+            var side = (hit - from).Normalized().Orthogonal() * (kind == ModuleKind.TwinBlaster ? 5 : 0);
+            AddBeam(from+side,hit+side,team,.15f,1.5f);
+            if (kind == ModuleKind.TwinBlaster) AddBeam(from-side,hit-side,team,.15f,1.5f);
+        }
+        else if (kind == ModuleKind.Railgun) AddBeam(from,hit,team,.32f,5);
+        else if (kind == ModuleKind.Laser) AddBeam(from,hit,team,.22f,3);
+        else if (kind == ModuleKind.Artillery) AddBeam(from,hit,team,.32f,1.95f);
+        else if (kind == ModuleKind.Cannon) AddBeam(from,hit,team,.19f,1.85f);
+        else AddBeam(from,hit,team,.12f,1.7f);
     }
     private void AddBeam(Vector2 from,Vector2 to,Team team,float life,float width)
     {
@@ -221,7 +245,7 @@ public partial class CombatSystem : Node2D
         if (_game.Network.IsClient) ReplicaBeamsReceived++;
         _game.Audio.Play(width >= 2 ? SoundCue.Laser : SoundCue.Turret,from);
         if (_beams.Count >= 512) _beams.RemoveAt(0);
-        _beams.Add(new Beam { A = from,B = to,Color = ModuleCatalog.ColorFor(team),Life = life,Duration = life,Width = width });
+        _beams.Add(new Beam { A = from,B = to,Color = width is 1.5f or 5 ? VisualStyle.Cyan : ModuleCatalog.ColorFor(team),Life = life,Duration = life,Width = width });
         if (width >= 2)
         {
             ShowBurst(to,VisualStyle.Amber,20);
@@ -244,8 +268,18 @@ public partial class CombatSystem : Node2D
     }
     private bool Intercept(ShipController ship,ShipModule module)
     {
-        var missile = Missiles.Where(m => m.Hp > 0 && !_game.Rules.Allied(m.Team,ship.Team) && m.Position.DistanceTo(module.GlobalPosition) <= module.Definition.Range
-            && Navigation.Clear(_game.World,module.GlobalPosition,m.Position,0)).OrderBy(m => m.Position.DistanceSquaredTo(module.GlobalPosition)).FirstOrDefault();
+        if (Missiles.Count == 0) return false;
+        MissileProjectile? missile = null;
+        var origin = module.GlobalPosition;
+        float nearest = module.Definition.Range * module.Definition.Range;
+        foreach (var candidate in Missiles)
+        {
+            if (candidate.Hp <= 0 || _game.Rules.Allied(candidate.Team,ship.Team)) continue;
+            float dist = candidate.Position.DistanceSquaredTo(origin);
+            if (dist > nearest || !Navigation.Clear(_game.World,origin,candidate.Position,0)) continue;
+            nearest = dist;
+            missile = candidate;
+        }
         if (missile == null || !ship.TryConsume(ModuleKind.Flak)) return false;
         missile.Hp -= module.Definition.Damage;
         module.AimAngle = (missile.Position - module.GlobalPosition).Angle() - ship.Rotation;
@@ -382,7 +416,7 @@ public partial class CombatSystem : Node2D
                 var head = beam.A.Lerp(beam.B,1 - fade);
                 var tail = head.MoveToward(beam.A,beam.Width < 1.5f ? 18 : 42);
                 if (detailed) DrawLine(tail,head,new Color(beam.Color,.27f),6,true);
-                DrawLine(tail,head,beam.Color,2.7f,true);
+                DrawLine(tail,head,beam.Color,beam.Width > 1.8f ? 5 : 2.7f,true);
                 DrawLine(head.Lerp(tail,.38f),head,Colors.White,1.3f,true);
                 if (detailed) VisualStyle.Glow(this,head,10,beam.Color,.66f);
                 continue;

@@ -65,7 +65,23 @@ public partial class StrategicChecks : Node
             }
             Check(builder.CanBuild && game.World.MapSize.X == LevelCatalog.Get(game.Level.Id).MapSize.X * 2.5f,"large map starts with one builder");
             var plans = FleetCatalogue.Defaults();
-            var armor = new[] { ModuleKind.ArmorCorner,ModuleKind.ArmorSlope,ModuleKind.ArmorWedge };
+            var armor = new[] { ModuleKind.ArmorCorner,ModuleKind.ArmorSlope,ModuleKind.ArmorWedge,ModuleKind.ArmorBevel,ModuleKind.ArmorFin };
+            Check(plans.All(b => b.CellCount <= MatchRules.Parts(b.Tier)) &&
+                plans.Where(b => b.Tier >= 2).All(b => b.CellCount > MatchRules.Parts(b.Tier-1)), "stock designs scale by occupied area");
+            var heavy = plans[9].Copy();
+            var rail = heavy.Modules.Single(m => m.Kind == ModuleKind.Railgun);
+            Check(rail.Size == new Vector2I(3,2) && rail.Cells().Count() == 6,"3x2 footprint");
+            var clash = rail.Copy(); clash.Kind=ModuleKind.Hull; clash.X+=2; clash.Y++;
+            heavy.Modules.Add(clash);
+            Check(heavy.Validate() == L.T("Детали не могут накладываться."),"far corner overlap rejected");
+            heavy.Modules.Remove(clash);
+            rail.Rotation=1;
+            Check(rail.Size == new Vector2I(2,3) && heavy.Validate() != "","rotated overlap rejected");
+            rail.Y=4;
+            Check(!rail.Inside && heavy.Validate() != "","large pieces cannot cross grid boundary");
+            var frame = new ModulePlacement { Kind=ModuleKind.HeavyHull };
+            Check(frame.Touches(new ModulePlacement { X=2,Y=1 }) && !frame.Touches(new ModulePlacement { X=2,Y=2 }),
+                "edge contact works on entire frame but excludes diagonals");
             Check(armor.All(k => ModuleCatalog.Get(k).Kind == k && plans.Any(p => p.Modules.Any(m => m.Kind == k))),
                 "all shaped armor resources appear on stock designs");
             var copy = System.Text.Json.JsonSerializer.Deserialize<Blueprint>(System.Text.Json.JsonSerializer.Serialize(plans[4]));
@@ -270,13 +286,13 @@ public partial class StrategicChecks : Node
             {
                 if (host)
                 {
-                    network.Host(expected);
+                    network.Host(expected,34707);
                     await Wait(12,() => network.CanStart);
                     network.Launch();
                 }
                 else
                 {
-                    network.Join("127.0.0.1");
+                    network.Join("127.0.0.1:34707");
                     await Wait(12,() => network.InMatch);
                 }
                 return;
@@ -306,6 +322,13 @@ public partial class StrategicChecks : Node
                 if (!teams)
                 {
                     var yard = game.World.YardsFor(game.LocalTeam).First();
+                    if (!coop)
+                    {
+                        var heavy = game.World.Ships.Single(s=>s.Team==game.LocalTeam && s.Design.Tier==3);
+                        var cannon = heavy.Weapons.Single(m=>m.Definition.Kind==ModuleKind.Artillery);
+                        Check(heavy.Design.ValidateStrategic()=="" && cannon.HitBox.Size==Vector2.One*36 &&
+                            Mathf.Abs(Mathf.AngleDifference(cannon.ReplicaAngle,1.3f))<.015f,"guest receives heavy ship, footprint and heading");
+                    }
                     network.Produce(yard,FleetCatalogue.Defaults()[1],3);
                     await Wait(8,() => yard.Queue.Count > 0);
                     Check(yard.Queue[0].Blueprint.Name == "Перехватчик" && yard.Queue[0].Count == 3,"client sees its grouped production order");
@@ -374,6 +397,11 @@ public partial class StrategicChecks : Node
                     var basePosition = game.World.Bases[(int)side].Position;
                     game.Strategy.Spawn(InstallationKind.Yard1,side,basePosition + new Vector2(side == Team.Enemy ? -220 : 220,-320));
                     if (!coop) game.Strategy.Spawn(InstallationKind.Yard1,side,basePosition + new Vector2(-600,-320));
+                    if (!coop)
+                    {
+                        var heavy=game.World.SpawnShip(side,FleetCatalogue.Defaults()[8],basePosition+Vector2.Down*800);
+                        heavy.Weapons.Single(m=>m.Definition.Kind==ModuleKind.Artillery).AimAngle=1.3f;
+                    }
                     game.Economy.Refund(side,3000);
                 }
                 await Wait(15,() => game.World.Ships.Any(s => s.Order == OrderKind.Move && (coop || teams || s.Team == Team.Enemy)));

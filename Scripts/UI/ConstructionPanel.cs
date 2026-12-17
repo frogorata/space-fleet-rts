@@ -31,6 +31,10 @@ public partial class ConstructionPanel : VBoxContainer
             _options.AddItem(L.T("Шахта · режим «Истощение»"),(int)InstallationKind.Mine);
             _options.SetItemDisabled(_options.ItemCount - 1,true);
         }
+        _options.ItemSelected += _ =>
+        {
+            if (game.InputController.Placement.HasValue) PlaceSelected();
+        };
         _build = game.Settings.Keys.Button(L.T("Строить"),ShortcutId.Build,PlaceSelected); row.AddChild(_build);
         _hint = UiKit.Label(L.T("ЛКМ с протяжкой — ряд. ПКМ по чертежу — помочь, по повреждённой постройке — ремонт. Shift — в очередь."),12,UiKit.Muted); _building.AddChild(_hint);
         _hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;

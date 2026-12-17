@@ -9,7 +9,7 @@ public sealed record MatchSnapshot(float Time,double Blue,double Red,float BlueS
     MatchSnapshot.ConstructionState[]? Construction = null,double ViewerResources = 0,float[]? Scores = null)
 {
     public sealed record ShipState(int Id,Team Team,Blueprint Plan,float X,float Y,float Angle,float Ammo,float Energy,
-        float Shield,OrderKind Order,float DX,float DY,float[] Health,float[] Route,MarkerState[]? Markers = null);
+        float Shield,OrderKind Order,float DX,float DY,float[] Health,float[] Route,MarkerState[]? Markers = null,byte[]? Headings = null);
     public sealed record MarkerState(float X,float Y,bool Attack,float TargetRadius);
     public sealed record ConstructionState(int BuilderId,float X,float Y,InstallationKind? Kind,int Number,float Progress,bool Waiting,
         int SiteId = 0,bool Working = false,bool Dismantling = false,bool Owned = false,bool Repairing = false,bool UnderFire = false);
@@ -32,7 +32,7 @@ public sealed record MatchSnapshot(float Time,double Blue,double Red,float BlueS
                 new ShipState(s.Serial,s.Team,s.Design,s.Position.X,s.Position.Y,s.Rotation,s.Ammo,s.Energy,s.Shield,s.Order,s.Destination.X,s.Destination.Y,
                     s.ModuleHealth(),
                     s.Team == viewer ? s.QueuedDestinations.SelectMany(p => new[] { p.X,p.Y }).ToArray() : System.Array.Empty<float>(),
-                    s.Team == viewer ? s.RouteMarkers().Select(m => new MarkerState(m.Position.X,m.Position.Y,m.Attack,m.TargetRadius)).ToArray() : null)).ToArray(),
+                    s.Team == viewer ? s.RouteMarkers().Select(m => new MarkerState(m.Position.X,m.Position.Y,m.Attack,m.TargetRadius)).ToArray() : null,s.Headings())).ToArray(),
             world.Bases.Select(b => b.Hp).ToArray(),
             world.Points.Select(p => new PointState(p.Owner,p.Control,p.Contested,p.Controller)).ToArray(),
             game.Strategy.Installations.Where(s => s.Team == viewer || See(s.Position)).Select(s =>

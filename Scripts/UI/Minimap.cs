@@ -9,6 +9,7 @@ public partial class Minimap : Control
     private bool _dragging;
     private float _redrawClock;
     private readonly StyleBoxFlat _background = UiKit.Box("edf4fc","cbdced",7,0);
+    private readonly StyleBoxFlat _night = UiKit.Box("000000","34445e",7,0);
     public void Initialize(GameManager game)
     {
         _game = game; CustomMinimumSize = new Vector2(270,150); MouseDefaultCursorShape = CursorShape.Cross;
@@ -24,9 +25,9 @@ public partial class Minimap : Control
     public override void _Draw()
     {
         if (_game == null) return;
-        DrawStyleBox(_background,new Rect2(Vector2.Zero,Size));
+        DrawStyleBox(VisualStyle.Dark ? _night : _background,new Rect2(Vector2.Zero,Size));
         Vector2 Map(Vector2 p) => p / _game.World.MapSize * Size;
-        for (int i = 1; i < 4; i++) DrawLine(new Vector2(Size.X * i / 4,0),new Vector2(Size.X * i / 4,Size.Y),new Color("e3eaf3"));
+        for (int i = 1; i < 4; i++) DrawLine(new Vector2(Size.X * i / 4,0),new Vector2(Size.X * i / 4,Size.Y),new Color(VisualStyle.Dark ? "223149" : "e3eaf3"));
         foreach (var rock in _game.World.Asteroids) DrawCircle(Map(rock.Position),Mathf.Max(1.2f,rock.Radius / _game.World.MapSize.X * Size.X),new Color(VisualStyle.Dark ? "637087" : "a1adbe"));
         foreach (var p in _game.World.Points) { var pos = Map(p.Position); DrawCircle(pos,4,p.Owner == Team.Neutral ? VisualStyle.Violet : ModuleCatalog.ColorFor(p.Owner)); if (p.Contested) DrawArc(pos,6,0,Mathf.Tau,12,VisualStyle.Amber,1.4f,true); }
         foreach (var b in _game.World.Bases.Where(b => b.Alive && (b.Team == _game.LocalTeam || _game.World.CanSee(_game.LocalTeam,b.Position)))) DrawRect(new Rect2(Map(b.Position) - Vector2.One * 4,Vector2.One * 8),ModuleCatalog.ColorFor(b.Team));

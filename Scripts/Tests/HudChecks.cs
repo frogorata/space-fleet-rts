@@ -68,9 +68,17 @@ public partial class HudChecks : Node
             startingBuilder.Position = yardSite + Vector2.Right * 130;
             input.Select(new[] { startingBuilder });
             var options = (OptionButton)game.Hud.FindChild("BuildOptions",true,false);
-            options.Select(options.GetItemIndex((int)InstallationKind.Yard1));
-            using (var build = new InputEventKey { Keycode = Key.B,Pressed = true }) input._Input(build);
-            Check(input.Placement == InstallationKind.Yard1 && !input.YardFocused,"B places the builder's selected shipyard");
+            void ChooseBuilding(InstallationKind kind)
+            {
+                options.Select(options.GetItemIndex((int)kind));
+                options.EmitSignal(OptionButton.SignalName.ItemSelected,options.Selected);
+            }
+            ChooseBuilding(InstallationKind.Mine);
+            Check(input.Placement == null,"changing a building does not start placement by itself");
+            using (var mineKey = new InputEventKey { Keycode=Key.B, Pressed=true }) input._Input(mineKey);
+            Check(input.Placement == InstallationKind.Mine,"start a mine preview");
+            ChooseBuilding(InstallationKind.Yard1);
+            Check(input.Placement == InstallationKind.Yard1,"switch the active mine preview directly to a yard");
             Click(game,yardSite,MouseButton.Left);
             await Wait(4,() => game.Strategy.ConstructionPlan(game.LocalTeam).Any(s => s.Progress > .1f));
             input.Stop();
@@ -103,6 +111,57 @@ public partial class HudChecks : Node
             var rally = yard.Position + new Vector2(280,-120);
             Click(game,rally,MouseButton.Right);
             Check(yard.RallyPoint.DistanceTo(rally) < .1f && input.YardFocused,"right click with yard selected sets rally point");
+            var designer=game.Hud.Designer;
+            designer.Open(new Blueprint { Tier=3, Name="Footprint" });
+            var grid=designer.FindChildren("*","",true,false).OfType<DesignerGrid>().Single();
+            void ClickCell(int x,int y,MouseButton button)
+            {
+                var cursor=new Vector2(198+x*36,198+y*36);
+                using var motion=new InputEventMouseMotion { Position=cursor };
+                using var click=new InputEventMouseButton { Position=cursor,ButtonIndex=button,Pressed=true };
+                grid._GuiInput(motion);
+                grid._GuiInput(click);
+            }
+            grid.Brush=ModuleKind.Railgun;
+            ClickCell(0,0,MouseButton.Left);
+            ClickCell(2,1,MouseButton.Left);
+            Check(grid.Blueprint.Modules.Count==1 && grid.Blueprint.CellCount==6,"editor blocks overlaps across entire footprint");
+            grid.RotatePart();
+            Check(grid.Blueprint.Modules.Single().Size==new Vector2I(2,3),"rotate by a non-anchor cell");
+            ClickCell(1,2,MouseButton.Right);
+            Check(grid.Blueprint.CellCount==0,"remove by rotated far corner");
+            grid.Brush=ModuleKind.HeavyHull;
+            ClickCell(5,5,MouseButton.Left);
+            Check(grid.Blueprint.CellCount==0,"cannot place a partial frame outside grid");
+            var symmetry = (Button)designer.FindChild("Symmetry",true,false);
+            symmetry.ButtonPressed = true;
+            ClickCell(0,0,MouseButton.Left);
+            Check(grid.Blueprint.CellCount==0,"overlapping mirrored halves are rejected together");
+            ClickCell(0,1,MouseButton.Left);
+            Check(grid.Blueprint.Modules.Count==2 && grid.Blueprint.Modules[1].Y==-2,"symmetry includes the full part height");
+            ClickCell(1,-1,MouseButton.Right);
+            Check(grid.Blueprint.CellCount==0,"remove a pair by its far corner");
+            grid.Brush = ModuleKind.ArmorFin;
+            using (var flip = new InputEventKey { PhysicalKeycode=Key.F, Pressed=true }) designer._UnhandledInput(flip);
+            ClickCell(1,1,MouseButton.Left);
+            var pair = grid.Blueprint.Copy().Modules;
+            Check(pair.Count==2 && pair[0].Mirrored && pair[0].Rotation==2 && !pair[1].Mirrored && pair[1].Y==-1,
+                "left-right flip and symmetric placement survive blueprint copy");
+            grid.RotatePart();
+            Check(grid.Blueprint.Modules[0].Rotation==3 && grid.Blueprint.Modules[1].Rotation==1,"paired rotations are opposite");
+            var info = (Label)grid.FindChild("PartInfo",true,false);
+            Check(!info.Visible,"no instant tooltip");
+            await Wait(4,() => info.Visible && info.Text.Contains(ModuleCatalog.Get(ModuleKind.ArmorFin).DisplayName));
+            ClickCell(1,1,MouseButton.Right);
+            Check(!info.Visible,"removing the part dismisses the info");
+            grid.Brush=ModuleKind.Hull;
+            ClickCell(0,0,MouseButton.Left);
+            Check(grid.Blueprint.CellCount==1,"centerline parts are placed once");
+            grid.Brush = ModuleKind.Cockpit;
+            ClickCell(0,1,MouseButton.Left);
+            Check(grid.Blueprint.Modules.Count(m => m.Kind == ModuleKind.Cockpit)==1,"symmetry never duplicates the cockpit");
+            symmetry.ButtonPressed=false;
+            game.Hud.CloseModal();
             var stock = FleetCatalogue.Defaults().Where(b => b.Tier == 1).ElementAt(1);
             var saved = game.Library.ActiveDesign(1,1);
             if (saved != null) Check(game.Library.AssignSlot(stock,1,1),"restore stock test slot");
@@ -130,6 +189,11 @@ public partial class HudChecks : Node
             input.Select(Array.Empty<ShipController>());
             using (var recall = new InputEventKey { Keycode = Key.Key3,Pressed = true }) input._Input(recall);
             Check(input.Selected.Count == 2,"3 recalls the squad");
+            var disband = (Button)game.Hud.FindChild("RemoveGroup3",true,false);
+            await Wait(2,() => disband.IsVisibleInTree());
+            disband.EmitSignal(BaseButton.SignalName.Pressed);
+            await Wait(2,() => !disband.IsVisibleInTree());
+            Check(input.GroupSize(3)==0 && input.Selected.Count==2 && lead.Alive && escort.Alive,"disband keeps the current ships selected");
 
             var center = lead.Position + new Vector2(450,-350);
             var transform = game.World.GetCanvasTransform();
@@ -201,10 +265,30 @@ public partial class HudChecks : Node
             await CheckBuildQueue(game,lead,point);
             await CheckCooperativeBuild(game,lead);
             await CheckCombatOrders(game);
+            await CheckBuilderExit(game);
             GD.Print($"ALL {_passed} HUD CHECKS PASSED");
             game.QuitGame();
         }
         catch (Exception ex) { GD.PushError(ex.ToString()); game.QuitGame(1); }
+    }
+
+    private async Task CheckBuilderExit(GameManager game)
+    {
+        var world = game.World;
+        var origin = new Vector2(1512,1008);
+        for (int i=0;i<30 && !world.IsClear(origin,420);i++) origin.X += 144;
+        Check(world.IsClear(origin,420),"open site for builder exit");
+        var builder = world.SpawnShip(game.LocalTeam,FleetCatalogue.Builder(),origin);
+        game.Strategy.Spawn(InstallationKind.Mine,game.LocalTeam,origin+new Vector2(-82,-45));
+        game.Strategy.Spawn(InstallationKind.Station,game.LocalTeam,origin+new Vector2(-77,114));
+        game.Strategy.Spawn(InstallationKind.Station,game.LocalTeam,origin+new Vector2(83,-95));
+        game.Strategy.Spawn(InstallationKind.Defense,game.LocalTeam,origin+new Vector2(75,47));
+        var exit = origin+new Vector2(-374,42);
+        var route = Navigation.Route(world,origin,exit,builder.Radius+8,builder,Navigation.SearchBudget);
+        Check(route.Count>0 && route[^1]==exit,"builder finds the narrow gap between mine and station");
+        builder.GiveOrder(OrderKind.Move,exit);
+        await Wait(6,() => builder.Position.DistanceTo(exit)<30);
+        Check(builder.Position.DistanceTo(exit)<30,"builder actually flies out of the installation cluster");
     }
 
     private async Task CheckCombatOrders(GameManager game)

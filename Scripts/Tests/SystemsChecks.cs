@@ -26,6 +26,35 @@ public partial class SystemsChecks : Node
     }
     private static Blueprint Fixture(params ModulePlacement[] modules) => new() { Name = "Systems fixture",Modules = modules.ToList() };
     private static ModulePlacement M(ModuleKind kind,int x = 0,int y = 0) => new() { Kind = kind,X = x,Y = y };
+    private void CheckLargeModules(GameManager game)
+    {
+        var line = Fixture(M(ModuleKind.Armor),M(ModuleKind.Hull,1),M(ModuleKind.Hull,2),
+            M(ModuleKind.Hull,3),M(ModuleKind.Hull,4),M(ModuleKind.Hull,5),M(ModuleKind.Engine,5,1));
+        var s=game.World.SpawnShip(Team.Player,line,new Vector2(700,300));
+        var from=s.Position-Vector2.Right*300;
+        foreach (var (kind,depth) in new[] { (ModuleKind.Cannon,2),(ModuleKind.Artillery,4),(ModuleKind.Railgun,6) })
+        {
+            var hp=s.ModuleHealth();
+            s.ReceiveHit(30,from,s.Position,kind);
+            Check(s.Modules.Where((m,i)=>m.Hp<hp[i]).Count()==depth && s.Modules.Count==7,$"{kind} depth without destruction");
+        }
+        float armor=s.Modules[0].Hp;
+        s.ReceiveHit(10,from,s.Position,ModuleKind.Blaster);
+        Check(Mathf.IsEqualApprox(s.Modules[0].Hp,armor-5.5f),"pulse reduction on armor");
+        s.DestroyShip();
+        var ship=game.World.SpawnShip(Team.Player,FleetCatalogue.Defaults()[9],new Vector2(770,380));
+        float shield=ship.Shield;
+        ship.ReceiveHit(10,from,ship.Position,ModuleKind.TwinBlaster);
+        Check(ship.Shield==shield-16,"pulse bonus to shields");
+        float charge=ship.Energy;
+        Check(ship.TryConsume(ModuleKind.Railgun) && ship.Energy==charge-90,"railgun energy cost");
+        var mount=ship.Weapons.First(m=>ModuleCatalog.Rotating(m.Placement.Kind));
+        mount.AimAngle=-1.25f;
+        var state=MatchSnapshot.Read(game,Team.Player).Ships.Single(s=>s.Id==ship.Serial);
+        mount.AimAngle=0; ship.ApplyReplica(state); ship.InterpolateReplica(1);
+        Check(Mathf.Abs(Mathf.AngleDifference(mount.AimAngle,-1.25f))<.015f,"quantized heading round trip");
+        ship.DestroyShip();
+    }
     public async void Run(GameManager game)
     {
         _game = game;
@@ -33,6 +62,7 @@ public partial class SystemsChecks : Node
         {
             await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             game.AI.Enabled = false; game.Combat.SetPhysicsProcess(false); Engine.MaxFps = 120; Engine.TimeScale = 4;
+            CheckLargeModules(game);
             foreach (int id in Enumerable.Range(1,LevelCatalog.Count))
             {
                 var level = LevelCatalog.Get(id); var rocks = level.AsteroidLayout(); var points = level.CapturePositions();

@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 16
+DisplayName = "Плавник"
+HitPoints = 130.0
+Mass = 10.0
+Cost = 16
+Description = "Узкий скос для края крыла. R — поворот."

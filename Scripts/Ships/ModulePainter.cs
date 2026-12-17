@@ -1,145 +1,193 @@
 using Godot;
+using System;
 
 namespace SpaceFleet;
 
-public static class ModulePainter
+// Pixel coordinates are local to the part. Each logical cell has a 16×16 source tile.
+internal sealed class ModulePainter
 {
-    // Local outlines in half-cell units. The same geometry is used in the hangar, battle and wrecks.
-    private static readonly Vector2[] Corner = { new(-1,-1),new(1,1),new(-1,1) };
-    private static readonly Vector2[] Slope = { new(-1,-1),new(-.28f,-1),new(1,.28f),new(1,1),new(-1,1) };
-    private static readonly Vector2[] Wedge = { new(-1,-1),new(-.5f,-1),new(1,0),new(-.5f,1),new(-1,1) };
-    private static readonly Vector2[] Plate = { new(-1,-.77f),new(-.77f,-1),new(.77f,-1),new(1,-.77f),
-        new(1,.77f),new(.77f,1),new(-.77f,1),new(-1,.77f) };
-
-    public static Vector2[] Outline(ModuleKind kind,Vector2 center,float size,float rotation)
+    private readonly Color _base, _trim, _dark;
+    private static readonly Color Ink = new("091625"), Night = new("20364e"), Shadow = new("405973"),
+        Steel = new("7290ac"), Rim = new("adc9db"), Light = new("e1f4ff"), Ice = new("55ffef"),
+        Gold = new("ffbc50"), Amber = new("ff7847"), Violet = new("ba9bff");
+    private readonly byte[] _pixels;
+    private readonly int _stride;
+    private int _x, _y;
+    public ModulePainter(byte[] pixels,int stride,Color team)
     {
-        var points = kind switch { ModuleKind.ArmorCorner => Corner,ModuleKind.ArmorSlope => Slope,ModuleKind.ArmorWedge => Wedge,_ => Plate };
-        var result = new Vector2[points.Length];
-        for (int i = 0; i < points.Length; i++) result[i] = center + points[i].Rotated(rotation) * (size * .49f);
-        return result;
+        _pixels = pixels; _stride = stride;
+        _base = team.Lightened(.11f); _trim = team.Lightened(.53f); _dark = team.Darkened(.45f);
     }
 
-    private static void DrawArmor(CanvasItem c,ModuleKind kind,Vector2 center,float size,float rotation,Color team,float health,int detail)
+    private void Box(int x,int y,int w,int h,Color c)
     {
-        var outline = Outline(kind,center,size,rotation);
-        Vector2 inner = Vector2.Zero;
-        foreach (var p in outline) inner += p;
-        inner /= outline.Length;
-        var metal = team.Lerp(new Color("bccbda"),.55f).Darkened((1 - health) * .6f);
-        c.DrawColoredPolygon(outline,VisualStyle.Navy.Darkened(.45f));
-        for (int i = 0; i < outline.Length; i++) outline[i] = outline[i].Lerp(inner,.1f);
-        c.DrawColoredPolygon(outline,metal);
-        if (detail > 1)
+        byte r=(byte)c.R8, g=(byte)c.G8, b=(byte)c.B8;
+        for (int j=0;j<h;j++)
         {
-            for (int i = 0; i < outline.Length; i++)
+            int p = ((_y+y+j)*_stride + _x+x)*4;
+            for (int i=0;i<w;i++)
             {
-                var a = outline[i]; var b = outline[(i + 1) % outline.Length];
-                var face = (b - a).Orthogonal().Dot(new Vector2(-1,-2)) > 0;
-                c.DrawLine(a,b,face ? metal.Lightened(.5f) : metal.Darkened(.5f),size * .065f,true);
+                _pixels[p++]=r; _pixels[p++]=g; _pixels[p++]=b; _pixels[p++]=255;
             }
         }
-        var edge = kind == ModuleKind.ArmorCorner ? 0 : 1;
-        var start = outline[edge].Lerp(inner,.38f);
-        var end = outline[edge + 1].Lerp(inner,.38f);
-        c.DrawLine(start,end,team.Darkened(.4f),size * .12f,true);
-        c.DrawLine(start,start.Lerp(end,.55f),team.Lightened(.12f),size * .065f,true);
-        if (health < .7f) Scar(c,inner,size * .6f,health,detail);
     }
 
-    private static void Scar(CanvasItem c,Vector2 center,float size,float health,int detail)
+    private void Disc(int x,int y,int radius,Color color)
     {
-        var crack = new[] { center + new Vector2(-.32f,.27f) * size,center + new Vector2(.04f,.04f) * size,
-            center + new Vector2(-.07f,-.09f) * size,center + new Vector2(.25f,-.36f) * size };
-        c.DrawPolyline(crack,new Color("301f29"),size * .14f,true);
-        if (detail > 1 && health < .45f) c.DrawPolyline(crack,new Color("ff8545"),size * .047f,true);
+        for (int i=-radius;i<radius;i++)
+        {
+            int r = Mathf.RoundToInt(Mathf.Sqrt(radius*radius - (i+.5f)*(i+.5f)));
+            Box(x-r,y+i,r*2,1,color);
+        }
     }
 
-    public static void Draw(CanvasItem c, ModuleKind kind, Vector2 center, float size, float rotation, Color team, float health = 1, float turretAngle = 0, bool thrusting = false,int detail = 2,float time = 0)
+    private static int Edge(ModuleKind kind,int y,int n) => kind switch
     {
-        if (ModuleCatalog.IsArmor(kind)) { DrawArmor(c,kind,center,size,rotation,team,health,detail); return; }
-        float r = size * .47f;
-        var rect = new Rect2(center - Vector2.One * r, Vector2.One * r * 2);
-        var fill = team.Lerp(new Color("c4d2df"),kind == ModuleKind.Hull ? .37f : .65f).Darkened((1 - health) * .6f);
-        c.DrawRect(rect.Grow(size * .03f),new Color("101e32"));
-        if (detail > 1) c.DrawColoredPolygon(Outline(kind,center,size * .9f,0),fill);
-        else c.DrawRect(rect,fill);
-        c.DrawLine(center + new Vector2(-.32f,-.39f) * size,center + new Vector2(.32f,-.39f) * size,fill.Lightened(.55f),size * .065f);
-        c.DrawLine(center + new Vector2(-.34f,.36f) * size,center + new Vector2(.34f,.36f) * size,team.Darkened(.25f),size * .12f);
-        Vector2 Dir(float angle) => Vector2.Right.Rotated(angle);
+        ModuleKind.ArmorCorner => y+1,
+        ModuleKind.ArmorSlope => Math.Min(n,6+y),
+        ModuleKind.ArmorWedge => n-Math.Abs(y*2-15)*3/4,
+        ModuleKind.ArmorBevel => n-Math.Max(0,Math.Abs(y*2-15)/2-2),
+        ModuleKind.ArmorFin => 2+y/2,
+        _ => n
+    };
+
+    private void Armor(ModuleKind kind,int n,bool close)
+    {
+        for (int y=0;y<n;y++)
+        {
+            int w=Edge(kind,y,n);
+            Box(0,y,w,1,Ink);
+            if (y==0 || y==n-1 || w<=2) continue;
+            Box(1,y,w-2,1,y==1 ? Light : y==n-2 ? Shadow : Steel);
+            if (w>4) Box(w-4,y,3,1,y<=2 ? _trim : _base);
+            if (close && w>6) Box(w-6,y,1,1,Rim);
+        }
+        if (n==32)
+            for(int i=0;i<3;i++)
+            {
+                Box(3,3+i*9,19,8,Shadow); Box(4,3+i*9,17,6,Rim);
+                Box(5,4+i*9,15,5,Steel); Box(7,5+i*9,2,2,Ink);
+            }
+    }
+    private void Frame(int n,int join,bool close)
+    {
+        Box(0,0,n,n,Steel);
+        if ((join&1)==0) { Box(0,0,n,2,Ink); Box(0,1,n,1,Rim); }
+        if ((join&2)==0) { Box(n-2,0,2,n,Shadow); Box(n-1,0,1,n,Ink); }
+        if ((join&4)==0) { Box(0,n-2,n,2,Shadow); Box(0,n-1,n,1,Ink); }
+        if ((join&8)==0) { Box(0,0,1,n,Ink); Box(1,1,1,n-2,Rim); }
+        if (close)
+        {
+            Box(3,3,n-6,1,Rim); Box(3,4,1,n-7,Rim); Box(4,n-4,n-7,1,Shadow);
+            Box(n-6,5,2,2,Shadow);
+        }
+        if (n==32)
+        {
+            Box(5,6,22,20,Shadow); Box(6,7,20,17,Night);
+            for (int i=0;i<4;i++) { Box(8,9+i*4,16,2,Steel); Box(10,9+i*4,4,1,Rim); }
+            Box(3,13,26,6,_dark); Box(3,13,26,4,_base); Box(3,13,26,1,_trim);
+        }
+        else
+        {
+            Box(6,0,4,n,_base); Box(6,0,1,n,_trim);
+        }
+    }
+
+    public void Tile(ModuleKind kind,Vector2I at,int join,bool close)
+    {
+        (_x,_y)=(at.X,at.Y);
+        var size=ModuleCatalog.Size(kind)*16;
+        int w=size.X,h=size.Y;
+        if (ModuleCatalog.IsArmor(kind)) { Armor(kind,w,close); return; }
+        if (ModuleCatalog.IsHull(kind)) { Frame(w,join,close); return; }
+        Box(0,0,w,h,Ink); Box(1,1,w-2,h-2,Shadow);
+        Box(1,1,w-2,2,_trim); Box(1,h-4,w-2,3,_dark); Box(1,h-4,w-2,1,_base);
+        if (close) { Box(2,4,1,h-9,Steel); Box(w-3,4,1,h-9,Steel); }
+        if (ModuleCatalog.Rotating(kind))
+        {
+            Disc(w/2,h/2,w/2-1,Ink); Disc(w/2,h/2,w/2-2,Steel); Disc(w/2,h/2,w/2-3,Night);
+            return;
+        }
         switch (kind)
         {
             case ModuleKind.Cockpit:
-                VisualStyle.Plate(c,center,size * .32f,new Color("102b44"),team,6,rotation);
-                c.DrawLine(center - Dir(rotation) * size * .11f,center + Dir(rotation) * size * .15f,VisualStyle.Cyan,size * .24f,true);
-                c.DrawCircle(center + Dir(rotation) * size * .09f,size * .065f,Colors.White);
-                break;
-            case ModuleKind.Fabricator:
-                c.DrawRect(new Rect2(center - Vector2.One * size * .29f,Vector2.One * size * .58f),VisualStyle.Navy);
-                c.DrawLine(center - Vector2.Right * size * .2f,center + Vector2.Right * size * .2f,VisualStyle.Amber,size * .10f);
-                c.DrawLine(center - Vector2.Down * size * .2f,center + Vector2.Down * size * .2f,VisualStyle.Amber,size * .10f);
-                break;
-            case ModuleKind.Hull:
-                c.DrawRect(new Rect2(center - Vector2.One * size * .23f, Vector2.One * size * .46f), team.Darkened(.3f));
-                c.DrawLine(center - Vector2.Right * size * .12f,center + Vector2.Right * size * .12f,VisualStyle.Cyan,size * .1f,true);
-                if (detail == 2) c.DrawCircle(center + new Vector2(-r * .65f,r * .65f),size * .045f,Colors.White);
+                Box(1,2,12,12,_base); Box(2,3,10,10,Ink); Box(12,5,2,6,Ink);
+                Box(5,4,5,8,_dark); Box(7,4,3,8,Ice); Box(10,6,3,4,Ice);
+                Box(7,4,2,3,Light); Box(2,6,2,4,_trim);
                 break;
             case ModuleKind.Engine:
-                var dir = Dir(rotation);
-                var side = dir.Orthogonal();
-                var nozzle = center - dir * r * .9f;
-                c.DrawLine(nozzle,center + dir * r * .68f,new Color("101e32"),size * .52f);
-                c.DrawLine(nozzle,center + dir * r * .52f,team,size * .25f);
-                c.DrawLine(nozzle - side * r * .6f,nozzle + side * r * .6f,VisualStyle.Cyan,size * .14f,true);
-                if (thrusting)
-                {
-                    float length = size * (1.7f + Mathf.Sin(time * 18) * .19f);
-                    if (detail > 1) VisualStyle.Glow(c,nozzle - dir * size * .36f,size * 1.1f,VisualStyle.Cyan,.54f);
-                    var end = nozzle - dir * length;
-                    c.DrawPolygon(new[] { nozzle + side * r * .63f,nozzle - side * r * .63f,end },
-                        new[] { VisualStyle.Cyan,VisualStyle.Cyan,new Color(team,0) });
-                    c.DrawLine(nozzle,nozzle.Lerp(end,.46f),Colors.White,size * .12f,true);
-                    if (detail > 1) c.DrawCircle(nozzle.Lerp(end,.5f + .5f * (time * 3 % 1)),size * .06f,VisualStyle.Cyan);
-                }
-                break;
-            case ModuleKind.Turret:
-                c.DrawCircle(center, r * .67f, team.Darkened(.35f));
-                c.DrawCircle(center, r * .43f, team.Lightened(.32f));
-                c.DrawLine(center, center + Dir(turretAngle) * r * 1.12f,VisualStyle.Navy,size * .24f,true);
-                c.DrawCircle(center,size * .07f,VisualStyle.Amber);
+                Box(0,2,8,12,Ink); Box(0,4,3,8,Ice); Box(1,6,2,4,Light);
+                Box(5,3,8,10,_base); Box(5,9,8,4,_dark); Box(5,3,8,2,_trim);
+                for (int i=0;i<3;i++) Box(6+i*3,5,1,6,Night);
                 break;
             case ModuleKind.Laser:
-                c.DrawLine(center - Dir(rotation) * r * .6f, center + Dir(rotation) * r * .95f,team.Darkened(.3f),size * .32f,true);
-                c.DrawLine(center - Dir(rotation) * r * .3f,center + Dir(rotation) * r * .8f,VisualStyle.Amber,size * .12f,true);
-                c.DrawCircle(center + Dir(rotation) * r * .7f,size * .09f,Colors.White);
-                break;
-            case ModuleKind.Battery:
-                for (int i = -1; i <= 1; i++)
-                    c.DrawLine(center + new Vector2(i * r * .42f, -r * .55f), center + new Vector2(i * r * .42f, r * .55f),VisualStyle.Violet.Darkened(.1f),size * .14f,true);
-                break;
-            case ModuleKind.Ammo:
-                for (int i = -1; i <= 1; i++)
-                    c.DrawLine(center + new Vector2(i * r * .5f,-r * .5f),center + new Vector2(i * r * .5f,r * .5f),VisualStyle.Amber,size * .18f,true);
-                break;
-            case ModuleKind.Missile:
-                for (int i = -1; i <= 1; i += 2)
+            case ModuleKind.Railgun:
+                int mid=h/2;
+                Box(2,3,w-2,h-6,Ink); Box(2,mid-2,w-2,4,kind==ModuleKind.Laser ? Ice : Violet);
+                Box(4,mid-1,w-5,1,Light);
+                for (int s=-1;s<=1;s+=2)
                 {
-                    var at = center + Dir(rotation).Orthogonal() * r * .42f * i;
-                    c.DrawLine(at - Dir(rotation) * r * .6f,at + Dir(rotation) * r * .6f,VisualStyle.Navy,size * .24f,true);
-                    c.DrawCircle(at + Dir(rotation) * r * .65f,size * .09f,VisualStyle.Amber);
+                    int y=s<0 ? 3 : mid+2;
+                    Box(4,y,w-5,mid-5,Steel); Box(4,y,w-5,2,Rim);
+                    if (w>16) for (int i=0;i<6;i++) { Box(6+i*6,y+2,4,7,Night); Box(7+i*6,y+3,2,5,Violet); }
                 }
                 break;
-            case ModuleKind.Flak:
-                c.DrawCircle(center,r * .6f,VisualStyle.Navy);
-                var axis = Dir(turretAngle); var normal = axis.Orthogonal() * size * .1f;
-                c.DrawLine(center + normal,center + normal + axis * r,VisualStyle.Cyan,size * .12f,true);
-                c.DrawLine(center - normal,center - normal + axis * r,VisualStyle.Cyan,size * .12f,true);
-                break;
             case ModuleKind.Shield:
-                c.DrawCircle(center,r * .55f,VisualStyle.Navy);
-                c.DrawArc(center,r * .65f,0,Mathf.Tau,20,VisualStyle.Cyan,size * .12f,true);
-                c.DrawCircle(center,r * .2f,Colors.White);
+                Disc(8,8,7,Ink); Disc(8,8,6,_base); Disc(8,8,5,Night);
+                for(int y=0;y<8;y++){int r=Math.Min(y,7-y); Box(7-r,4+y,r*2+2,1,Ice);}
+                Box(7,7,2,2,Light);
+                break;
+            case ModuleKind.Battery:
+            case ModuleKind.Ammo:
+                Box(3,3,10,10,Ink);
+                for(int i=0;i<3;i++)
+                {
+                    if(kind==ModuleKind.Ammo) { Box(4+i*3,5,2,7,Gold); Box(4+i*3,9,2,2,Amber); }
+                    else { Box(4,4+i*3,8,2,Violet); Box(4,4+i*3,2,2,Light); }
+                }
+                break;
+            case ModuleKind.Fabricator:
+                Box(2,3,12,10,Night); Box(6,3,4,10,Gold); Box(3,6,10,4,Gold);
+                Box(7,6,2,4,Light); Box(12,4,3,2,Ice); Box(12,10,3,2,Ice);
                 break;
         }
-        if (health < .7f) Scar(c,center,size,health,detail);
+    }
+
+    public void Head(ModuleKind kind,Vector2I center,int scale)
+    {
+        (_x,_y)=(center.X,center.Y);
+        bool energy=ModuleCatalog.Family(kind)==WeaponFamily.Energy;
+        int r=6*scale;
+        Disc(0,0,r,Ink); Disc(0,0,r-1,_dark);
+        Box(-r+2,-r+1,r+2,r*2-3,_base); Box(-r+2,-r+1,r+2,2,_trim);
+        Box(-r+2,-2,2,4,energy ? Ice : Light);
+        if (kind==ModuleKind.Missile)
+        {
+            Box(-3,-5,9,10,Ink);
+            for (int j=0;j<2;j++) for(int i=0;i<2;i++)
+            {
+                Box(-2+i*4,-4+j*5,3,3,Amber); Box(-2+i*4,-4+j*5,2,2,Gold);
+            }
+            return;
+        }
+        int width=kind switch { ModuleKind.Cannon or ModuleKind.Artillery=>3, _=>2 };
+        int length=kind switch { ModuleKind.Cannon=>12, ModuleKind.Artillery=>23, _=>10*scale };
+        bool pair=kind is ModuleKind.Flak or ModuleKind.TwinBlaster;
+        for (int i=0;i<(pair?2:1);i++)
+        {
+            int y=pair ? (i==0?-3:3)*scale : 0;
+            Box(0,y-width,length,width*2,Ink);
+            Box(1,y-width+1,length-2,width*2-2,energy ? Ice : Rim);
+            Box(1,y-width+1,length-3,1,Light);
+            Box(1,y-width+1,scale*3,width*2-2,Steel);
+            if (scale==2)
+            {
+                Box(-5,y-3,11,6,Night); Box(-4,y-2,9,4,Steel); Box(-4,y-2,9,1,Rim);
+                Box(-3,y-1,4,2,energy ? Ice : Gold);
+                Box(8,y-width-1,3,width*2+2,Shadow); Box(8,y-width,3,2,Light);
+            }
+            Box(length-3,y-width+1,2,width*2-2,energy ? Light : Gold);
+            if (kind==ModuleKind.Turret) Box(4,y-2,2,4,Shadow);
+        }
     }
 }

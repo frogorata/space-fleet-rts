@@ -10,7 +10,79 @@ public partial class ShipVisual : Node2D
     private GameManager _game = null!;
     private float _clock;
     private float _barRotation;
-    public void Initialize(GameManager game,ShipController ship) { _game = game; _ship = ship; ProcessMode = ProcessModeEnum.Always; }
+    private readonly Node2D _body = new(), _heads = new();
+    public void Initialize(GameManager game,ShipController ship)
+    {
+        _game = game; _ship = ship; ProcessMode = ProcessModeEnum.Always;
+        TextureFilter = TextureFilterEnum.Nearest;
+        AddChild(_body); AddChild(_heads);
+        _body.Draw += DrawBody; _heads.Draw += DrawHeads;
+        ship.Visible = false; // Visibility is resolved against fog before the first draw.
+    }
+
+    public void RefreshHull()
+    {
+        _body.QueueRedraw();
+        _heads.QueueRedraw();
+    }
+    private void DrawBody()
+    {
+        if (Detail==0 || !_ship.Alive) return;
+        var atlas=ModuleAtlas.Get(ModuleCatalog.ColorFor(_ship.Team));
+        foreach (var m in _ship.Modules)
+        {
+            var p=m.Placement;
+            int mask=0;
+            if (ModuleCatalog.IsHull(p.Kind))
+            {
+                foreach (var neighbor in _ship.Modules)
+                {
+                    if (neighbor==m || !ModuleCatalog.IsHull(neighbor.Placement.Kind)) continue;
+                    var b=neighbor.Placement.Bounds;
+                    if (b.HasPoint(p.Cell+Vector2I.Up)) mask|=1;
+                    if (b.HasPoint(p.Cell+Vector2I.Right*p.Size.X)) mask|=2;
+                    if (b.HasPoint(p.Cell+Vector2I.Down*p.Size.Y)) mask|=4;
+                    if (b.HasPoint(p.Cell+Vector2I.Left)) mask|=8;
+                }
+            }
+            var tint=m.Wear switch { 2=>new Color(.49f,.42f,.42f),1=>new Color(.76f,.76f,.78f),_=>Colors.White };
+            atlas.Body(_body,p.Kind,m.Offset,ModuleCatalog.CellSize,p.Rotation,tint,mask,Detail==2,p.Mirrored);
+        }
+    }
+    private void DrawHeads()
+    {
+        if (Detail==0 || !_ship.Alive) return;
+        var atlas=ModuleAtlas.Get(ModuleCatalog.ColorFor(_ship.Team));
+        float t=_ship.VisualTime;
+        foreach (var m in _ship.Modules)
+        {
+            var kind=m.Definition.Kind;
+            if (ModuleCatalog.Rotating(kind))
+            {
+                float angle=Mathf.Round(m.AimAngle*32/Mathf.Tau)*Mathf.Tau/32;
+                atlas.Head(_heads,kind,m.Offset,ModuleCatalog.CellSize,angle,Colors.White,m.Placement.Mirrored);
+            }
+            if (kind==ModuleKind.Engine && _thrust)
+            {
+                float flicker=Mathf.Sin(t*31+m.Offset.Y);
+                float length=9+Mathf.Min(17,_ship.Velocity.Length()*.11f)+flicker*3;
+                _heads.DrawSetTransform(m.Offset,m.AimAngle);
+                if (Detail==2) VisualStyle.Glow(_heads,new Vector2(-14,0),20,VisualStyle.Cyan,.58f);
+                _heads.DrawRect(new Rect2(-length-9,-2,length,4),new Color(.1f,.6f,1,.68f));
+                _heads.DrawRect(new Rect2(-length*.55f-9,-3,length*.55f,6),VisualStyle.Cyan);
+                _heads.DrawRect(new Rect2(-length*.35f-9,-1,length*.35f,2),Colors.White);
+                _heads.DrawSetTransform(Vector2.Zero);
+            }
+            if (Detail==2 && m.Wear==2)
+            {
+                float f=Mathf.PosMod(t*2+m.Offset.X*.34f,1);
+                var fire=m.Offset+new Vector2(1,-2);
+                VisualStyle.Glow(_heads,fire,12+5*f,VisualStyle.Amber,.86f);
+                _heads.DrawRect(new Rect2(fire-Vector2.One*2,Vector2.One*4),VisualStyle.Amber);
+                _heads.DrawRect(new Rect2(fire+new Vector2(-13*f,-4*f),Vector2.One*3),new Color(1,.38f,.06f,1-f));
+            }
+        }
+    }
     public override void _Process(double delta)
     {
         if (_game.Network.IsClient) _ship.InterpolateReplica((float)delta);
@@ -20,7 +92,7 @@ public partial class ShipVisual : Node2D
             _barRotation = _ship.Rotation;
             _ship.QueueRedraw();
         }
-        _clock -= (float)delta; if (_clock > 0 || _game.Camera == null || !_ship.Alive) return; _clock = .075f;
+        _clock -= (float)delta; if (_clock > 0 || _game.Camera == null || !_ship.Alive) return; _clock = Detail == 2 ? .045f : .085f;
         float zoom = _game.Camera.Zoom.X;
         Vector2 viewSize = GetViewportRect().Size / _game.Camera.Zoom;
         bool onScreen = new Rect2(_game.Camera.Position - viewSize / 2,viewSize).Grow(_ship.Radius * 2).HasPoint(_ship.Position);
@@ -29,16 +101,14 @@ public partial class ShipVisual : Node2D
         if (!onScreen) return;
         float iconThreshold = _game.Rules.Strategic ? .11f : .24f;
         Detail = _game.Settings.TacticalIcons && zoom < iconThreshold ? 0 : zoom < .7f || _game.Settings.EffectsQuality == 0 ? 1 : 2;
-        bool thrust = _ship.Velocity.LengthSquared() > 900;
-        foreach (var module in _ship.Modules)
+        _thrust = _ship.Velocity.LengthSquared() > 900;
+        if (_lastDetail != Detail)
         {
-            if (module.Visible != (Detail > 0)) module.Visible = Detail > 0;
-            if (Detail > 0 && (_lastDetail != Detail ||
-                module.Placement.Kind == ModuleKind.Engine && (thrust || _thrust) ||
-                module.Placement.Kind is ModuleKind.Turret or ModuleKind.Flak && module.DrawnAngle != module.AimAngle ||
-                Detail > 1 && module.Hp < module.Definition.HitPoints * .45f)) module.QueueRedraw();
+            _body.Visible = _heads.Visible = Detail > 0;
+            _body.QueueRedraw();
         }
-        _thrust = thrust;
+        if (Detail > 0) _heads.QueueRedraw();
+        if (_lastDetail < 0) _clock += _ship.Serial % 6 * .006f;
         _lastDetail = Detail;
         QueueRedraw(); _ship.QueueRedraw();
     }

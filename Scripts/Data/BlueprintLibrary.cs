@@ -152,7 +152,7 @@ public partial class BlueprintLibrary : Node
                     if (module.Kind == ModuleKind.Armor && module.X == 3 && module.Y == 0) module.Kind = ModuleKind.Laser;
                 }
             }
-            if (source.Modules.Count == legacy.Modules.Count && source.Modules.All(m => legacy.Modules.Any(n => m.Kind == n.Kind && m.Cell == n.Cell && m.Rotation == n.Rotation))) { current.Id = source.Id; return current; }
+            if (source.Modules.Count == legacy.Modules.Count && source.Modules.All(m => legacy.Modules.Any(n => m.Kind == n.Kind && m.Cell == n.Cell && m.Rotation == n.Rotation && m.Mirrored == n.Mirrored))) { current.Id = source.Id; return current; }
         }
         return source.Copy();
     }
