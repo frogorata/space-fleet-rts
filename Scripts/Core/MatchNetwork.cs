@@ -542,6 +542,8 @@ public partial class MatchNetwork : Node
         => Send("reclaim",wreck,Vector2.Zero,new[] { ship.Serial },append);
     public void ClearArea(IEnumerable<ShipController> ships,Vector2 center,float radius,bool append)
         => Send("clear-area",Mathf.CeilToInt(radius),center,ships.Where(s => s.CanBuild).Select(s => s.Serial).ToArray(),append);
+    public void SetRepair(IEnumerable<Installation> stations,bool enabled)
+        => Send("dock-toggle",enabled ? 1 : 0,Vector2.Zero,stations.Select(s => s.Serial).ToArray());
     public void PrioritizeRepair(Installation station,ShipController ship)
         => Send("repair-target",station.Serial,Vector2.Zero,new[] { ship.Serial });
     public void PrioritizeRepair(Installation station,Installation target)
@@ -697,6 +699,13 @@ public partial class MatchNetwork : Node
             catch (JsonException) { }
             return;
         }
+        if (action == "dock-toggle")
+        {
+            foreach (var station in _game.Strategy.Installations)
+                if (station.Alive && station.Team == team && ids.Contains(station.Serial))
+                    station.Dock?.SetRepair(value == 1);
+            return;
+        }
         if (action == "dock-building" && ids.Length == 1)
         {
             var dock = _game.Strategy.Installations.Find(s => s.Serial == value && s.Team == team && s.Alive)?.Dock;
@@ -710,8 +719,10 @@ public partial class MatchNetwork : Node
             if (station?.Dock == null || ids.Length != 1) return;
             var targetShip = world.Ships.Find(s => s.Team == team && s.Serial == ids[0] && s.Alive);
             if (targetShip == null) return;
-            if (!targetShip.NeedsRepair) { Notice(team,"Корабль исправен."); return; }
+            if (!targetShip.NeedsAmmo && !station.Dock.RepairEnabled) { Notice(team,"Ремонт выключен"); return; }
+            if (!targetShip.NeedsAmmo && !targetShip.NeedsRepair) { Notice(team,"Корабль исправен."); return; }
             station.Dock.Prioritize(targetShip);
+            if (!targetShip.NeedsRepair || !station.Dock.RepairEnabled) { Notice(team,"Пополнение боезапаса"); return; }
             Notice(team,L.Message("Приоритет ремонта · {0} #{1:00}",targetShip.Design,targetShip.Serial));
             return;
         }
@@ -826,7 +837,7 @@ public partial class MatchNetwork : Node
         if (target != null && !append)
         {
             int empty = ships.Count(s => s.OutOfAmmo && s.EngagementRange <= 0);
-            if (empty > 0) Notice(team,L.Message("Без боезапаса · {0}. Идут к цели. Пополнение у своей базы или верфи.",empty));
+            if (empty > 0) Notice(team,L.Message("Без боезапаса · {0}. Идут к цели. Пополнение у базы, верфи или ремонтной станции.",empty));
         }
     }
 

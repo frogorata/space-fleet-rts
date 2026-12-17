@@ -24,17 +24,25 @@ Try **Play → Skirmish → First Contact**. In **Attrition**, select your build
 | --- | --- |
 | Select ships or structures | Left-click or drag a box |
 | Give an order / queue an order | Right-click / Shift + right-click |
-| Place a structure with builders | B, then left-click or drag a row |
-| Switch the active blueprint | Pick another structure in the builder menu |
+| Place a structure with builders | Click a build icon, then left-click or drag a row. B or middle-click repeats the choice |
+| Switch the active blueprint | Click another build icon |
 | Create or select a squad | Shift + 1–9 to assign, number to select |
 | Disband a squad | Click × on the card to free the number and keep the selection |
 | Repair a structure | Select a builder and right-click the damaged structure |
 | Open ship designer | Tab |
-| Pan and zoom | WASD or middle mouse button, scroll wheel |
+| Pan and zoom | WASD or middle-drag, scroll wheel |
 
 Choose the dark theme for black space on the battlefield, minimap and map previews. The light theme keeps a pale sky.
 
-## Ship design in 0.7.2
+## Defense and supplies
+
+Shields stop only energy weapons. A **laser interceptor** costs 260 alloy, covers 310 units and stores five pulses. It recharges one pulse every two seconds. A ship's **point-defense laser** draws 12 energy per pulse within 190 units. One pulse stops a bullet or shell. A missile takes three, so keep flak for missile volleys. For long-range fire, upgrade a turret to **artillery** (range 1,300 or 1,550 at T2).
+
+An amber magazine marks 20% ammo or less. Red means the ship cannot fire its ammo weapons. Select a repair dock to see its 350-unit service radius. Each of your ships in range receives 18 rounds/s at T1 or 30 at T2 for free. You can disable alloy-funded repairs without stopping resupply. Click a stack in a mixed selection to control matching structures together.
+
+## Ship design in 0.8.1
+
+Shipyards show one, two or three lights per side for their tier. Repair docks use a green cross, shield stations a cyan crystal and mines an amber core.
 
 Open **Tab** and choose a tier. The bow points right. Left-click to place a part, right-click any occupied cell to remove the whole part. Press **R** over empty space to turn the brush or over a part to rotate it in place. A red outline means the position is unavailable.
 
@@ -45,7 +53,7 @@ Open **Tab** and choose a tier. The bow points right. Left-click to place a part
 | Tier | Cells | Alloy budget | Shields | New options |
 | --- | ---: | ---: | ---: | --- |
 | T1 | 14 | 580 | 0 | Hull, shaped armor, Gatling, blaster, laser, flak and missiles |
-| T2 | 28 | 1,450 | 1 | 2×2 frame, carapace and twin blaster, plus the cannon and shield |
+| T2 | 28 | 1,450 | 1 | 2×2 frame, carapace and twin blaster, plus the cannon, shield and point-defense laser |
 | T3 | 56 | 3,200 | 2 | 2×2 artillery and 3×2 railgun |
 
 A 2×2 part uses four cells and has one health bar. Mount weapons, the cockpit and fabricators along a hull or frame edge. Kinetic and missile weapons need ammo. Energy weapons and shields share battery charge. Blasters favor shields over armor. The cannon, artillery and railgun can damage up to two, four and six parts respectively, with less damage at each step. The laser and railgun fire in a forward arc relative to their placement.

@@ -25,6 +25,7 @@ public partial class StrategicEconomy : Node2D
 
     public GameManager Game { get; private set; } = null!;
     public List<Installation> Installations { get; } = new();
+    internal List<Installation> Interceptors { get; } = new();
     public List<Wreck> Wrecks { get; } = new();
     public float[] Score { get; } = new float[MatchRules.MaxPositions];
     private readonly Dictionary<int,Queue<Work>> _jobs = new();
@@ -98,7 +99,7 @@ public partial class StrategicEconomy : Node2D
 
     public static int Price(InstallationKind kind) => kind switch
     {
-        InstallationKind.Mine => 150, InstallationKind.Defense => 320, InstallationKind.Yard1 => 300, _ => 200
+        InstallationKind.Mine => 150, InstallationKind.Interceptor => 260, InstallationKind.Defense => 320, InstallationKind.Yard1 => 300, _ => 200
     };
     public void AddWreck(ShipController ship)
     {
@@ -544,7 +545,7 @@ public partial class StrategicEconomy : Node2D
 
     public static string NameOf(InstallationKind kind) => kind switch
     {
-        InstallationKind.Mine => "Шахта", InstallationKind.Defense => "Турель",
+        InstallationKind.Mine => "Шахта", InstallationKind.Defense => "Турель", InstallationKind.Interceptor => "Лазерный перехватчик",
         InstallationKind.Yard1 => "Верфь T1", _ => "Станция"
     };
     public Installation Spawn(InstallationKind kind,Team team,Vector2 at,int serial = 0,int yard = 0)
@@ -553,6 +554,7 @@ public partial class StrategicEconomy : Node2D
         var station = new Installation { Serial = serial,Kind = kind,Team = team,Position = at,Site = at,System = this };
         station.Hp = station.MaxHp;
         Installations.Add(station);
+        if (kind == InstallationKind.Interceptor) Interceptors.Add(station);
         AddChild(station);
         if (kind == InstallationKind.Mine) Game.World.Points.Find(p => p.Position == at)?.QueueRedraw();
         if (kind != InstallationKind.Yard1)
@@ -586,6 +588,7 @@ public partial class StrategicEconomy : Node2D
     public void Remove(Installation station)
     {
         Installations.Remove(station);
+        if (station.Kind == InstallationKind.Interceptor) Interceptors.Remove(station);
         if (station.Kind == InstallationKind.Mine) Game.World.Points.Find(p => p.Position == station.Position)?.QueueRedraw();
         if (station.Yard != null) Game.World.RemoveYard(station.Yard);
         RemoveDock(station);

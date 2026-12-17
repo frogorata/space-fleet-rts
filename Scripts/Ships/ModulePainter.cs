@@ -4,7 +4,7 @@ using System;
 namespace SpaceFleet;
 
 // Pixel coordinates are local to the part. Each logical cell has a 16×16 source tile.
-internal sealed class ModulePainter
+internal sealed partial class ModulePainter
 {
     private readonly Color _base, _trim, _dark;
     private static readonly Color Ink = new("091625"), Night = new("20364e"), Shadow = new("405973"),
@@ -129,7 +129,24 @@ internal sealed class ModulePainter
                 {
                     int y=s<0 ? 3 : mid+2;
                     Box(4,y,w-5,mid-5,Steel); Box(4,y,w-5,2,Rim);
-                    if (w>16) for (int i=0;i<6;i++) { Box(6+i*6,y+2,4,7,Night); Box(7+i*6,y+3,2,5,Violet); }
+                    if (w>16)
+                    {
+                        Panel(3,y,12,mid-5,_base);
+                        Box(6,y+4,6,3,Night); Box(7,y+4,4,1,Ice);
+                        for (int i=0;i<5;i++)
+                        {
+                            int x=16+i*5;
+                            Box(x,y+1,4,9,Ink); Box(x+1,y+2,2,7,Plasma);
+                            Box(x+1,y+3,2,4,Violet);
+                        }
+                        Panel(w-7,y,7,mid-5,Shadow);
+                        Box(w-4,y+3,2,5,Violet);
+                    }
+                    else
+                    {
+                        Box(3,y,5,mid-5,_base);
+                        Box(10,y,2,mid-5,Night); Box(13,y,2,mid-5,Ice);
+                    }
                 }
                 break;
             case ModuleKind.Shield:
@@ -156,38 +173,70 @@ internal sealed class ModulePainter
     public void Head(ModuleKind kind,Vector2I center,int scale)
     {
         (_x,_y)=(center.X,center.Y);
-        bool energy=ModuleCatalog.Family(kind)==WeaponFamily.Energy;
+        // Keep barrel tips inside the atlas' 24/48 px head slot.
         int r=6*scale;
         Disc(0,0,r,Ink); Disc(0,0,r-1,_dark);
-        Box(-r+2,-r+1,r+2,r*2-3,_base); Box(-r+2,-r+1,r+2,2,_trim);
-        Box(-r+2,-2,2,4,energy ? Ice : Light);
-        if (kind==ModuleKind.Missile)
+        if (kind==ModuleKind.Interceptor)
         {
-            Box(-3,-5,9,10,Ink);
-            for (int j=0;j<2;j++) for(int i=0;i<2;i++)
+            Panel(-5,-5,9,10,_base);
+            Disc(-1,0,4,Night); Disc(-1,0,3,Mint); Disc(-1,0,1,Light);
+            for (int s=-1;s<=1;s+=2)
             {
-                Box(-2+i*4,-4+j*5,3,3,Amber); Box(-2+i*4,-4+j*5,2,2,Gold);
+                Box(2,s*3-1,6,3,Ink); Box(3,s*3,5,1,Mint);
             }
             return;
         }
-        int width=kind switch { ModuleKind.Cannon or ModuleKind.Artillery=>3, _=>2 };
-        int length=kind switch { ModuleKind.Cannon=>12, ModuleKind.Artillery=>23, _=>10*scale };
+        if (kind==ModuleKind.Missile)
+        {
+            Panel(-6,-6,12,12,_base,3);
+            Box(-4,-5,9,10,Ink);
+            for (int j=0;j<2;j++) for(int i=0;i<2;i++)
+            {
+                int x=-3+i*4,y=-4+j*5;
+                Box(x,y,3,3,Amber); Box(x,y,3,1,Gold); Box(x+1,y+1,1,1,Light);
+            }
+            return;
+        }
+        bool energy=ModuleCatalog.Family(kind)==WeaponFamily.Energy;
+        int length=kind switch { ModuleKind.Cannon=>12, ModuleKind.Artillery=>23, ModuleKind.Flak=>9, _=>10*scale };
         bool pair=kind is ModuleKind.Flak or ModuleKind.TwinBlaster;
+        int width=kind switch { ModuleKind.Artillery=>5, ModuleKind.Cannon or ModuleKind.TwinBlaster=>3, _=>2 };
         for (int i=0;i<(pair?2:1);i++)
         {
             int y=pair ? (i==0?-3:3)*scale : 0;
             Box(0,y-width,length,width*2,Ink);
-            Box(1,y-width+1,length-2,width*2-2,energy ? Ice : Rim);
+            Box(1,y-width+1,length-2,width*2-2,energy ? Ice : Steel);
             Box(1,y-width+1,length-3,1,Light);
-            Box(1,y-width+1,scale*3,width*2-2,Steel);
-            if (scale==2)
+            if (energy)
             {
-                Box(-5,y-3,11,6,Night); Box(-4,y-2,9,4,Steel); Box(-4,y-2,9,1,Rim);
-                Box(-3,y-1,4,2,energy ? Ice : Gold);
-                Box(8,y-width-1,3,width*2+2,Shadow); Box(8,y-width,3,2,Light);
+                for (int k=4*scale;k<length-2;k+=3*scale)
+                    Box(k,y-width,scale,width*2,Violet);
+                Box(length-2,y-width+1,2,width*2-2,Ice);
             }
-            Box(length-3,y-width+1,2,width*2-2,energy ? Light : Gold);
-            if (kind==ModuleKind.Turret) Box(4,y-2,2,4,Shadow);
+            else if (kind==ModuleKind.Turret)
+            {
+                Box(2,y-3,6,6,Ink);
+                for (int k=-2;k<=2;k+=2) Box(2,y+k,7,1,Rim);
+                Box(5,y-3,2,6,_base);
+            }
+            else
+            {
+                Box(length-4,y-width,3,width*2,Shadow);
+                Box(length-3,y-width+1,1,width*2-2,Gold);
+                if (kind==ModuleKind.Artillery)
+                {
+                    Box(4,-3,10,6,Night); Box(6,-2,7,4,Rim);
+                    Box(9,-5,2,10,Shadow); Box(9,-4,2,2,Light);
+                }
+            }
+        }
+        Panel(-r,-r+1,r+3,r*2-2,_base,2);
+        Box(-r+2,-r+3,4*scale,2*r-6,Night);
+        for (int y=-r+4;y<=r-4;y+=3)
+            Box(-r+3,y,4*scale-2,1,energy ? Ice : Rim);
+        if (scale==2)
+        {
+            Box(-10,-2,11,4,_dark); Box(-9,-1,9,2,energy ? Ice : Gold);
         }
     }
 }

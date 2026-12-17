@@ -23,7 +23,7 @@ public sealed class ShipModule
         Hp = Definition.HitPoints * healthFraction; Offset = placement.Center * ModuleCatalog.CellSize;
         var size = (Vector2)placement.Size * ModuleCatalog.CellSize;
         HitBox = new Rect2(Offset - size/2,size);
-        Cooldown = (placement.X * 7 + placement.Y * 11 + 37) % 9 * .055f;
+        Cooldown = placement.Kind == ModuleKind.Interceptor ? 0 : (placement.X * 7 + placement.Y * 11 + 37) % 9 * .055f;
         ReplicaAngle = AimAngle = placement.Rotation * Mathf.Pi / 2;
     }
     public void Damage(float amount)

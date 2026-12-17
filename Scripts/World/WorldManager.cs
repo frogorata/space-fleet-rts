@@ -18,6 +18,7 @@ public partial class WorldManager : Node2D
     public List<Asteroid> Asteroids { get; } = new();
     public List<Installation> Installations => _game.Strategy.Installations;
     public List<RepairDock> RepairDocks { get; } = new();
+    internal bool HasInterceptors { get; private set; }
     public float MaxShipRadius { get; private set; } = 50;
     private readonly Dictionary<Vector2I, List<ShipController>> _spatial = new();
     private readonly PackedScene _shipScene = GD.Load<PackedScene>("res://Scenes/Ship.tscn");
@@ -215,11 +216,13 @@ public partial class WorldManager : Node2D
     public void RebuildSpatial()
     {
         MaxShipRadius = Ships.Count == 0 ? 50 : 0;
+        HasInterceptors = false;
         foreach (var bucket in _spatial.Values) bucket.Clear();
         foreach (var ship in Ships)
         {
             if (!ship.Alive) continue;
             MaxShipRadius = Mathf.Max(MaxShipRadius,ship.Radius);
+            HasInterceptors |= ship.Interceptors.Count > 0;
             var position = ship.Position;
             var key = new Vector2I(Mathf.FloorToInt(position.X / 240), Mathf.FloorToInt(position.Y / 240));
             if (!_spatial.TryGetValue(key, out var bucket)) _spatial[key] = bucket = new();

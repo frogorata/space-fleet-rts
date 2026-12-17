@@ -1,5 +1,19 @@
 # История версий
 
+## 0.8.1 · 17 декабря 2026
+
+- Строитель выбирает постройки по значкам с ценами. СКМ или B повторяет выбор. Одинаковые постройки объединены в панели выделения. При остатке боезапаса до 20% появляется предупреждение.
+- Щиты защищают только от энергетического урона. Добавлены корабельный защитный лазер T2, малый лазерный перехватчик и две ступени артиллерийской турели.
+- Станции пополняют боезапас бесплатно в радиусе 350. Платный ремонт можно отключать у отдельных станций и групп.
+- Builders can place structures from priced icons and repeat with middle-click or B. Matching structures stack in the selection panel. Ammo warnings appear at 20% or less.
+- Shields absorb energy damage only. Added a T2 ship point-defense laser, a small laser interceptor station and two artillery turret tiers.
+- Docks refill ammo for free within 350 units. Paid repairs can be switched on or off for individual docks or groups.
+
+## 0.8.0 · 17 декабря 2026
+
+- Новые пиксельные модели баз, шахт, верфей, станций и турелей. Уровни и ветки улучшений различаются силуэтом и огнями. Обновлены корабельные пушки.
+- New pixel art for bases, mines, shipyards, support stations and turrets. Silhouettes and lights distinguish upgrade branches and tiers. Updated ship weapons.
+
 ## 0.7.2 · 17 декабря 2026
 
 - В тёмной теме поле боя, мини-карта и превью карт получили чёрный фон. В светлой теме сохранён светлый космос.

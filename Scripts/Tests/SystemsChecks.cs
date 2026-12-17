@@ -101,14 +101,34 @@ public partial class SystemsChecks : Node
             await Advance(1); Check(gun.Ammo > 0,"friendly base replenishes ammunition");
             gun.Modules.First(m => m.Placement.Kind == ModuleKind.Ammo).Damage(999);
             Check(gun.AmmoCapacity == 0 && gun.Ammo == 0 && !gun.TryConsume(ModuleKind.Turret),"destroyed magazine disables guns immediately"); gun.DestroyShip();
+            var escort = game.World.SpawnShip(Team.Player,Fixture(M(ModuleKind.Hull),M(ModuleKind.Interceptor,1),
+                M(ModuleKind.Battery,0,1),M(ModuleKind.Engine,-1)),new Vector2(1500,120));
+            game.World.RebuildSpatial();
+            float intact = escort.Hp;
+            var shooter = escort.Position - Vector2.Right * 270;
+            game.Combat.Fire(shooter,escort,escort.Position,10,Team.Enemy,ModuleKind.Artillery);
+            Check(escort.Energy == 88 && escort.Hp == intact,"ship laser spends battery energy to intercept artillery");
+            game.Combat.Fire(shooter,escort,escort.Position,10,Team.Enemy,false);
+            Check(escort.Energy == 88 && escort.Hp < intact,"second shot penetrates while the interceptor reloads");
+            escort.Interceptors.Single().Cooldown = 0;
+            game.Combat.Fire(shooter,escort,escort.Position,10,Team.Enemy,true);
+            Check(escort.Energy == 88,"laser defense ignores energy weapons");
+            while (escort.TryConsume(ModuleKind.Interceptor)) { }
+            intact = escort.Hp;
+            game.Combat.Fire(shooter,escort,escort.Position,10,Team.Enemy,false);
+            Check(escort.Hp < intact,"defensive laser cannot fire on an empty battery");
+            escort.DestroyShip();
             var shield = game.World.SpawnShip(Team.Player,BlueprintLibrary.Frigate(),new Vector2(1500,120));
             Check(shield.TryConsume(ModuleKind.Laser) && shield.Energy == 86,"laser shots consume battery energy");
             float hp = shield.Hp;
-            shield.ReceiveHit(50,shield.Position - Vector2.Right * 300,shield.Position);
+            shield.ReceiveHit(50,shield.Position - Vector2.Right * 300,shield.Position,ModuleKind.Laser);
             Check(shield.Hp == hp && shield.Shield == 130,"shield field absorbs damage before modules");
             await Advance(2); Check(shield.Shield == 130 && shield.Energy > 86,"battery recharges while shield recharge is delayed");
             await Advance(4); Check(shield.Shield > 130,"shield recharges after damage delay");
-            shield.ReceiveHit(shield.Shield + 10,shield.Position + Vector2.Right * 300,shield.Position);
+            var full = shield.Shield;
+            shield.ReceiveHit(10,shield.Position - Vector2.Right * 300,shield.Position);
+            Check(shield.Shield == full && shield.Hp < hp,"kinetic damage bypasses personal shields");
+            shield.ReceiveHit(shield.Shield + 10,shield.Position + Vector2.Right * 300,shield.Position,ModuleKind.Laser);
             Check(shield.Shield == 0 && shield.Hp < hp,"excess damage penetrates a depleted shield");
             shield.Modules.First(m => m.Placement.Kind == ModuleKind.Battery).Damage(999);
             Check(shield.EnergyCapacity == 0 && shield.ShieldCapacity == 0 && !shield.TryConsume(ModuleKind.Laser),"battery loss disables lasers and shield field"); shield.DestroyShip();

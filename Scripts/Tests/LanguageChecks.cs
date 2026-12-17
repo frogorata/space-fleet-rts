@@ -25,6 +25,11 @@ public partial class LanguageChecks : Node
             Check(L.Language == (russian ? "ru" : "en"),$"Profile language {L.Language} · step {_step}");
             Check(game.Menus.FindChildren("*","Button",true,false).OfType<Button>()
                 .Any(b => b.Text == (russian ? "Играть" : "Play")),"Main menu");
+            var interceptor = ModuleCatalog.Get(ModuleKind.Interceptor);
+            Check(L.T(interceptor.DisplayName) == (russian ? "Защитный лазер" : "Point-defense laser") &&
+                L.T("Выключить ремонт") == (russian ? "Выключить ремонт" : "Disable repairs") &&
+                L.T(StrategicEconomy.NameOf(InstallationKind.Interceptor)) == (russian ? "Лазерный перехватчик" : "Laser interceptor"),
+                "Localized defense and repair controls");
             var builder = FleetCatalogue.Builder();
             Check(builder.DisplayName == (russian ? "Сборщик" : "Builder") && builder.Id == "stock-t1-Сборщик","Stable stock ID");
             var custom = new Blueprint { Name = "Сборщик" };

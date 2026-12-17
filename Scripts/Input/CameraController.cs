@@ -7,7 +7,8 @@ public partial class CameraController : Camera2D
     public Vector2 TargetPosition { get; private set; } = new(880,1300);
     private float _targetZoom = .85f;
     private GameManager _game = null!;
-    private bool _panning;
+    private bool _panning, _dragged;
+    private Vector2 _press;
     public void Initialize(GameManager game)
     {
         _game = game; TargetPosition = game.Home.Position + game.World.Inward(game.Home.Position) * 560; Position = TargetPosition; Zoom = Vector2.One * _targetZoom; Enabled = true; MakeCurrent();
@@ -31,7 +32,13 @@ public partial class CameraController : Camera2D
         if (_game.ModalOpen || _game.MainMenuOpen) return;
         if (@event is InputEventMouseButton b)
         {
-            if (b.ButtonIndex == MouseButton.Middle) _panning = b.Pressed;
+            if (b.ButtonIndex == MouseButton.Middle)
+            {
+                if (b.Pressed) { _press = b.Position; _dragged = false; }
+                else if (_panning && !_dragged && _press.DistanceSquaredTo(b.Position) < 25 && _game.InputController.HasBuilderSelected)
+                    _game.Hud.BuildOrShowYard();
+                _panning = b.Pressed;
+            }
             if (b.Pressed && b.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
             {
                 float old = _targetZoom;
@@ -44,7 +51,15 @@ public partial class CameraController : Camera2D
         if (@event is InputEventMouseMotion m && _panning)
         {
             _panning = (m.ButtonMask & MouseButtonMask.Middle) != 0;
-            if (_panning) TargetPosition -= m.Relative / Zoom;
+            if (_panning)
+            {
+                if (_dragged) TargetPosition -= m.Relative / Zoom;
+                else if (_press.DistanceSquaredTo(m.Position) >= 25)
+                {
+                    _dragged = true;
+                    TargetPosition -= (m.Position - _press) / Zoom;
+                }
+            }
         }
     }
 }

@@ -144,11 +144,12 @@ public partial class VisualChecks : Node
         builder.Position = point.Position + new Vector2(-190,0);
         game.InputController.Select(new[] { builder }); game.InputController.StoreGroup(1);
         game.Camera.Focus(point.Position);
+        game.Camera.Position = point.Position;
         var enemyMine = game.Strategy.Spawn(InstallationKind.Mine,Team.Enemy,point.Position);
         var fighters = Enumerable.Range(0,2).Select(i =>
             game.World.SpawnShip(Team.Player,FleetCatalogue.Defaults()[1],point.Position + new Vector2(280,-90 + i * 165))).ToArray();
-        // Compare nearly full and half-empty ammo bars in the same selection.
-        while (fighters[1].Ammo > fighters[1].AmmoCapacity / 2 && fighters[1].TryConsume(ModuleKind.Turret)) { }
+        // Compare the normal magazine bar and low-ammo signal in the same selection.
+        while (fighters[1].Ammo > fighters[1].AmmoCapacity / 7 && fighters[1].TryConsume(ModuleKind.Turret)) { }
         game.World.RebuildSpatial();
         game.InputController.Select(fighters);
         game.InputController.Command(point.Position,false);
@@ -188,6 +189,14 @@ public partial class VisualChecks : Node
         game.InputController.TrySelectStructure(support.Position);
         game.Camera.Focus(support.Position);
         await Frames(45); await Capture("station-upgrades");
+        support.Improve(InstallationUpgrade.Repair);
+        support.AdvanceUpgrade(support.UpgradeRemaining);
+        game.InputController.TrySelectStructure(support.Position);
+        await Frames(25); await Capture("repair-supply");
+        game.Network.SetRepair(new[] { support },false);
+        await Frames(25); await Capture("repair-paused");
+        support.Rollback();
+        game.InputController.TrySelectStructure(support.Position);
         support.Improve(InstallationUpgrade.Shield);
         await Frames(45); await Capture("station-upgrading");
         support.AdvanceUpgrade(support.UpgradeRemaining);
@@ -208,6 +217,8 @@ public partial class VisualChecks : Node
             game.InputController._Input(up);
         await Frames(15);
         await Capture("group-upgrades");
+        game.InputController.SelectStructures(game.InputController.Structures.Append(support));
+        await Frames(25); await Capture("stacked-structures");
         game.InputController.Select(System.Array.Empty<ShipController>());
         UiKit.ApplyTheme(GetTree().Root,true);
         var center = game.Home.Position + new Vector2(2600,1700);
@@ -217,8 +228,8 @@ public partial class VisualChecks : Node
             new[] { InstallationUpgrade.None,InstallationUpgrade.MineOutput,InstallationUpgrade.MineArmor },
             new[] { InstallationUpgrade.None,InstallationUpgrade.Yard2,InstallationUpgrade.Yard3 },
             new[] { InstallationUpgrade.None,InstallationUpgrade.Repair,InstallationUpgrade.Repair2,InstallationUpgrade.Shield,InstallationUpgrade.Shield2 },
-            new[] { InstallationUpgrade.None,InstallationUpgrade.Cannon,InstallationUpgrade.Missile,InstallationUpgrade.Laser },
-            new[] { InstallationUpgrade.Cannon2,InstallationUpgrade.Missile2,InstallationUpgrade.Laser2 }
+            new[] { InstallationUpgrade.None,InstallationUpgrade.Cannon,InstallationUpgrade.Missile,InstallationUpgrade.Laser,InstallationUpgrade.Artillery },
+            new[] { InstallationUpgrade.Cannon2,InstallationUpgrade.Missile2,InstallationUpgrade.Laser2,InstallationUpgrade.Artillery2 }
         };
         var kinds = new[] { InstallationKind.Mine,InstallationKind.Yard1,InstallationKind.Station,InstallationKind.Defense,InstallationKind.Defense };
         for (int y = 0; y < models.Length; y++)
@@ -232,7 +243,10 @@ public partial class VisualChecks : Node
             if (parent != InstallationUpgrade.None) { model.Improve(parent); model.AdvanceUpgrade(model.UpgradeRemaining); }
             model.Improve(stage); model.AdvanceUpgrade(model.UpgradeRemaining);
         }
-        await Frames(45); await Capture("graphics-stations");
+        game.Strategy.Spawn(InstallationKind.Interceptor,Team.Player,center + new Vector2(550,-364));
+        // Keep all five rows in view even with an uncapped frame rate.
+        game.Camera.Position = center;
+        await Frames(5); await Capture("graphics-stations");
         center = game.Home.Position + new Vector2(2400,-1600);
         using var zoom = new InputEventMouseButton { ButtonIndex = MouseButton.WheelUp,Pressed = true };
         for (int i = 0; i < 2; i++) game.Camera._UnhandledInput(zoom);

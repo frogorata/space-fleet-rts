@@ -59,7 +59,7 @@ public partial class ShipDesigner : Control
         {
             ModuleKind.Cockpit, ModuleKind.Hull, ModuleKind.HeavyHull, ModuleKind.Armor, ModuleKind.HeavyArmor,
             ModuleKind.ArmorCorner, ModuleKind.ArmorSlope, ModuleKind.ArmorWedge, ModuleKind.ArmorBevel, ModuleKind.ArmorFin,
-            ModuleKind.Engine, ModuleKind.Battery, ModuleKind.Ammo, ModuleKind.Fabricator, ModuleKind.Shield,
+            ModuleKind.Engine, ModuleKind.Battery, ModuleKind.Ammo, ModuleKind.Fabricator, ModuleKind.Shield, ModuleKind.Interceptor,
             ModuleKind.Turret, ModuleKind.Cannon, ModuleKind.Artillery, ModuleKind.Flak,
             ModuleKind.Blaster, ModuleKind.TwinBlaster, ModuleKind.Laser, ModuleKind.Railgun, ModuleKind.Missile
         };

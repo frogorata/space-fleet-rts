@@ -208,14 +208,20 @@ public partial class CombatSystem : Node2D
     }
     public void Fire(Vector2 from, ICombatTarget target, Vector2 aim, float damage, Team team, bool laser) =>
         Fire(from,target,aim,damage,team,laser ? ModuleKind.Laser : ModuleKind.Turret);
-    private void Fire(Vector2 from,ICombatTarget target,Vector2 aim,float damage,Team team,ModuleKind kind)
+    internal void Fire(Vector2 from,ICombatTarget target,Vector2 aim,float damage,Team team,ModuleKind kind)
     {
         if (!target.Alive) return;
         Vector2 hit = aim;
         bool hitRock = TryAsteroidHit(from,aim,out hit);
         bool pulse = kind is ModuleKind.Blaster or ModuleKind.TwinBlaster;
         float multiplier = pulse ? 1.6f : 1;
-        damage = InterceptShield(team,target,from,ref hit,damage * multiplier) / multiplier;
+        if (!hitRock && ModuleCatalog.Family(kind) == WeaponFamily.Energy)
+            damage = InterceptShield(team,target,from,ref hit,damage * multiplier) / multiplier;
+        if (!hitRock && ModuleCatalog.Family(kind) == WeaponFamily.Kinetic)
+        {
+            var contact = aim.MoveToward(from,Mathf.Min(65,aim.DistanceTo(from) * .4f));
+            if (PointDefense(target.Team,contact)) { hit = contact; damage = 0; }
+        }
         if (!hitRock && damage > 0)
         {
             ReportContact(target,team);
@@ -245,7 +251,7 @@ public partial class CombatSystem : Node2D
         if (_game.Network.IsClient) ReplicaBeamsReceived++;
         _game.Audio.Play(width >= 2 ? SoundCue.Laser : SoundCue.Turret,from);
         if (_beams.Count >= 512) _beams.RemoveAt(0);
-        _beams.Add(new Beam { A = from,B = to,Color = width is 1.5f or 5 ? VisualStyle.Cyan : ModuleCatalog.ColorFor(team),Life = life,Duration = life,Width = width });
+        _beams.Add(new Beam { A = from,B = to,Color = width == 2.4f ? new Color("58f7ae") : width is 1.5f or 5 ? VisualStyle.Cyan : ModuleCatalog.ColorFor(team),Life = life,Duration = life,Width = width });
         if (width >= 2)
         {
             ShowBurst(to,VisualStyle.Amber,20);
@@ -288,6 +294,36 @@ public partial class CombatSystem : Node2D
         if (missile.Hp <= 0) { MissilesIntercepted++; AddBurst(missile.Position,VisualStyle.Amber,14); }
         return true;
     }
+    private bool PointDefense(Team protectedTeam,Vector2 contact)
+    {
+        foreach (var station in _game.Strategy.Interceptors)
+        {
+            if (!_game.Rules.Allied(station.Team,protectedTeam) ||
+                !station.TryIntercept(contact)) continue;
+            AddBeam(station.Position,contact,station.Team,.12f,2.4f);
+            return true;
+        }
+        var world = _game.World;
+        if (!world.HasInterceptors) return false;
+        float range = ModuleCatalog.Get(ModuleKind.Interceptor).Range;
+        foreach (var ship in world.Nearby(contact,range + world.MaxShipRadius))
+        {
+            if (!ship.Alive || ship.Interceptors.Count == 0 || !_game.Rules.Allied(ship.Team,protectedTeam)) continue;
+            foreach (var part in ship.Interceptors)
+            {
+                if (part.Cooldown > 0) continue;
+                var origin = ship.GlobalTransform * part.Offset;
+                if (origin.DistanceSquaredTo(contact) > range * range ||
+                    !Navigation.Clear(world,origin,contact,0) || !ship.TryConsume(ModuleKind.Interceptor)) continue;
+                part.AimAngle = (contact-origin).Angle() - ship.Rotation;
+                part.Cooldown = part.Definition.Reload;
+                AddBeam(origin,contact,ship.Team,.12f,2.4f);
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void TickMissiles(float dt)
     {
         foreach (var missile in Missiles)
@@ -300,14 +336,24 @@ public partial class CombatSystem : Node2D
             missile.Velocity = missile.Velocity.MoveToward(direction * 300,900 * dt);
             var next = from + missile.Velocity * dt;
             bool hitRock = TryAsteroidHit(from,next,out var blockedAt);
-            missile.Damage = InterceptShield(missile.Team,missile.Target,from,ref blockedAt,missile.Damage);
-            if (hitRock || missile.Damage <= 0)
+            if (hitRock)
             {
-                AddBurst(blockedAt,hitRock && missile.Damage > 0 ? VisualStyle.Amber : VisualStyle.Cyan,24);
+                AddBurst(blockedAt,VisualStyle.Amber,24);
                 missile.Hp = 0;
                 continue;
             }
-            float hitRadius = missile.Target is ShipController s && s.Shield > 0 ? s.ShieldRadius : missile.Target.Radius;
+            missile.DefenseDelay -= dt;
+            if (missile.DefenseDelay <= 0)
+            {
+                missile.DefenseDelay = .10f;
+                if (PointDefense(missile.Target.Team,next) && --missile.Hp <= 0)
+                {
+                    MissilesIntercepted++;
+                    AddBurst(next,VisualStyle.Amber,14);
+                    continue;
+                }
+            }
+            float hitRadius = missile.Target.Radius;
             if (Geometry2D.GetClosestPointToSegment(missile.Target.GlobalPosition,from,next).DistanceTo(missile.Target.GlobalPosition) <= hitRadius + 4)
             {
                 ReportContact(missile.Target,missile.Team);

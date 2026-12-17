@@ -24,7 +24,7 @@ public partial class Installation : Node2D, ICombatTarget
         InstallationUpgrade.MineArmor => 1100,
         InstallationUpgrade.Yard3 => 1350,
         InstallationUpgrade.Yard2 or InstallationUpgrade.Repair2 or InstallationUpgrade.Shield2 => 950,
-        InstallationUpgrade.Cannon2 or InstallationUpgrade.Missile2 or InstallationUpgrade.Laser2 => 800,
+        InstallationUpgrade.Cannon2 or InstallationUpgrade.Missile2 or InstallationUpgrade.Laser2 or InstallationUpgrade.Artillery2 => 800,
         _ when Kind == InstallationKind.Yard1 => 650,
         _ when Kind == InstallationKind.Station => 580,
         _ => 450
@@ -57,6 +57,20 @@ public partial class Installation : Node2D, ICombatTarget
     public Shipyard? Yard { get; set; }
     public RepairDock? Dock { get; set; }
     public StrategicEconomy System { get; set; } = null!;
+    public const float InterceptorRadius = 310;
+    public const float MaxCharge = 100;
+    public float Charge { get; private set; } = MaxCharge;
+    internal bool TryIntercept(Vector2 point)
+    {
+        if (Kind != InstallationKind.Interceptor || !Alive || _cooldown > 0 || Charge < 20 ||
+            Position.DistanceSquaredTo(point) > InterceptorRadius * InterceptorRadius ||
+            !Navigation.Clear(System.Game.World,Position,point,0)) return false;
+        Charge -= 20;
+        _cooldown = .30f;
+        TurretAngle = (point - Position).Angle();
+        QueueRedraw();
+        return true;
+    }
     private float _cooldown;
     public float TurretAngle { get; private set; }
     private float _shieldCooldown;
@@ -135,7 +149,7 @@ public partial class Installation : Node2D, ICombatTarget
 
     public override void _PhysicsProcess(double delta)
     {
-        if (System.Game.Finished) return;
+        if (System.Game.Finished || System.Game.Network.IsClient) return;
         if (Countdown >= 0)
         {
             Countdown -= (float)delta;
@@ -154,11 +168,23 @@ public partial class Installation : Node2D, ICombatTarget
                 QueueRedraw();
             }
         }
+        if (Kind == InstallationKind.Interceptor)
+        {
+            _cooldown -= (float)delta;
+            if (Charge < MaxCharge)
+            {
+                Charge = Mathf.Min(MaxCharge,Charge + 10 * (float)delta);
+                QueueRedraw();
+            }
+            return;
+        }
         if (Kind != InstallationKind.Defense) return;
         _cooldown -= (float)delta;
         if (_cooldown > 0) return;
         var (range,damage,reload) = Upgrade switch
         {
+            InstallationUpgrade.Artillery => (1300,105,4f),
+            InstallationUpgrade.Artillery2 => (1550,145,3.6f),
             InstallationUpgrade.Cannon => (400,17,.24f),
             InstallationUpgrade.Cannon2 => (465,23,.20f),
             InstallationUpgrade.Missile => (850,80,2.1f),
@@ -176,6 +202,8 @@ public partial class Installation : Node2D, ICombatTarget
         _cooldown = reload;
         if (Upgrade is InstallationUpgrade.Missile or InstallationUpgrade.Missile2)
             System.Game.Combat.LaunchMissile(Position,target,damage,Team);
+        else if (Upgrade is InstallationUpgrade.Artillery or InstallationUpgrade.Artillery2)
+            System.Game.Combat.Fire(Position,target,aim,damage,Team,ModuleKind.Artillery);
         else System.Game.Combat.Fire(Position,target,aim,damage,Team,Upgrade is InstallationUpgrade.Laser or InstallationUpgrade.Laser2);
     }
 
@@ -209,9 +237,10 @@ public partial class Installation : Node2D, ICombatTarget
         ChangeUpgrade(state.Upgrade);
         Pending = Array.Find(InstallationUpgrades.For(Kind),o => o.Id == state.Pending);
         UpgradeRemaining = state.Remaining;
-        Hp = state.Health; Countdown = state.Timer; Shield = state.Shield; TurretAngle = state.TurretAngle; QueueRedraw();
+        Hp = state.Health; Countdown = state.Timer; Shield = state.Shield; Charge = state.Charge; TurretAngle = state.TurretAngle; QueueRedraw();
     }
 
+    public override void _Ready() => TextureFilter = TextureFilterEnum.Nearest;
     public override void _Draw()
     {
         if (Countdown >= 0)
@@ -232,6 +261,11 @@ public partial class Installation : Node2D, ICombatTarget
             DrawArc(Vector2.Zero,ShieldRadius,0,Mathf.Tau,96,new Color(VisualStyle.Cyan,.19f + .5f * opacity),2,true);
             DrawRect(new Rect2(-40,70,80,6),VisualStyle.Navy);
             DrawRect(new Rect2(-40,70,80 * opacity,6),VisualStyle.Cyan);
+        }
+        if (Kind == InstallationKind.Interceptor)
+        {
+            DrawRect(new Rect2(-40,70,80,6),VisualStyle.Navy);
+            DrawRect(new Rect2(-40,70,80 * Charge / MaxCharge,6),new Color("58f7ae"));
         }
         if (Yard == null && Dock == null)
         {

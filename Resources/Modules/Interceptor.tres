@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 24
+DisplayName = "Защитный лазер"
+HitPoints = 80.0
+Mass = 12.0
+Cost = 125
+Range = 190.0
+Reload = 0.35
+Description = "Перехватывает пули и снаряды в радиусе 190. На ракету нужно 3 импульса. Расход 12 энергии за импульс."

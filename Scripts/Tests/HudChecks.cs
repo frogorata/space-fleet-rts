@@ -67,14 +67,28 @@ public partial class HudChecks : Node
             var yardSite = game.Home.Position + new Vector2(260,285);
             startingBuilder.Position = yardSite + Vector2.Right * 130;
             input.Select(new[] { startingBuilder });
-            var options = (OptionButton)game.Hud.FindChild("BuildOptions",true,false);
-            void ChooseBuilding(InstallationKind kind)
+            void ChooseBuilding(InstallationKind kind) =>
+                ((Button)game.Hud.FindChild($"Build{kind}",true,false)).EmitSignal(Button.SignalName.Pressed);
+            ChooseBuilding(InstallationKind.Interceptor);
+            Check(input.Placement == InstallationKind.Interceptor,"icon starts placement directly");
+            input.CancelMode();
+            using (var middle = new InputEventMouseButton { ButtonIndex = MouseButton.Middle,Pressed = true })
             {
-                options.Select(options.GetItemIndex((int)kind));
-                options.EmitSignal(OptionButton.SignalName.ItemSelected,options.Selected);
+                game.Camera._UnhandledInput(middle);
+                middle.Pressed = false;
+                game.Camera._UnhandledInput(middle);
+                Check(input.Placement == InstallationKind.Interceptor,"middle click repeats the last placement");
+                input.CancelMode();
+                middle.Pressed = true;
+                game.Camera._UnhandledInput(middle);
+                using var drag = new InputEventMouseMotion { Position = Vector2.One * 8,ButtonMask = MouseButtonMask.Middle };
+                game.Camera._UnhandledInput(drag);
+                middle.Pressed = false;
+                game.Camera._UnhandledInput(middle);
+                Check(input.Placement == null,"dragging the camera does not build");
             }
             ChooseBuilding(InstallationKind.Mine);
-            Check(input.Placement == null,"changing a building does not start placement by itself");
+            input.CancelMode();
             using (var mineKey = new InputEventKey { Keycode=Key.B, Pressed=true }) input._Input(mineKey);
             Check(input.Placement == InstallationKind.Mine,"start a mine preview");
             ChooseBuilding(InstallationKind.Yard1);
@@ -358,8 +372,8 @@ public partial class HudChecks : Node
         builder.Position = start + Vector2.Down * 140;
         game.Economy.Refund(game.LocalTeam, StrategicEconomy.Price(InstallationKind.Defense) * 2);
         input.Select(new[] { builder,helper });
-        var options = (OptionButton)game.Hud.FindChild("BuildOptions",true,false);
-        options.Select(options.GetItemIndex((int)InstallationKind.Defense));
+        ((Button)game.Hud.FindChild("BuildDefense",true,false)).EmitSignal(Button.SignalName.Pressed);
+        input.CancelMode();
         using (var build = new InputEventKey { Keycode = Key.B,Pressed = true }) input._Input(build);
         Check(input.Placement == InstallationKind.Defense && input.Selected.Count == 2,"B follows the changed structure choice for multiple builders");
         var transform = world.GetCanvasTransform();
@@ -479,10 +493,25 @@ public partial class HudChecks : Node
         Check(input.SelectedInstallation == top && input.Structures.Count == 1,"box selects a single building");
         Drag(top.Position - Vector2.One * 50,bottom.Position + Vector2.One * 50);
         Check(input.Structures.Count == 2 && input.Structures.Contains(bottom),"box selects multiple installations");
-        await Wait(2,() => game.Hud.FindChildren("*","Button",true,false).OfType<Button>()
-            .Count(b => b.IsVisibleInTree() && b.Text.StartsWith("Турель ·")) == 2);
         Button? ActionButton(string text) => game.Hud.FindChildren("*","Button",true,false).OfType<Button>()
             .FirstOrDefault(b => b.IsVisibleInTree() && b.Text == text);
+        var support = game.Strategy.Spawn(InstallationKind.Station,game.LocalTeam,gap + Vector2.Right * 250);
+        input.SelectStructures(new[] { top,support,bottom });
+        await Wait(2,() => ActionButton("Станция · 580 HP") != null);
+        Check(game.Hud.FindChildren("*","Button",true,false).OfType<Button>()
+            .Count(b => b.IsVisibleInTree() && b.Text.StartsWith("Турель ×2 ·")) == 1,"matching turrets share a single stack");
+        ActionButton("Турель ×2 · 900 HP")!.EmitSignal(Button.SignalName.Pressed);
+        Check(input.Structures.SequenceEqual(new[] { top,bottom }),"clicking a stack in a mixed selection selects only matching turrets");
+        game.Economy.Refund(game.LocalTeam,330);
+        support.Improve(InstallationUpgrade.Repair);
+        support.AdvanceUpgrade(support.UpgradeRemaining);
+        input.TrySelectStructure(support.Position);
+        await Wait(2,() => ActionButton("Выключить ремонт") != null);
+        ActionButton("Выключить ремонт")!.EmitSignal(Button.SignalName.Pressed);
+        await Wait(2,() => ActionButton("Включить ремонт") != null);
+        Check(support.Dock?.RepairEnabled == false,"dock panel toggles paid repairs");
+        input.SelectStructures(new[] { top,bottom });
+        game.Strategy.Remove(support);
         const string cannon = "Пулемётная турель ×2 · 440";
         game.Economy.ApplySideResources(game.LocalTeam,250);
         await Wait(2,() => ActionButton(cannon)?.Disabled == true);

@@ -20,6 +20,8 @@ public partial class ScreenOverlay : Control
             if (!GodotObject.IsInstanceValid(building) || !building.Alive) continue;
             var center = canvas * building.Position;
             DrawArc(center,Mathf.Max(8,66 * scale),0,Mathf.Tau,48,VisualStyle.Cyan,1.5f,true);
+            if (building.Kind == InstallationKind.Interceptor)
+                DrawArc(center,Installation.InterceptorRadius * scale,0,Mathf.Tau,96,new Color("58f7aeaa"),1.5f,true);
             if (building.Dock != null)
                 DrawArc(center,RepairDock.ServiceRadius * scale,0,Mathf.Tau,96,new Color(VisualStyle.Cyan,.58f),1.5f,true);
         }

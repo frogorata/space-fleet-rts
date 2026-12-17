@@ -39,7 +39,7 @@ public static class ModuleCatalog
     public static int Tier(ModuleKind kind) => kind switch
     {
         ModuleKind.Artillery or ModuleKind.Railgun => 3,
-        ModuleKind.HeavyHull or ModuleKind.HeavyArmor or ModuleKind.TwinBlaster or ModuleKind.Cannon or ModuleKind.Shield => 2,
+        ModuleKind.HeavyHull or ModuleKind.HeavyArmor or ModuleKind.TwinBlaster or ModuleKind.Cannon or ModuleKind.Shield or ModuleKind.Interceptor => 2,
         _ => 1
     };
     public static WeaponFamily Family(ModuleKind kind) => kind switch
@@ -50,7 +50,7 @@ public static class ModuleCatalog
         _ => WeaponFamily.None
     };
     public static bool IsHull(ModuleKind kind) => kind is ModuleKind.Hull or ModuleKind.HeavyHull;
-    public static bool IsWeapon(ModuleKind kind) => Family(kind) != WeaponFamily.None;
+    public static bool IsWeapon(ModuleKind kind) => Family(kind) != WeaponFamily.None || kind == ModuleKind.Interceptor;
     public static bool Rotating(ModuleKind kind) => IsWeapon(kind) && kind is not (ModuleKind.Laser or ModuleKind.Railgun);
     public static bool IsArmor(ModuleKind kind) => kind is ModuleKind.Armor or ModuleKind.ArmorCorner or ModuleKind.ArmorSlope or ModuleKind.ArmorWedge
         or ModuleKind.ArmorBevel or ModuleKind.ArmorFin or ModuleKind.HeavyArmor;
@@ -61,6 +61,6 @@ public static class ModuleCatalog
     };
     public static int EnergyCost(ModuleKind kind) => kind switch
     {
-        ModuleKind.Laser => 14, ModuleKind.Blaster => 4, ModuleKind.TwinBlaster => 12, ModuleKind.Railgun => 90, _ => 0
+        ModuleKind.Interceptor => 12, ModuleKind.Laser => 14, ModuleKind.Blaster => 4, ModuleKind.TwinBlaster => 12, ModuleKind.Railgun => 90, _ => 0
     };
 }

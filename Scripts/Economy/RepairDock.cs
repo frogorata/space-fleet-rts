@@ -16,6 +16,16 @@ public partial class RepairDock : StaticBody2D
     internal string StatusKey { get; private set; } = "Свободна";
     public int Waiting { get; private set; }
     public int Tier { get; set; } = 1;
+    public bool RepairEnabled { get; private set; } = true;
+    public float AmmoRate => Tier == 2 ? 30 : 18;
+    internal void SetRepair(bool enabled)
+    {
+        RepairEnabled = enabled;
+        ActiveBuilding = _priorityBuilding = null;
+        ActiveShip = _priority = null;
+        StatusKey = enabled ? "Авторемонт" : "Ремонт выключен";
+        QueueRedraw();
+    }
     private GameManager _game = null!;
     private float _clock;
     private ShipController? _priority;
@@ -27,6 +37,7 @@ public partial class RepairDock : StaticBody2D
 
     public string Prioritize(Installation target)
     {
+        if (!RepairEnabled) return "Ремонт выключен";
         if (target.Dock == this) return "Для ремонта самой станции нужен сборщик или другая станция.";
         if (!target.NeedsRepair) return "Постройка исправна.";
         if (!CanService(target)) return L.Message("Нужна своя постройка в радиусе {0:0} без разбора.",ServiceRadius);
@@ -37,7 +48,7 @@ public partial class RepairDock : StaticBody2D
 
     public void Prioritize(ShipController ship)
     {
-        if (ship.Team != Team || !ship.NeedsRepair) return;
+        if (ship.Team != Team || (!ship.NeedsAmmo && (!RepairEnabled || !ship.NeedsRepair))) return;
         _priority = ship;
         _priorityBuilding = null;
         if (ship.Position.DistanceTo(Position) > ServiceRadius)
@@ -55,13 +66,16 @@ public partial class RepairDock : StaticBody2D
     public Vector2 Staging => Position + new Vector2(Team == Team.Player ? 360 : -360,-80);
     public override void _PhysicsProcess(double delta)
     {
-        if (_game.Finished) return;
+        if (_game.Finished || _game.Network.IsClient) return;
         _clock += (float)delta; if (_clock < .25f) return; float dt = _clock; _clock = 0;
         if (_game.Rules.Strategic)
         {
             ServiceNearby(dt);
             return;
         }
+        foreach (var nearby in _game.World.Ships)
+            if (nearby.Alive && nearby.Team == Team && nearby.NeedsAmmo && Position.DistanceSquaredTo(nearby.Position) <= ServiceRadius * ServiceRadius)
+                nearby.RefillAmmo(AmmoRate * dt);
         var requested = _game.World.Ships.Where(s => s.Team == Team && s.Order == OrderKind.Repair && s.Alive &&
             (s.RepairStation == this || (!_game.Rules.Strategic && s.RepairStation == null))).OrderBy(s => s.Serial).ToArray();
         Waiting = requested.Length;
@@ -70,7 +84,8 @@ public partial class RepairDock : StaticBody2D
         if (ship == null) { StatusKey = "Свободна"; QueueRedraw(); return; }
         Vector2 berth = _game.World.NavigablePosition(Position + new Vector2(Team == Team.Player ? 1 : -1,0) * (BodyRadius + ship.DesignRadius + 45),ship.DesignRadius + 10);
         ship.SetRepairDestination(berth);
-        if (!ship.NeedsRepair)
+        if (!ship.NeedsRepair && ship.NeedsAmmo) StatusKey = "Пополнение боезапаса";
+        else if (!ship.NeedsRepair)
         {
             ship.CompleteOrder();
             if (ship.Order == OrderKind.Idle) ship.GiveOrder(OrderKind.Move,_game.World.NavigablePosition(Staging + new Vector2(0,ship.Serial % 3 * 110),ship.Radius));
@@ -95,7 +110,8 @@ public partial class RepairDock : StaticBody2D
         {
             if (!ship.Alive || ship.Team != Team) continue;
             bool assigned = Assigned(ship);
-            if (!ship.NeedsRepair)
+            if (ship.NeedsAmmo && Nearby(ship)) ship.RefillAmmo(AmmoRate * dt);
+            if ((!RepairEnabled || !ship.NeedsRepair) && !ship.NeedsAmmo)
             {
                 if (assigned) { ship.RepairStation = null; ship.CompleteOrder(); }
                 continue;
@@ -111,12 +127,13 @@ public partial class RepairDock : StaticBody2D
                 }
                 ship.SetRepairDestination(ship.Position);
             }
-            if (!Nearby(ship) || _game.Elapsed - ship.LastDamaged < 4) continue;
+            if (!RepairEnabled || !ship.NeedsRepair || !Nearby(ship) || _game.Elapsed - ship.LastDamaged < 4) continue;
             int rank = ship == _priority ? 4 : assigned ? 3 : ship == ActiveShip ? 2 : 1;
             if (rank <= best) continue;
             best = rank;
             target = ship;
         }
+        if (!RepairEnabled) return;
         if (!GodotObject.IsInstanceValid(_priorityBuilding) || !CanService(_priorityBuilding!) ||
             !_game.Strategy.Installations.Contains(_priorityBuilding!)) _priorityBuilding = null;
         Installation? building = null;
@@ -139,10 +156,12 @@ public partial class RepairDock : StaticBody2D
         QueueRedraw();
     }
 
-    public void ApplyReplica(string status,int waiting,ShipController? target,Installation? building = null)
+    public void ApplyReplica(string status,int waiting,ShipController? target,Installation? building = null,bool enabled = true)
     {
+        RepairEnabled = enabled;
         StatusKey = status; Waiting = waiting; ActiveShip = target; ActiveBuilding = building; QueueRedraw();
     }
+    public override void _Ready() => TextureFilter = TextureFilterEnum.Nearest;
     public override void _Draw()
     {
         var color = ModuleCatalog.ColorFor(Team);

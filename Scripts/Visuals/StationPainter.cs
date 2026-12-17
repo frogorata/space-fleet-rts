@@ -1,172 +1,369 @@
 using Godot;
+using Sprite = SpaceFleet.StationPainter.Sprite;
+using System;
+using System.Collections.Generic;
 
 namespace SpaceFleet;
 
-// All dimensions are local world units. The outer silhouette shows the branch even at fleet zoom.
+// A team shares one sheet. Only weapon heads turn, leaving the platform and lighting fixed.
 public static class StationPainter
 {
-    private static readonly Color Ink = new("101b2c"), Steel = new("435977"), Edge = new("afc8dd"),
-        Light = new("e4f3fc"), Mint = new("64efbc"), Heat = new("ff9050");
-    private static readonly Vector2 O = Vector2.Zero;
-
-    private static void Panel(CanvasItem c,Vector2 at,Vector2 half,float angle,Color face,float cut = 4)
+    internal enum Sprite
     {
-        float w = half.X, h = half.Y;
-        Vector2 P(float x,float y) => at + new Vector2(x,y).Rotated(angle);
-        var points = new[] { P(-w + cut,-h),P(w - cut,-h),P(w,-h + cut),P(w,h - cut),
-            P(w - cut,h),P(-w + cut,h),P(-w,h - cut),P(-w,-h + cut) };
-        c.DrawColoredPolygon(points,Ink);
-        for (int i = 0; i < points.Length; i++) points[i] = points[i].Lerp(at,.12f);
-        c.DrawColoredPolygon(points,face);
-        c.DrawLine(points[0],points[1],face.Lightened(.4f),1.6f,true);
-        c.DrawLine(points[4],points[5],face.Darkened(.45f),2,true);
+        Command, CommandGun, Mine, Refinery, Bunker, Yard1, Yard2, Yard3,
+        Station, Repair, Hospital, Shield, ShieldArray, Mount, HeavyMount,
+        Gun, Cannon, Cannon2, Missile, Missile2, Laser, Laser2,
+        Interceptor, Emitter, Artillery, Artillery2, TurretIcon, InterceptorIcon
     }
-
-    private static void Hub(CanvasItem c,Color rim,float radius,int sides = 8)
+    private const int Slot=64, Columns=6;
+    private static readonly Dictionary<uint,Texture2D> Sheets = new();
+    private static Vector2I Origin(Sprite id) => new((int)id%Columns*Slot,(int)id/Columns*Slot);
+    private static Texture2D Sheet(Color team)
     {
-        VisualStyle.Plate(c,Vector2.Down * 3,radius + 2,Ink,Ink,sides,Mathf.Pi / sides);
-        VisualStyle.Plate(c,O,radius,Steel,rim,sides,Mathf.Pi / sides);
-        c.DrawCircle(O,radius * .79f,Ink);
-        c.DrawArc(O,radius * .72f,0,Mathf.Tau,40,rim,1.8f,true);
+        uint key=team.ToRgba32();
+        if (Sheets.TryGetValue(key,out var texture)) return texture;
+        var sprites=Enum.GetValues<Sprite>();
+        int width=Slot*Columns, height=Slot*((sprites.Length+Columns-1)/Columns);
+        var pixels=new byte[width*height*4];
+        var painter=new ModulePainter(pixels,width,team);
+        foreach (var id in sprites) painter.Structure(id,Origin(id)+Vector2I.One*32);
+        using var img=Image.CreateFromData(width,height,false,Image.Format.Rgba8,pixels);
+        return Sheets[key]=ImageTexture.CreateFromImage(img);
     }
-
-    private static void Pods(CanvasItem c,Color color,int count,float reach,float width,float depth,float angle,Color lamp)
+    public static Texture2D Icon(InstallationKind kind,Color team)
     {
-        for (int i = 0; i < count; i++)
+        var id = kind switch
         {
-            float a = angle + Mathf.Tau * i / count;
-            var d = Vector2.Right.Rotated(a);
-            var n = d.Orthogonal();
-            var at = d * reach;
-            c.DrawLine(d * 10,at,Ink,width * 1.5f);
-            Panel(c,at,new Vector2(depth,width),a,color);
-            c.DrawLine(at - n * width * .7f,at + n * width * .7f,Ink,depth * .8f);
-            c.DrawLine(at - n * width * .48f,at + n * width * .48f,lamp,2.5f,true);
-        }
+            InstallationKind.Mine => Sprite.Mine, InstallationKind.Yard1 => Sprite.Yard1,
+            InstallationKind.Defense => Sprite.TurretIcon, InstallationKind.Interceptor => Sprite.InterceptorIcon,
+            _ => Sprite.Station
+        };
+        return new AtlasTexture { Atlas = Sheet(team),Region = new Rect2(Origin(id),Vector2.One*Slot) };
     }
-
+    public static void Release()
+    {
+        foreach (var sheet in Sheets.Values) sheet.Dispose();
+        Sheets.Clear();
+    }
+    private static void Draw(CanvasItem canvas,Color team,Sprite id,float angle=0,float scale=2)
+    {
+        var size=Vector2.One*(Slot*scale);
+        if (angle!=0) canvas.DrawSetTransform(Vector2.Zero,angle);
+        canvas.DrawTextureRectRegion(Sheet(team),new Rect2(-size/2,size),new Rect2(Origin(id),Vector2.One*Slot));
+        if (angle!=0) canvas.DrawSetTransform(Vector2.Zero);
+    }
+    public static void Command(CanvasItem c,Color team,float heading)
+    {
+        VisualStyle.Glow(c,Vector2.Zero,151,team,.26f);
+        Draw(c,team,Sprite.Command,scale:3);
+        Draw(c,team,Sprite.CommandGun,heading,3);
+    }
     public static void Yard(CanvasItem c,Color team,int tier)
     {
-        var metal = team.Lerp(Edge,.55f);
-        VisualStyle.Glow(c,O,92,team,.24f);
-        Panel(c,O,new Vector2(49,37),0,Steel,12);
-        c.DrawRect(new Rect2(-34,-26,68,52),Ink);
-        for (int j = -2; j <= 2; j++) c.DrawLine(new Vector2(-32,j * 9),new Vector2(32,j * 9),Steel,1);
-        for (int side = -1; side <= 1; side += 2)
-        {
-            int x = side * 43;
-            Panel(c,new Vector2(x,0),new Vector2(12,40 + tier * 3),0,metal,6);
-            Panel(c,new Vector2(x,0),new Vector2(8,26),0,team);
-            for (int i = 0; i < tier; i++)
-            {
-                var at = new Vector2(x,(i - (tier - 1) * .5f) * 11);
-                c.DrawLine(at + Vector2.Left * 5,at + Vector2.Right * 5,Light,4);
-            }
-            for (int s = -1; s <= 1; s += 2)
-            {
-                var at = new Vector2(x,s * 33);
-                c.DrawLine(at,at - Vector2.Right * side * (11 + tier * 7),Ink,7);
-                c.DrawLine(at,at - Vector2.Right * side * (10 + tier * 7),VisualStyle.Cyan,2);
-                if (tier >= 2) Panel(c,at + new Vector2(side * 9,-s * 6),new Vector2(9,11),0,team);
-            }
-        }
-        if (tier == 3)
-            for (int i = -1; i <= 1; i += 2)
-                Panel(c,new Vector2(0,i * 37),new Vector2(20,8),0,VisualStyle.Amber);
-        c.DrawLine(new Vector2(-27,22),new Vector2(27,22),VisualStyle.Amber,2);
+        VisualStyle.Glow(c,Vector2.Zero,90,team,.22f);
+        Draw(c,team,tier switch { 3=>Sprite.Yard3, 2=>Sprite.Yard2, _=>Sprite.Yard1 });
     }
-
     public static void Repair(CanvasItem c,Color team,int tier)
     {
-        if (tier == 2) Pods(c,team,4,43,12,12,Mathf.Pi / 4,Mint);
-        Pods(c,team.Lerp(Edge,.6f),4,41,17,12,0,Mint);
-        Hub(c,team,33);
-        VisualStyle.Glow(c,O,31,Mint,.42f);
-        c.DrawLine(Vector2.Left * 16,Vector2.Right * 16,Mint,10);
-        c.DrawLine(Vector2.Up * 16,Vector2.Down * 16,Mint,10);
-        c.DrawCircle(O,4,Light);
+        Draw(c,team,tier==2 ? Sprite.Hospital : Sprite.Repair);
+        VisualStyle.Glow(c,Vector2.Zero,33,new Color("53ffc1"),.32f);
     }
-
     public static void Building(CanvasItem c,InstallationKind kind,InstallationUpgrade upgrade,Color team,float heading,float charge)
     {
-        var metal = team.Lerp(Edge,.58f);
-        VisualStyle.Glow(c,O,78,team,.19f);
-        if (kind == InstallationKind.Mine)
+        VisualStyle.Glow(c,Vector2.Zero,80,team,.18f);
+        if (kind==InstallationKind.Interceptor)
         {
-            bool output = upgrade == InstallationUpgrade.MineOutput, armor = upgrade == InstallationUpgrade.MineArmor;
-            var light = output ? Heat : VisualStyle.Amber;
-            if (armor) VisualStyle.Plate(c,O,54,Steel,team,8,Mathf.Pi / 8);
-            Pods(c,armor ? metal : team,output ? 6 : 4,41,armor ? 20 : 13,12,Mathf.Pi / 4,light);
-            Hub(c,team,32,8);
-            for (int i = 0; i < 3; i++)
-                c.DrawArc(O,19,i * Mathf.Tau / 3,i * Mathf.Tau / 3 + 1.45f,10,light,4,true);
-            VisualStyle.Plate(c,O,12,light,Light,4);
-            if (output) VisualStyle.Glow(c,O,32,Heat,.65f);
+            Draw(c,team,Sprite.Interceptor,scale:1.55f);
+            Draw(c,team,Sprite.Emitter,heading,1.55f);
             return;
         }
-        if (kind == InstallationKind.Station)
+        if (kind==InstallationKind.Defense)
         {
-            bool field = upgrade is InstallationUpgrade.Shield or InstallationUpgrade.Shield2;
-            bool large = upgrade == InstallationUpgrade.Shield2;
-            if (!field)
+            bool heavy=upgrade is InstallationUpgrade.Cannon2 or InstallationUpgrade.Laser2 or InstallationUpgrade.Missile2 or InstallationUpgrade.Artillery2;
+            Draw(c,team,heavy ? Sprite.HeavyMount : Sprite.Mount);
+            Draw(c,team,upgrade switch
             {
-                Pods(c,metal,3,39,19,15,-Mathf.Pi / 2,VisualStyle.Amber);
-                Hub(c,team,30,6);
-                VisualStyle.Plate(c,O,14,Steel,Edge,6);
-                c.DrawCircle(O,5,team);
-                return;
+                InstallationUpgrade.Artillery => Sprite.Artillery, InstallationUpgrade.Artillery2 => Sprite.Artillery2,
+                InstallationUpgrade.Cannon => Sprite.Cannon, InstallationUpgrade.Cannon2 => Sprite.Cannon2,
+                InstallationUpgrade.Missile => Sprite.Missile, InstallationUpgrade.Missile2 => Sprite.Missile2,
+                InstallationUpgrade.Laser => Sprite.Laser, InstallationUpgrade.Laser2 => Sprite.Laser2,
+                _ => Sprite.Gun
+            },heading);
+            return;
+        }
+        Draw(c,team,upgrade switch
+        {
+            InstallationUpgrade.MineOutput => Sprite.Refinery, InstallationUpgrade.MineArmor => Sprite.Bunker,
+            InstallationUpgrade.Shield => Sprite.Shield, InstallationUpgrade.Shield2 => Sprite.ShieldArray,
+            _ => kind==InstallationKind.Mine ? Sprite.Mine : Sprite.Station
+        });
+        if (charge>0) VisualStyle.Glow(c,Vector2.Zero,40,VisualStyle.Cyan,.58f*charge);
+        if (upgrade==InstallationUpgrade.MineOutput) VisualStyle.Glow(c,Vector2.Zero,34,new Color("ff9440"),.4f);
+    }
+}
+
+internal sealed partial class ModulePainter
+{
+    private static readonly Color Mint=new("4bf0aa"), Jade=new("168c81"), Plasma=new("8152df");
+
+    // Bevels, seams and light from the upper left are baked at native resolution.
+    private void Panel(int x,int y,int w,int h,Color face,int cut=2)
+    {
+        for (int i=0;i<h;i++)
+        {
+            int dx=Math.Max(0,cut-Math.Min(i,h-1-i));
+            Box(x+dx,y+i,w-2*dx,1,Ink);
+            if (i==0 || i==h-1) continue;
+            Box(x+dx+1,y+i,w-2*dx-2,1,i==1 ? face.Lightened(.46f) : i>=h-3 ? face.Darkened(.44f) : face);
+            if (i>1 && i<h-3) Box(x+dx+1,y+i,1,1,face.Lightened(.23f));
+        }
+    }
+
+    private void Hub(int r,Color color)
+    {
+        Disc(0,0,r,Ink); Disc(0,-1,r-2,Rim); Disc(0,0,r-2,Shadow);
+        Disc(0,0,r-4,color); Disc(0,0,r-5,Ink);
+    }
+    private void Diamond(int r,Color shade,Color light)
+    {
+        for (int i=-r;i<r;i++)
+        {
+            int dx=r-Math.Abs(i);
+            Box(-dx,i,2*dx,1,i<0 ? light : shade);
+            Box(-dx,i,dx,1,i<0 ? Light : light);
+        }
+    }
+    private void Pod(int x,int y,Color light)
+    {
+        Panel(x-6,y-6,12,12,_base,3);
+        Box(x-4,y-3,8,5,Ink); Box(x-3,y-2,6,2,light);
+        Box(x-2,y+3,4,1,_trim);
+    }
+    private void FrameArms(int distance,Color lamp)
+    {
+        Panel(-distance,-5,distance*2,10,Steel);
+        Panel(-5,-distance,10,distance*2,Steel);
+        for (int s=-1;s<=1;s+=2)
+        {
+            Pod(s*distance,0,lamp);
+            Pod(0,s*distance,lamp);
+        }
+    }
+    private void Corners(int d,Color lamp)
+    {
+        for (int x=-1;x<=1;x+=2)
+        for (int y=-1;y<=1;y+=2) Pod(d*x,d*y,lamp);
+    }
+
+    private void DryDock(int tier)
+    {
+        Panel(-23,-19,46,38,Steel,5);
+        Box(-15,-16,30,32,Night);
+        for (int i=-3;i<=3;i++) Box(-14,4*i,28,2,Ink);
+        for (int s=-1;s<=1;s+=2)
+        {
+            int x=20*s;
+            Panel(x-6,-23,12,46,_base,4);
+            Panel(x-4,-12,8,24,Steel);
+            Box(x-3,-9,6,18,Ink);
+            for (int i=0;i<tier;i++) Box(x-2,5*i-(tier-1)*5/2-1,4,2,Ice);
+            for (int k=-1;k<=1;k+=2)
+            {
+                int y=k*16;
+                Panel(x-6,y-5,12,10,_dark);
+                Box(x-3,y-2,6,2,Gold);
+                int reach=7+tier*2;
+                Panel(s>0 ? 17-reach : -17,y-3,reach,6,Steel,1);
+                Box(s>0 ? 17-reach : -17,y-1,reach,1,Ice);
+                if (tier>=2) Panel(26*s-4,k*10-6,8,12,_base);
             }
-            var light = VisualStyle.Cyan.Lerp(Steel,1 - charge);
-            c.DrawArc(O,48,0,Mathf.Tau,60,light,2,true);
-            Pods(c,team,large ? 6 : 3,45,11,11,-Mathf.Pi / 2,light);
-            Hub(c,metal,31,6);
-            if (large) c.DrawArc(O,36,0,Mathf.Tau,48,light,2,true);
-            VisualStyle.Plate(c,O,16,team,light,6);
-            VisualStyle.Glow(c,O,32,light,.8f);
-            c.DrawCircle(O,7,Light);
-            return;
-        }
-        bool heavy = upgrade is InstallationUpgrade.Laser2 or InstallationUpgrade.Cannon2 or InstallationUpgrade.Missile2;
-        bool rockets = upgrade is InstallationUpgrade.Missile or InstallationUpgrade.Missile2;
-        bool laser = upgrade is InstallationUpgrade.Laser or InstallationUpgrade.Laser2;
-        Color accent = rockets ? Heat : laser ? VisualStyle.Violet : VisualStyle.Cyan;
-        if (heavy) VisualStyle.Plate(c,O,51,Steel,team,8,Mathf.Pi / 8);
-        Pods(c,heavy ? metal : team,heavy ? 6 : 3,39,14,11,Mathf.Pi / 6,accent);
-        Hub(c,team,31);
-        var f = Vector2.Right.Rotated(heading);
-        var side = f.Orthogonal();
-        if (rockets)
-        {
-            for (int n = -1; n <= 1; n += 2)
+            if (tier==3)
             {
-                var at = side * n * 13 + f * 5;
-                Panel(c,at,new Vector2(24,11),heading,metal);
-                for (int i = -1; i <= (heavy ? 1 : 0); i++)
+                Panel(-13,21*s-4,26,8,_base);
+                Box(-9,21*s-2,18,4,Ink);
+                for (int j=-2;j<=2;j++) Box(j*4-1,21*s-1,2,2,Gold);
+            }
+        }
+        Box(-10,11,20,1,Gold);
+    }
+
+    private void Extractor(bool fast,bool armored)
+    {
+        if (armored) Panel(-23,-23,46,46,Steel,10);
+        if (fast)
+        {
+            Hub(23,Amber);
+            Corners(16,Amber);
+        }
+        FrameArms(22,fast ? Amber : Gold);
+        if (armored)
+        {
+            for (int sx=-1;sx<=1;sx+=2)
+            for (int sy=-1;sy<=1;sy+=2)
+            {
+                Panel(16*sx-7,16*sy-7,14,14,_base,4);
+                Box(16*sx-3,16*sy-2,6,3,_dark);
+            }
+        }
+        Hub(18,_base);
+        for (int i=0;i<8;i++)
+        {
+            var p=Vector2.Right.Rotated(i*Mathf.Pi/4)*11;
+            Box(Mathf.RoundToInt(p.X)-1,Mathf.RoundToInt(p.Y)-1,2,2,fast ? Amber : Gold);
+        }
+        Disc(0,0,9,fast ? Amber : Shadow); Disc(0,0,8,Night);
+        Diamond(6,fast ? Amber : new Color("ad562a"),Gold);
+    }
+
+    private void Service(bool large)
+    {
+        if (large) { Hub(25,Mint); Corners(16,Mint); }
+        FrameArms(21,Mint);
+        Hub(17,Mint);
+        Panel(-10,-10,20,20,Jade,5);
+        Box(-3,-8,6,16,Mint); Box(-8,-3,16,6,Mint);
+        Box(-2,-6,4,12,Light); Box(-6,-2,12,4,Light);
+    }
+
+    private void Projector(bool large)
+    {
+        Hub(large ? 25 : 22,Ice);
+        Disc(0,0,large ? 18 : 15,Night);
+        int count=large ? 6 : 3;
+        for (int i=0;i<count;i++)
+        {
+            var p=Vector2.Up.Rotated(Mathf.Tau*i/count)*23;
+            Pod(Mathf.RoundToInt(p.X),Mathf.RoundToInt(p.Y),Ice);
+        }
+        Hub(15,_trim);
+        Disc(0,0,9,_dark);
+        Diamond(8,_base,Ice);
+    }
+
+    private void Mount(bool heavy)
+    {
+        Panel(-19,-19,38,38,Shadow,9);
+        if (heavy) FrameArms(21,Gold);
+        Corners(heavy ? 16 : 13,heavy ? Gold : Ice);
+        Hub(heavy ? 19 : 16,_base);
+        Disc(0,0,heavy ? 13 : 10,Night);
+    }
+
+    private void Battery(StationPainter.Sprite id)
+    {
+        if (id is Sprite.Missile or Sprite.Missile2)
+        {
+            bool large=id==Sprite.Missile2;
+            Panel(-9,-12,18,24,_base,4);
+            for (int s=-1;s<=1;s+=2)
+            {
+                int y=8*s;
+                Panel(large ? -13 : -10,y-7,large ? 28 : 22,14,Steel,3);
+                Box(large ? -10 : -7,y-5,large ? 22 : 16,9,Ink);
+                for (int i=0;i<(large ? 3 : 2);i++)
                 {
-                    var port = at + f * (i * 12 + (heavy ? 0 : 6));
-                    c.DrawCircle(port,5,Ink); c.DrawCircle(port,3,Heat);
+                    int x=(large ? -7 : -4)+i*8;
+                    Disc(x,y,3,Amber); Disc(x,y-1,2,Gold); Box(x-1,y-2,2,1,Light);
                 }
             }
+            return;
         }
-        else
+        bool laser=id is Sprite.Laser or Sprite.Laser2 or Sprite.CommandGun;
+        bool heavy=id is Sprite.Cannon2 or Sprite.Laser2;
+        int n=id switch { Sprite.Cannon2=>3, Sprite.Cannon or Sprite.Laser2=>2, _=>1 };
+        int length=heavy ? 27 : 23;
+        int width=laser ? 5 : n>1 ? 3 : 4;
+        for (int j=0;j<n;j++)
         {
-            Panel(c,O,new Vector2(19,15),heading,metal);
-            int count = laser ? 2 : heavy ? 3 : upgrade == InstallationUpgrade.Cannon ? 2 : 1;
-            for (int i = 0; i < count; i++)
-            {
-                var off = side * (i - (count - 1) * .5f) * (laser ? 18 : 10);
-                var muzzle = off + f * (heavy ? 50 : 41);
-                c.DrawLine(off,muzzle,Ink,9);
-                c.DrawLine(off,muzzle,laser ? accent : Edge,4);
-                c.DrawLine(muzzle - f * 7,muzzle,accent,6);
-            }
+            int y=(2*j-n+1)*(laser ? 7 : 4);
+            Box(0,y-width,length,width*2,Ink);
+            Box(0,y-width+1,length-2,width*2-2,Steel);
+            Box(1,y-width+1,length-4,1,Light);
             if (laser)
             {
-                c.DrawLine(f * 9,f * 36,Light,4);
-                VisualStyle.Glow(c,f * 34,heavy ? 25 : 16,accent,.95f);
+                Color glow=id==Sprite.CommandGun ? Ice : Violet;
+                Box(3,y-3,length-3,6,Night);
+                Box(4,y-2,length-4,4,glow);
+                Box(4,y-1,length-4,2,Light);
+                for (int k=9;k<length-3;k+=5)
+                {
+                    Box(k,y-5,2,10,Plasma);
+                    Box(k,y-4,2,2,glow);
+                }
             }
-            VisualStyle.Plate(c,-f * 6,11,team,Ink,6,heading);
-            c.DrawCircle(-f * 6,5,accent);
+            else
+            {
+                Panel(length-7,y-width,7,width*2,Shadow,1);
+                Box(length-4,y-width+1,2,2*width-2,Gold);
+            }
+        }
+        int r=heavy ? 13 : 10;
+        Panel(-r,-r,r+8,r*2,_base,4);
+        Panel(-r+3,-r+4,11,r*2-8,Steel);
+        for (int y=-r+7;y<r-5;y+=3) Box(-r+5,y,6,2,Ink);
+        Box(4,-4,2,8,laser ? Ice : Gold);
+    }
+
+    public void Structure(Sprite id,Vector2I center)
+    {
+        (_x,_y)=(center.X,center.Y);
+        switch (id)
+        {
+            case Sprite.TurretIcon: Mount(false); Battery(Sprite.Gun); break;
+            case Sprite.InterceptorIcon: Structure(Sprite.Interceptor,center); Structure(Sprite.Emitter,center); break;
+            case Sprite.Interceptor:
+                Hub(20,Jade); Corners(15,Mint); Hub(16,_base);
+                break;
+            case Sprite.Emitter:
+                Panel(-13,-9,24,18,_base,4);
+                Panel(1,-6,23,12,Jade,3);
+                Box(5,-3,19,6,Ink); Box(6,-2,18,4,Mint); Box(9,-1,15,2,Light);
+                Disc(-4,0,8,Ink); Disc(-4,0,6,Jade); Disc(-4,0,4,Mint); Disc(-5,-1,2,Light);
+                break;
+            case Sprite.Artillery: case Sprite.Artillery2:
+                bool siege = id == Sprite.Artillery2;
+                Panel(-16,-13,27,26,_base,5);
+                Panel(-8,-6,37,12,Steel);
+                Box(6,-3,20,5,Shadow); Box(8,-2,16,2,Light);
+                Panel(22,-7,9,14,Shadow); Box(26,-5,2,10,Gold);
+                for (int s=-1;s<=1;s+=2)
+                {
+                    int y = s*10;
+                    Panel(-14,y-4,siege ? 32 : 20,8,Steel);
+                    for (int x=-11;x<(siege ? 14 : 3);x+=4) Box(x,y-2,2,4,Amber);
+                }
+                Panel(-18,-7,13,14,_base,3);
+                Box(-15,-4,6,8,Night); Box(-14,-3,2,6,siege ? Gold : Ice);
+                break;
+            case Sprite.Command:
+                Hub(28,_trim);
+                Corners(18,Gold);
+                FrameArms(25,Ice);
+                Hub(20,_base);
+                Disc(0,0,13,Steel);
+                Disc(0,0,11,Ice);
+                break;
+            case Sprite.Mine: case Sprite.Bunker: case Sprite.Refinery:
+                Extractor(id==Sprite.Refinery,id==Sprite.Bunker);
+                break;
+            case Sprite.Yard1: case Sprite.Yard2: case Sprite.Yard3:
+                DryDock(id-Sprite.Yard1+1);
+                break;
+            case Sprite.Station:
+                Hub(19,_base);
+                for (int i=0;i<3;i++)
+                {
+                    var p=Vector2.Up.Rotated(i*Mathf.Tau/3)*19;
+                    int x=Mathf.RoundToInt(p.X),y=Mathf.RoundToInt(p.Y);
+                    Panel(x-9,y-7,18,14,_base,4);
+                    Box(x-5,y-3,10,5,Night); Box(x-3,y-2,6,2,Gold);
+                }
+                Hub(12,_trim); Disc(0,0,5,_base); Disc(0,0,2,Ice);
+                break;
+            case Sprite.Repair: case Sprite.Hospital: Service(id==Sprite.Hospital); break;
+            case Sprite.Shield: case Sprite.ShieldArray: Projector(id==Sprite.ShieldArray); break;
+            case Sprite.Mount: case Sprite.HeavyMount: Mount(id==Sprite.HeavyMount); break;
+            default: Battery(id); break;
         }
     }
 }

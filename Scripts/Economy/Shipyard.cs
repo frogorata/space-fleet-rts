@@ -154,6 +154,7 @@ public partial class Shipyard : Node2D
         else for (int i = 0; i < Queue.Count; i++) Queue[i].Progress = state.Queue[i].Progress;
         QueueRedraw();
     }
+    public override void _Ready() => TextureFilter = TextureFilterEnum.Nearest;
     public override void _Draw()
     {
         if (IsBase) return;

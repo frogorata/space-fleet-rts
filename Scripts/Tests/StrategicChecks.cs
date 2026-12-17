@@ -46,10 +46,9 @@ public partial class StrategicChecks : Node
             var builder = game.World.Ships.Single(s => s.Team == Team.Player);
             if (game.Rules.Mode == MatchMode.Control)
             {
-                var options = (OptionButton)game.Hud.FindChild("BuildOptions",true,false);
-                int mineIndex = options.GetItemIndex((int)InstallationKind.Mine);
-                Check(mineIndex >= 0 && options.IsItemDisabled(mineIndex) && options.GetItemText(mineIndex).Contains("Истощение") &&
-                    !options.IsItemDisabled(options.Selected),"control explains the mine restriction and selects an available building");
+                var mineIcon = (Button)game.Hud.FindChild("BuildMine",true,false);
+                Check(mineIcon.Disabled && mineIcon.TooltipText.Contains("Истощение") &&
+                    ((Button)game.Hud.FindChild("BuildYard1",true,false)).ButtonPressed,"control explains the mine restriction and selects an available building");
                 var point = game.World.Points[0];
                 builder.Position = point.Position;
                 game.World.RebuildSpatial();
@@ -193,6 +192,15 @@ public partial class StrategicChecks : Node
             turretRepair.Hp -= 130;
             using (var order = new InputEventMouseButton { ButtonIndex = MouseButton.Right,Pressed = true,
                 Position = game.World.GetCanvasTransform() * turretRepair.Position }) game.InputController._UnhandledInput(order);
+            game.Network.SetRepair(new[] { station },false);
+            var supplyFunds = game.Economy.Resources(Team.Player);
+            patient.TryConsume(ModuleKind.Turret);
+            var rounds = patient.Ammo;
+            station.Dock._PhysicsProcess(.25);
+            Check(!station.Dock.RepairEnabled && patient.Ammo > rounds && turretRepair.Hp == turretRepair.MaxHp-130 &&
+                game.Economy.Resources(Team.Player) == supplyFunds,"disabled repair still provides free ammunition");
+            game.Network.SetRepair(new[] { station },true);
+            station.Dock.Prioritize(turretRepair);
             var repairFunds = game.Economy.Resources(Team.Player);
             station.Dock._PhysicsProcess(.25);
             Check(station.Dock.ActiveBuilding == turretRepair && station.Dock.ActiveShip == null &&
@@ -232,19 +240,43 @@ public partial class StrategicChecks : Node
             Check(station.Shield == 850 && protectedShip.Hp == protectedHp,"station shield absorbs hostile fire before it reaches a protected ship");
             var rocket = game.Combat.LaunchMissile(station.Position + Vector2.Left * (station.ShieldRadius + 1),protectedShip,70,Team.Enemy);
             game.Combat._PhysicsProcess(1d / 60);
-            Check(!game.Combat.Missiles.Contains(rocket) && station.Shield == 780 && protectedShip.Hp == protectedHp,
-                "station shield intercepts a rocket at the field boundary");
+            Check(game.Combat.Missiles.Contains(rocket) && station.Shield == 850 && protectedShip.Hp == protectedHp,
+                "missiles bypass the field boundary");
+            game.Combat.Missiles.Remove(rocket);
+            game.Combat.Fire(from,protectedShip,inside,10,Team.Enemy,false);
+            Check(station.Shield == 850 && protectedShip.Hp < protectedHp,"kinetic fire bypasses station shields");
+            protectedHp = protectedShip.Hp;
             game.Combat.Fire(station.Position,protectedShip,inside,40,Team.Enemy,true);
-            Check(station.Shield == 780 && protectedShip.Hp < protectedHp,"enemy fire from inside bypasses the field");
+            Check(station.Shield == 850 && protectedShip.Hp < protectedHp,"enemy fire from inside bypasses the field");
+            var defense = game.Strategy.Spawn(InstallationKind.Interceptor,Team.Player,inside + Vector2.Up * 140);
+            protectedHp = protectedShip.Hp;
+            game.Combat.Fire(from,protectedShip,inside,10,Team.Enemy,false);
+            Check(defense.Charge == 80 && protectedShip.Hp == protectedHp,"laser station intercepts kinetic shot using charge");
+            defense._PhysicsProcess(.4);
+            var incoming = game.Combat.LaunchMissile(inside+Vector2.Left*150,protectedShip,40,Team.Enemy);
+            game.Combat._PhysicsProcess(1d/60);
+            Check(incoming.Hp == 2 && defense.Charge == 64,"one defensive pulse only weakens a missile");
+            game.Combat.Missiles.Remove(incoming);
             var turret = game.Strategy.Spawn(InstallationKind.Defense,Team.Player,game.Home.Position + new Vector2(700,-270));
             foreach (var (first,second) in new[] {
                 (InstallationUpgrade.Cannon,InstallationUpgrade.Cannon2),(InstallationUpgrade.Missile,InstallationUpgrade.Missile2),
-                (InstallationUpgrade.Laser,InstallationUpgrade.Laser2) })
+                (InstallationUpgrade.Laser,InstallationUpgrade.Laser2),(InstallationUpgrade.Artillery,InstallationUpgrade.Artillery2) })
             {
-                game.Economy.Refund(Team.Player,1200);
+                game.Economy.Refund(Team.Player,1500);
                 Check(!turret.Improve(second) && Finish(turret,first) && Finish(turret,second) &&
                     turret.Rollback() && turret.Upgrade == first && turret.Rollback(),"turret branch validates parent tiers and rolls back step by step");
             }
+            var gun = game.Strategy.Spawn(InstallationKind.Defense,Team.Player,game.Home.Position + Vector2.Up * 700);
+            var distant = game.Strategy.Spawn(InstallationKind.Station,Team.Enemy,gun.Position + Vector2.Down * 1400);
+            game.Economy.Refund(Team.Player,1300);
+            Check(Finish(gun,InstallationUpgrade.Artillery),"artillery can be researched");
+            gun._PhysicsProcess(.1);
+            Check(distant.Hp == distant.MaxHp,"T1 artillery cannot reach 1400");
+            Check(Finish(gun,InstallationUpgrade.Artillery2),"artillery reaches T2");
+            gun._PhysicsProcess(.1);
+            Check(distant.Hp == distant.MaxHp - 145,"T2 artillery hits beyond missile turret range");
+            game.Strategy.Remove(distant);
+            game.Strategy.Remove(gun);
             builder.Position = station.Position + Vector2.Right * 130;
             var input = game.InputController;
             input.Select(new[] { builder }); input.StartDismantle();
@@ -336,6 +368,12 @@ public partial class StrategicChecks : Node
                     {
                         var stations = game.Strategy.Installations.Where(s => s.Team == game.LocalTeam && s.Yard != null).ToArray();
                         Check(stations.Length == 2,"client has two production yards");
+                        var support = game.Strategy.Installations.Single(s => s.Team == game.LocalTeam && s.Dock != null);
+                        network.SetRepair(new[] { support },false);
+                        await Wait(4,() => support.Dock?.RepairEnabled == false);
+                        Check(!support.Dock!.RepairEnabled,"guest can disable paid repair on host");
+                        Check(game.Strategy.Installations.Any(s => s.Kind == InstallationKind.Interceptor &&
+                            s.Team == game.LocalTeam && s.Charge > 0 && s.Charge < 100),"guest receives interceptor charge");
                         network.RepeatProduction(new[] { yard },FleetCatalogue.Defaults()[1]);
                         await Wait(4,() => yard.RepeatPlan != null);
                         Check(yard.Repeats(FleetCatalogue.Defaults()[1]) && yard.QueuedShips == 3,"guest sees repeat without disturbing paid queue");
@@ -363,6 +401,9 @@ public partial class StrategicChecks : Node
                     network.Order(new[] { ship },OrderKind.Move,mine.Position);
                     await Wait(4,() => ship.RouteMarkers().Any(m => m.Attack && m.Position == mine.Position));
                     Check(ship.Order == OrderKind.Attack,"client sees the authoritative attack marker");
+                    float bearing = (mine.Position - game.Home.Position).Angle();
+                    await Wait(3,() => Mathf.Abs(Mathf.AngleDifference(game.Home.Heading,bearing)) < .01f);
+                    Check(Mathf.Abs(Mathf.AngleDifference(game.Home.Heading,bearing)) < .01f,"guest sees the command gun aimed at the mine");
 
                     var site = game.Home.Position + new Vector2(-280,340);
                     network.Build(ship,InstallationKind.Defense,site,true);
@@ -399,6 +440,11 @@ public partial class StrategicChecks : Node
                     if (!coop) game.Strategy.Spawn(InstallationKind.Yard1,side,basePosition + new Vector2(-600,-320));
                     if (!coop)
                     {
+                        var support = game.Strategy.Spawn(InstallationKind.Station,side,basePosition + new Vector2(-950,710));
+                        Finish(support,InstallationUpgrade.Repair);
+                        var laser = game.Strategy.Spawn(InstallationKind.Interceptor,side,basePosition + new Vector2(-1190,710));
+                        laser.TryIntercept(laser.Position + Vector2.Right * 40);
+                        laser.SetPhysicsProcess(false);
                         var heavy=game.World.SpawnShip(side,FleetCatalogue.Defaults()[8],basePosition+Vector2.Down*800);
                         heavy.Weapons.Single(m=>m.Definition.Kind==ModuleKind.Artillery).AimAngle=1.3f;
                     }

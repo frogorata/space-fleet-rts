@@ -45,11 +45,10 @@ public partial class RoomChecks : Node
             {
                 if (game.Rules.Mode == MatchMode.Attrition)
                 {
-                    var options = (OptionButton)game.Hud.FindChild("BuildOptions",true,false);
-                    Check(options.GetSelectedId() == (int)InstallationKind.Mine && !options.IsItemDisabled(options.Selected),
+                    var options = (Button)game.Hud.FindChild("BuildMine",true,false);
+                    Check(options.ButtonPressed && !options.Disabled,
                         "default skirmish selects an available mine in the builder menu");
-                    var panel = options.GetParent();
-                    panel.GetChildren().OfType<Button>().Single(b => b.Text == "Строить [B]").EmitSignal(Button.SignalName.Pressed);
+                    options.EmitSignal(Button.SignalName.Pressed);
                     Check(game.InputController.Placement == InstallationKind.Mine,"build button activates mine placement");
                     game.Menus.ShowPlayModes();
                     ButtonNamed(game,"Песочница").EmitSignal(Button.SignalName.Pressed);

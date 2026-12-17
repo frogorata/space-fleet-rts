@@ -1,10 +1,10 @@
 namespace SpaceFleet;
 
-public enum InstallationKind { Mine = 0, Defense = 1, Yard1 = 5, Station = 6 }
+public enum InstallationKind { Mine = 0, Defense = 1, Yard1 = 5, Station = 6, Interceptor = 7 }
 public enum InstallationUpgrade
 {
     None, MineArmor, MineOutput, Yard2, Yard3,
-    Repair, Repair2, Shield, Shield2, Cannon, Cannon2, Missile, Missile2, Laser, Laser2
+    Repair, Repair2, Shield, Shield2, Cannon, Cannon2, Missile, Missile2, Laser, Laser2, Artillery, Artillery2
 }
 
 public static class InstallationUpgrades
@@ -25,13 +25,15 @@ public static class InstallationUpgrades
     };
     private static readonly Option[] Station =
     {
-        new(InstallationUpgrade.Repair,InstallationUpgrade.None,"Ремонтная станция",330,"Платный ремонт кораблей со скоростью до 80 HP/с."),
-        new(InstallationUpgrade.Repair2,InstallationUpgrade.Repair,"Ремонтная станция T2",480,"Ремонт до 150 HP/с."),
-        new(InstallationUpgrade.Shield,InstallationUpgrade.None,"Щитовое поле",450,"Радиус 520 · 900 щита. В одном месте до трёх союзных полей."),
-        new(InstallationUpgrade.Shield2,InstallationUpgrade.Shield,"Щитовое поле T2",680,"Радиус 720 · 1600 щита · ускоренная перезарядка.")
+        new(InstallationUpgrade.Repair,InstallationUpgrade.None,"Ремонтная станция",330,"Ремонт за сплав до 80 HP/с. Боезапас +18/с бесплатно."),
+        new(InstallationUpgrade.Repair2,InstallationUpgrade.Repair,"Ремонтная станция T2",480,"Ремонт за сплав до 150 HP/с. Боезапас +30/с бесплатно."),
+        new(InstallationUpgrade.Shield,InstallationUpgrade.None,"Щитовое поле",450,"Только против энергии. Радиус 520 · 900 щита. До трёх союзных полей."),
+        new(InstallationUpgrade.Shield2,InstallationUpgrade.Shield,"Щитовое поле T2",680,"Только против энергии. Радиус 720 · 1600 щита · ускоренная перезарядка.")
     };
     private static readonly Option[] Defense =
     {
+        new(InstallationUpgrade.Artillery,InstallationUpgrade.None,"Артиллерийская турель",520,"Дальность 1300 · 105 урона каждые 4 с. Пробивает до четырёх блоков."),
+        new(InstallationUpgrade.Artillery2,InstallationUpgrade.Artillery,"Артиллерийская турель T2",780,"Дальность 1550 · 145 урона каждые 3,6 с. Пробивает до четырёх блоков."),
         new(InstallationUpgrade.Missile,InstallationUpgrade.None,"Ракетная турель",275,"Дальнобойные ракеты, которые можно перехватить."),
         new(InstallationUpgrade.Missile2,InstallationUpgrade.Missile,"Ракетная турель T2",440,"Выше дальность, урон и скорострельность."),
         new(InstallationUpgrade.Cannon,InstallationUpgrade.None,"Пулемётная турель",220,"Быстрые очереди на ближней дистанции."),
@@ -45,6 +47,7 @@ public static class InstallationUpgrades
         InstallationKind.Mine => Mine,
         InstallationKind.Yard1 => Yard,
         InstallationKind.Station => Station,
-        _ => Defense
+        InstallationKind.Defense => Defense,
+        _ => System.Array.Empty<Option>()
     };
 }

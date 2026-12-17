@@ -9,7 +9,9 @@ public partial class ConstructionPanel : VBoxContainer
     private VBoxContainer _improvements = null!;
     private Label _hint = null!;
     private Button _build = null!;
-    private OptionButton _options = null!;
+    private InstallationKind _choice;
+    private Button? _toggle;
+    private readonly System.Collections.Generic.Dictionary<InstallationKind,Button> _icons = new();
     private VBoxContainer _building = null!;
     private Installation[] _targets = System.Array.Empty<Installation>();
     private InstallationUpgrade _stage;
@@ -21,21 +23,34 @@ public partial class ConstructionPanel : VBoxContainer
     {
         _game = game;
         _building = UiKit.Column(5); AddChild(_building);
-        var row = UiKit.Row(6); _building.AddChild(row);
-        _options = new OptionButton { Name = "BuildOptions",SizeFlagsHorizontal = SizeFlags.ExpandFill,FocusMode = FocusModeEnum.None,FitToLongestItem = false }; row.AddChild(_options);
-        void Option(string title,InstallationKind kind) => _options.AddItem($"{title} · {StrategicEconomy.Price(kind)}",(int)kind);
-        if (game.Rules.Mining) Option(L.T("Шахта"),InstallationKind.Mine);
-        Option(L.T("Верфь"),InstallationKind.Yard1); Option(L.T("Станция"),InstallationKind.Station); Option(L.T("Турель"),InstallationKind.Defense);
-        if (!game.Rules.Mining)
+        var row = UiKit.Row(3); _building.AddChild(row);
+        _choice = game.Rules.Mining ? InstallationKind.Mine : InstallationKind.Yard1;
+        foreach (var kind in new[] { InstallationKind.Mine,InstallationKind.Yard1,InstallationKind.Station,InstallationKind.Defense,InstallationKind.Interceptor })
         {
-            _options.AddItem(L.T("Шахта · режим «Истощение»"),(int)InstallationKind.Mine);
-            _options.SetItemDisabled(_options.ItemCount - 1,true);
+            var icon = UiKit.Button(StrategicEconomy.Price(kind).ToString(),() =>
+            {
+                _choice = kind;
+                RefreshChoice();
+                PlaceSelected();
+            });
+            icon.Name = $"Build{kind}";
+            icon.Icon = StationPainter.Icon(kind,ModuleCatalog.ColorFor(game.LocalTeam));
+            icon.TextureFilter = TextureFilterEnum.Nearest;
+            icon.IconAlignment = HorizontalAlignment.Center;
+            icon.VerticalIconAlignment = VerticalAlignment.Top;
+            icon.AddThemeConstantOverride("icon_max_width",32);
+            icon.AddThemeFontSizeOverride("font_size",12);
+            icon.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            icon.ToggleMode = true;
+            icon.Disabled = kind == InstallationKind.Mine && !game.Rules.Mining;
+            icon.TooltipText = icon.Disabled ? L.T("Шахта · режим «Истощение»") : L.T(StrategicEconomy.NameOf(kind));
+            if (kind == InstallationKind.Interceptor) icon.TooltipText += "\n" + L.T("Сбивает снаряды. На ракету нужно 3 импульса.");
+            _icons.Add(kind,icon);
+            row.AddChild(icon);
         }
-        _options.ItemSelected += _ =>
-        {
-            if (game.InputController.Placement.HasValue) PlaceSelected();
-        };
-        _build = game.Settings.Keys.Button(L.T("Строить"),ShortcutId.Build,PlaceSelected); row.AddChild(_build);
+        _build = UiKit.Button("",PlaceSelected);
+        _building.AddChild(_build);
+        game.Settings.Keys.Track(_build,RefreshChoice);
         _hint = UiKit.Label(L.T("ЛКМ с протяжкой — ряд. ПКМ по чертежу — помочь, по повреждённой постройке — ремонт. Shift — в очередь."),12,UiKit.Muted); _building.AddChild(_hint);
         _hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         var tools = UiKit.Row(5); _building.AddChild(tools);
@@ -49,11 +64,12 @@ public partial class ConstructionPanel : VBoxContainer
         _improvements = UiKit.Column(5); AddChild(_improvements);
     }
 
-    public void PlaceSelected()
+    private void RefreshChoice()
     {
-        if (_options.Selected >= 0 && !_options.IsItemDisabled(_options.Selected))
-            _game.InputController.Place((InstallationKind)_options.GetSelectedId());
+        foreach (var (kind,button) in _icons) button.SetPressedNoSignal(kind == _choice);
+        _build.Text = L.F("{0} [{1} / СКМ]",L.T(StrategicEconomy.NameOf(_choice)),_game.Settings.Keys.Label(ShortcutId.Build));
     }
+    public void PlaceSelected() => _game.InputController.Place(_choice);
 
     public void ShowActions(Installation[] targets,bool hasBuilder)
     {
@@ -73,9 +89,17 @@ public partial class ConstructionPanel : VBoxContainer
         _stage = stage;
         UiKit.Clear(_improvements);
         _buttons.Clear();
+        _toggle = null;
         if (station == null) return;
         int count = targets.Length;
         string amount = count > 1 ? $" ×{count}" : "";
+        if (station.Dock != null)
+        {
+            _toggle = UiKit.Button("",() => _game.Network.SetRepair(targets,!targets.All(s => s.Dock?.RepairEnabled == true)));
+            _toggle.Name = "ToggleRepair";
+            _toggle.TooltipText = L.T("Ремонт расходует сплав. Боезапас пополняется бесплатно даже при выключенном ремонте.");
+            _improvements.AddChild(_toggle);
+        }
         if (station.Pending is { } queued)
         {
             _timer = UiKit.Label("",13);
@@ -110,6 +134,8 @@ public partial class ConstructionPanel : VBoxContainer
     private void RefreshActions()
     {
         if (_targets.Length == 0) return;
+        if (_toggle != null)
+            _toggle.Text = _targets.All(s => s.Dock?.RepairEnabled == true) ? L.T("Выключить ремонт") : L.T("Включить ремонт");
         if (_targets[0].Pending is { } pending)
         {
             _timer.Text = L.F("{0} · {1} с",L.T(pending.Name),Mathf.CeilToInt(_targets.Max(s => s.UpgradeRemaining)));

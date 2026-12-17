@@ -187,6 +187,13 @@ public partial class PlayerInput : Node
     }
     public void Hold() { _game.Network.Order(Selected,OrderKind.Hold,Vector2.Zero); _game.Hud.Notify(L.T("Удержание позиции")); }
     public void Stop() { _game.Network.Order(Selected,OrderKind.Idle,Vector2.Zero); _game.Hud.Notify(L.T("Приказ остановки")); }
+    public void SelectStructures(IEnumerable<Installation> structures)
+    {
+        var valid = structures.Where(s => GodotObject.IsInstanceValid(s) && s.Alive && s.Team == _game.LocalTeam).ToArray();
+        Select(Array.Empty<ShipController>());
+        _structures.AddRange(valid);
+        SelectedInstallation = _structures.FirstOrDefault();
+    }
     public void SelectAll() => Select(_game.World.Ships.Where(s => s.Team == _game.LocalTeam));
     public void SelectRepairDock(RepairDock dock)
     {
@@ -196,14 +203,15 @@ public partial class PlayerInput : Node
         SelectedRepairDock = dock; dock.Selected = true; dock.QueueRedraw();
         SelectedInstallation = _game.Strategy.Installations.Find(s => s.Dock == dock);
         if (SelectedInstallation != null) _structures.Add(SelectedInstallation);
-        _game.Hud.Notify(_game.Rules.Strategic ? L.T("Авторемонт за сплав. ПКМ по кораблю или постройке задаёт приоритет.")
+        _game.Hud.Notify(_game.Rules.Strategic ? L.T("Ремонт расходует сплав. Боезапас пополняется бесплатно даже при выключенном ремонте.")
             : L.F("Выделите корабли и нажмите {0} либо ПКМ по верфи. Ремонт — за ресурсы и время.",_game.Settings.Keys.Label(ShortcutId.Repair)),5);
     }
     public void RepairSelected()
     {
         if (Selected.Count == 0) { _game.Hud.Notify(L.T("Сначала выделите корабли для ремонта.")); return; }
-        var dock = SelectedRepairDock ?? _game.World.RepairDocks.Where(d => d.Team == _game.LocalTeam).OrderBy(d => d.Position.DistanceSquaredTo(Selected[0].Position)).FirstOrDefault();
+        var dock = SelectedRepairDock ?? _game.World.RepairDocks.Where(d => d.Team == _game.LocalTeam).OrderByDescending(d => d.RepairEnabled).ThenBy(d => d.Position.DistanceSquaredTo(Selected[0].Position)).FirstOrDefault();
         if (dock == null || !GodotObject.IsInstanceValid(dock)) { _game.Hud.Notify(L.T("Постройте ремонтную станцию.")); return; }
+        if (!dock.RepairEnabled) { _game.Hud.Notify(L.T("Ремонт выключен")); return; }
         _game.Network.Order(Selected,OrderKind.Repair,dock.Position);
         _game.Hud.Notify(L.T("Корабли направлены на ремонт. Оплата по мере восстановления деталей."));
     }

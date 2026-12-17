@@ -118,7 +118,7 @@ public partial class ShipVisual : Node2D
     {
         if (_game.Camera == null || !_ship.Alive) return;
         Color color = ModuleCatalog.ColorFor(_ship.Team);
-        if (!_ship.HasWeapons && !_ship.CanBuild)
+        if (!_ship.HasWeapons && !_ship.CanBuild && _ship.Interceptors.Count == 0)
         {
             float scale = 1 / _game.Camera.Zoom.X;
             DrawSetTransform(Vector2.Zero,-_ship.Rotation);

@@ -15,6 +15,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     public string BlueprintName { get; private set; } = "";
     public Blueprint Design { get; private set; } = null!;
     internal List<ShipModule> Weapons { get; } = new();
+    internal List<ShipModule> Interceptors { get; } = new();
     public bool HasWeapons => Weapons.Count > 0;
     public List<ShipModule> Fabricators { get; } = new();
     public bool CanBuild => Alive && Fabricators.Count != 0;
@@ -90,6 +91,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     public ICombatTarget? AttackTarget { get; private set; }
     public ICombatTarget? AutoTarget { get; set; }
     public float LastDamaged { get; private set; } = -100;
+    private float _lastShieldHit = -100;
     public float WeaponRange { get; private set; }
     public bool OutOfAmmo
     {
@@ -150,10 +152,12 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         // Mounts only change when modules are added, detached or destroyed.
         Visual.RefreshHull();
         Weapons.Clear();
+        Interceptors.Clear();
         Fabricators.Clear();
         _buildPower = WeaponRange = 0;
         foreach (var m in Modules)
         {
+            if (m.Definition.Kind == ModuleKind.Interceptor && Mounted(m)) Interceptors.Add(m);
             if (m.Definition.Damage > 0 && Mounted(m))
             {
                 Weapons.Add(m);
@@ -230,6 +234,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
             part.ApplyReplica(hp);
         }
         if (changed) Recalculate();
+        if (state.Shield < Shield) _lastShieldHit = _game.Elapsed;
         Ammo = state.Ammo; Energy = state.Energy; Shield = state.Shield;
         QueueRedraw();
     }
@@ -237,6 +242,8 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     {
         if (_replicaPosition == Vector2.Zero) return;
         float weight = 1 - Mathf.Exp(-delta * 13);
+        foreach (var part in Interceptors)
+            part.AimAngle = Mathf.LerpAngle(part.AimAngle,part.ReplicaAngle,weight);
         foreach (var part in Weapons)
             part.AimAngle = Mathf.LerpAngle(part.AimAngle,part.ReplicaAngle,weight);
         var next = Position.Lerp(_replicaPosition,weight);
@@ -290,6 +297,8 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         if (AmmoCapacity <= 0 || Ammo < cost) return false;
         Ammo -= cost; return true;
     }
+    public bool NeedsAmmo => Ammo < AmmoCapacity;
+    internal void RefillAmmo(float amount) => Ammo = Mathf.Min(AmmoCapacity,Ammo + amount);
     private void TickSupply(float dt)
     {
         Energy = Mathf.Min(EnergyCapacity,Energy + EnergyCapacity / 100 * 16 * dt);
@@ -316,6 +325,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         float dt = (float)delta;
         _routeRetry -= dt; _detourTime -= dt;
         if (!World.IsClear(Position,Radius + 1)) { Position = World.ResolvePenetration(Position,Radius + 4); Velocity = Vector2.Zero; _route.Clear(); _routeRetry = 0; }
+        foreach (var defense in Interceptors) defense.Cooldown -= dt;
         TickSupply(dt);
         if (Order == OrderKind.Attack && AttackTarget is not { Alive: true })
         {
@@ -343,6 +353,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
             Vector2? supply = needsSupply
                 ? _game.World.Bases.Where(b => b.Team == Team && b.Alive).Select(b => (Vector2?)b.Position)
                     .Concat(_game.World.YardsFor(Team).Where(y => y.ReadyForProduction).Select(y => (Vector2?)y.Position))
+                    .Concat(_game.World.RepairDocks.Where(d => d.Team == Team).Select(d => (Vector2?)d.Position))
                     .MinBy(p => p!.Value.DistanceSquaredTo(Position))
                 : null;
             _resupplying = supply.HasValue;
@@ -511,8 +522,9 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         bool pulse = kind is ModuleKind.Blaster or ModuleKind.TwinBlaster;
         if (!Alive || Modules.Count == 0) return aim;
         LastDamaged = _game.Elapsed;
-        if (Shield > 0)
+        if (Shield > 0 && ModuleCatalog.Family(kind) == WeaponFamily.Energy)
         {
+            _lastShieldHit = _game.Elapsed;
             float multiplier = pulse ? 1.6f : 1;
             float absorbed = Mathf.Min(Shield,damage * multiplier); Shield -= absorbed; damage -= absorbed / multiplier;
             var surface = GlobalPosition + (origin - GlobalPosition).Normalized() * ShieldRadius;
@@ -619,9 +631,25 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     {
         if (ShieldCapacity > 0 && Shield > .1f)
         {
-            float hit = _game.Elapsed - LastDamaged < .35f ? 1 : 0;
+            float hit = _game.Elapsed - _lastShieldHit < .35f ? 1 : 0;
             DrawCircle(Vector2.Zero,ShieldRadius,new Color(VisualStyle.Cyan,.025f + hit * .06f));
             DrawArc(Vector2.Zero,ShieldRadius,0,Mathf.Tau,60,new Color(VisualStyle.Cyan,.16f + .25f * Shield / ShieldCapacity + hit * .3f),1.4f,true);
+        }
+        bool low = AmmoCapacity > 0 && Ammo <= AmmoCapacity * .2f || AmmoCapacity == 0 && OutOfAmmo;
+        if (low && Team == _game.LocalTeam)
+        {
+            float scale = 1 / _game.Camera.Zoom.X;
+            DrawSetTransform(Vector2.Zero,-Rotation);
+            var marker = new Vector2(0, -Radius - 14 * scale);
+            var warning = OutOfAmmo ? new Color("ff6953") : new Color("ffcd35");
+            DrawCircle(marker,8 * scale,VisualStyle.Navy);
+            for (int i = -1; i <= 1; i++)
+            {
+                var cartridge = marker + new Vector2(3.5f*i,-4)*scale;
+                DrawRect(new Rect2(cartridge-Vector2.Right*scale,new Vector2(2,7)*scale),warning);
+                DrawRect(new Rect2(cartridge+new Vector2(-1,8)*scale,new Vector2(2,1)*scale),warning);
+            }
+            DrawSetTransform(Vector2.Zero);
         }
         if (!Selected) return;
         var color = ModuleCatalog.ColorFor(Team);
@@ -634,10 +662,12 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         p.Y += 6;
         if (AmmoCapacity > 0)
         {
-            DrawRect(new Rect2(p, new Vector2(Radius * 2, 3)), new Color("594a26"));
+            float height = Mathf.Clamp(4 / _game.Camera.Zoom.X,5,11);
+            DrawRect(new Rect2(p,new Vector2(Radius * 2,height)).Grow(1),VisualStyle.Navy);
+            DrawRect(new Rect2(p,new Vector2(Radius * 2,height)),low ? new Color("ac382b") : new Color("594a26"));
             if (Ammo > 0)
-                DrawRect(new Rect2(p, new Vector2(Radius * 2 * Ammo / AmmoCapacity, 3)), new Color("ffda49"));
-            p.Y += 5;
+                DrawRect(new Rect2(p, new Vector2(Radius * 2 * Ammo / AmmoCapacity,height)), new Color("ffda49"));
+            p.Y += height + 2;
         }
         if (ShieldCapacity > 0) DrawRect(new Rect2(p,new Vector2(Radius * 2 * Shield / ShieldCapacity,2)),VisualStyle.Cyan);
         DrawSetTransform(Vector2.Zero);
