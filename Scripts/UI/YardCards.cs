@@ -158,7 +158,8 @@ public partial class YardCards : VBoxContainer
         _status.Text = selected.Count > 1 ? L.F("T{0} · {1} верф. · в очередях {2}",yard.Tier,selected.Count(y => y.Tier == yard.Tier),selected.Sum(y => y.QueuedShips))
             : !yard.ReadyForProduction ? L.F("Строится ещё {0:0} с",yard.ConstructionRemaining)
             : yard.RepeatPlan != null && item == null ? L.F("∞ Ждём сплав · {0}",yard.RepeatPlan.DisplayName)
-            : item == null ? L.T("Очередь пуста") : L.F("Очередь · {0} · {1:0} с",yard.QueuedShips,Mathf.Max(0,item.Duration - item.Progress));
+            : item == null ? L.T("Очередь пуста") : L.F("Очередь · {0} · {1:0} с",yard.QueuedShips,Mathf.Max(0,item.Duration - item.Progress)/yard.ProductionRate)
+                + (yard.ProductionRate>1 ? $"  ×{yard.ProductionRate:0.##}" : "");
         _status.TooltipText = yard.RepeatPlan == null ? _status.Text : L.F("Повтор · {0}\n{1}",yard.RepeatPlan.DisplayName,_status.Text);
         _progress.Visible = item != null;
         if (item != null) _progress.Value = item.Progress / item.Duration * 100;

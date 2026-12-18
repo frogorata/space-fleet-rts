@@ -8,6 +8,7 @@ public partial class RepairDock : StaticBody2D
     public const float BodyRadius = Installation.CollisionRadius;
     public const float ServiceRadius = 350;
     public const float RepairRate = 80;
+    internal Installation? Structure { get; set; }
     public Team Team { get; private set; }
     public bool Selected { get; set; }
     public ShipController? ActiveShip { get; private set; }

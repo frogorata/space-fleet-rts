@@ -34,66 +34,10 @@ public partial class EnemyAI : Node
         _decision = difficulty switch { 0 => 10, 1 => 7, _ => 5 };
         var world = _game.World;
         var home = world.Bases[(int)_side];
-        var ships = world.Ships.Where(s => s.Team == _side).ToArray();
-        var builders = ships.Where(s => s.CanBuild).ToArray();
-        var yards = world.YardsFor(_side).ToArray();
-        var structures = _game.Strategy.Installations.Where(s => s.Team == _side && s.Alive).ToArray();
-        double money = _game.Economy.Resources(_side);
-        var plans = FleetCatalogue.Defaults();
+        var ships = world.Ships.Where(s => s.Team == _side && s.Alive).ToArray();
         if (!home.Alive) return;
-        var baseProduction = home.Production!;
-        var inward = world.Inward(home.Position);
-        var lateral = inward.Orthogonal();
-        if (builders.Length == 0 && baseProduction.Queue.Count == 0) baseProduction.Enqueue(plans[0]);
-        var builder = builders.FirstOrDefault(b => !_game.Strategy.Busy(b));
-        if (builder != null)
-        {
-            int mines = structures.Count(s => s.Kind == InstallationKind.Mine);
-            var deposit = world.Points.Where(p => !_game.Strategy.Installations.Any(s => s.Kind == InstallationKind.Mine && s.Position.DistanceTo(p.Position) < 80))
-                .OrderBy(p => p.Position.DistanceSquaredTo(home.Position)).FirstOrDefault();
-            int bestTier = yards.Select(y => y.Tier).DefaultIfEmpty(0).Max();
-            if (bestTier == 0)
-            {
-                var kind = InstallationKind.Yard1;
-                var sites = new[] { new Vector2(-210,225),new Vector2(-230,-235),new Vector2(150,270) };
-                foreach (var offset in sites)
-                    if (_game.Strategy.Build(builder,kind,home.Position + inward * -offset.X + lateral * offset.Y) == "") break;
-            }
-            else if (_game.Rules.Mode == MatchMode.Attrition && deposit != null && money > 150 && mines < 3)
-                _game.Strategy.Build(builder,InstallationKind.Mine,deposit.Position);
-            else
-            {
-                var defense = home.Position + inward * 560 + lateral * 230;
-                var dock = home.Position - inward * 30 - lateral * 300;
-                var wreck = _game.Strategy.Wrecks.OrderBy(w => w.Position.DistanceSquaredTo(builder.Position)).FirstOrDefault();
-                if (money > 550 && _game.Elapsed > 125 && !structures.Any(s => s.Kind == InstallationKind.Station))
-                    _game.Strategy.Build(builder,InstallationKind.Station,dock);
-                else if (money > 450 && _game.Elapsed > 90 && !structures.Any(s => s.Kind == InstallationKind.Defense))
-                    _game.Strategy.Build(builder,InstallationKind.Defense,defense);
-                else if (wreck != null && wreck.Position.DistanceTo(builder.Position) < 1200 && world.CanSee(_side,wreck.Position)) _game.Strategy.Salvage(builder,wreck);
-                else if (_game.Rules.Mode == MatchMode.Control && deposit != null && ships.Length == 1) builder.GiveOrder(OrderKind.Move,deposit.Position);
-            }
-        }
-        var upgradeYard = structures.Where(s => s.Yard is { Tier: < 3 } && s.Yard.Queue.Count == 0).MaxBy(s => s.Yard!.Tier);
-        if (upgradeYard?.Yard is { } yardToUpgrade && _built >= 2 && money > (yardToUpgrade.Tier == 1 ? 1050 : 1550))
-            upgradeYard.Improve(yardToUpgrade.Tier == 1 ? InstallationUpgrade.Yard2 : InstallationUpgrade.Yard3);
-        else if (money > 650)
-        {
-            var support = structures.FirstOrDefault(s => s.Kind == InstallationKind.Station && s.Upgrade == InstallationUpgrade.None);
-            var turret = structures.FirstOrDefault(s => s.Kind == InstallationKind.Defense && s.Upgrade == InstallationUpgrade.None);
-            if (support != null) support.Improve(InstallationUpgrade.Repair);
-            else turret?.Improve(difficulty >= 2 ? InstallationUpgrade.Missile : InstallationUpgrade.Cannon);
-        }
-        if (money > 480)
-            structures.FirstOrDefault(s => s.Kind == InstallationKind.Mine && s.Upgrade == InstallationUpgrade.None)
-                ?.Improve(difficulty >= 2 ? InstallationUpgrade.MineOutput : InstallationUpgrade.MineArmor);
-        int fleetTarget = _game.Elapsed < 110 ? 2 : 5 + difficulty * 3 + (int)(_game.Elapsed / 160);
-        var yard = yards.LastOrDefault(y => y.Queue.Count == 0);
-        if (yard != null && ships.Length < fleetTarget + builders.Length && money > (_game.Rules.Mode == MatchMode.Attrition ? 360 : 245))
-        {
-            var pool = plans.Where(p => p.Tier == yard.Tier && p.Modules.Any(m => ModuleCatalog.IsWeapon(m.Kind))).ToArray();
-            if (pool.Length > 0 && yard.Enqueue(pool[_built % pool.Length])) _built++;
-        }
+        var structures = _game.Strategy.Installations.Where(s => s.Team == _side && s.Alive).ToArray();
+        Develop(home,ships,structures,difficulty);
         var repairDock = world.RepairDocks.FirstOrDefault(d => d.Team == _side);
         if (repairDock != null)
             foreach (var ship in ships.Where(s => !s.CanBuild && s.Order != OrderKind.Repair && s.Hp < s.InitialHp * .55f))
@@ -104,6 +48,16 @@ public partial class EnemyAI : Node
         var fleet = ships.Where(s => !s.CanBuild && s.HasWeapons && s.Order == OrderKind.Idle).ToList();
         var threat = world.Nearby(home.Position,1400).FirstOrDefault(s => !world.Allied(s.Team,_side));
         if (threat != null) { FleetOrders.Issue(fleet,OrderKind.Attack,threat.Position,threat); return; }
+        foreach (var mine in structures.Where(s => s.Kind == InstallationKind.Mine).OrderByDescending(s => s.UnderFire))
+        {
+            if (fleet.Count == 0) break;
+            var raider = world.Nearby(mine.Position,820).Where(s => s.Alive && !world.Allied(s.Team,_side))
+                .MinBy(s => s.Position.DistanceSquaredTo(mine.Position));
+            if (raider == null) continue;
+            var escorts = fleet.OrderBy(s => s.Position.DistanceSquaredTo(mine.Position)).Take(2).ToArray();
+            FleetOrders.Issue(escorts,OrderKind.Attack,raider.Position,raider);
+            foreach (var escort in escorts) fleet.Remove(escort);
+        }
         if (_game.Rules.Mode == MatchMode.Control && fleet.Count > 0)
         {
             foreach (var point in world.Points.Where(p => !world.Allied(p.Owner,_side))
@@ -125,6 +79,172 @@ public partial class EnemyAI : Node
             FleetOrders.Issue(fleet,OrderKind.AttackMove,at);
         }
     }
+    private readonly Blueprint[] _plans = FleetCatalogue.Defaults();
+
+    // Pick sites before paying for ships or research. Builders spend gradually, so keep
+    // the unfinished part of the construction budget available until the work is done.
+    private void Develop(BaseStation home,ShipController[] ships,Installation[] structures,int difficulty)
+    {
+        var world = _game.World;
+        var strategy = _game.Strategy;
+        var builders = ships.Where(s => s.CanBuild).ToArray();
+        var idle = builders.Where(b => !strategy.Busy(b)).ToList();
+        var sites = strategy.AlliedSites(_side).ToArray();
+        var ours = sites.Where(p => p.Owner == _side).ToArray();
+        var mines = structures.Where(s => s.Kind == InstallationKind.Mine).ToArray();
+        var yard = structures.FirstOrDefault(s => s.Yard != null);
+        var guns = structures.Where(s => s.Kind == InstallationKind.Defense).ToArray();
+        var inward = world.Inward(home.Position);
+        bool mining = _game.Rules.Mode == MatchMode.Attrition;
+        double reserved = ours.Where(p => p.Active).Sum(p => p.Remaining);
+        double Available() => _game.Economy.Resources(_side) - reserved;
+
+        var production = home.Production!;
+        if (builders.Length == 0)
+        {
+            if (production.Queue.Count == 0) production.Enqueue(_plans[0]);
+            return;
+        }
+
+        // Resume abandoned work after losing a builder. Never duplicate a teammate's plan.
+        foreach (var site in ours.Where(p => !p.Active).OrderByDescending(p => p.Kind == InstallationKind.Mine))
+        {
+            var helper = idle.MinBy(b => b.Position.DistanceSquaredTo(site.At));
+            if (helper == null) break;
+            if (strategy.Assist(_side,new[]{helper},site.Id,false) == "")
+            {
+                reserved += site.Remaining;
+                idle.Remove(helper);
+            }
+        }
+        var planned = sites.Select(p => p.At).ToList();
+        bool Place(InstallationKind kind,Vector2 at)
+        {
+            if (idle.Count == 0 || planned.Any(p => p.DistanceSquaredTo(at) < 150*150)) return false;
+            var builder = idle.MinBy(b => b.Position.DistanceSquaredTo(at))!;
+            if (strategy.Build(builder,kind,at) != "") return false;
+            planned.Add(at);
+            idle.Remove(builder);
+            reserved += StrategicEconomy.Price(kind);
+            return true;
+        }
+        bool PlaceAround(InstallationKind kind,Vector2 origin,Vector2 direction,float distance)
+        {
+            if (idle.Count == 0) return false;
+            for (int i=0;i<16;i++)
+            {
+                int turn = (i+1)/2 * (i%2 == 0 ? -1 : 1);
+                var at = origin + direction.Rotated(turn*Mathf.Tau/16)*distance;
+                if (kind == InstallationKind.Defense && !Navigation.Clear(world,at,origin,0)) continue;
+                if (Place(kind,at)) return true;
+            }
+            return false;
+        }
+        bool Expand()
+        {
+            if (idle.Count == 0) return false;
+            foreach (var point in world.Points.OrderBy(p => p.Position.DistanceSquaredTo(home.Position)))
+            {
+                if (world.Installations.Any(s => s.Kind == InstallationKind.Mine && s.Position.DistanceTo(point.Position)<80)) continue;
+                if (world.CanSee(_side,point.Position) && world.Nearby(point.Position,600)
+                    .Any(s => s.Alive && !world.Allied(_side,s.Team) && s.HasWeapons)) continue;
+                if (Place(InstallationKind.Mine,point.Position)) return true;
+            }
+            return false;
+        }
+
+        bool opening = mining && mines.Length == 0;
+        bool claiming = ours.Any(p => p.Kind == InstallationKind.Mine);
+        if (opening && !claiming) claiming = Expand();
+        // Keep a second builder at home while the first one travels to the deposit.
+        // On maps with fewer deposits than players, a blocked opening must not freeze production.
+        if (mining && builders.Length == 1 && production.Queue.Count == 0 &&
+            (claiming || mines.Length > 0) && Available() >= _plans[0].Stats().Cost)
+            production.Enqueue(_plans[0]);
+        // The first extractor pays back its output upgrade quickly, even while the yard is building.
+        if (yard == null && mines.Length == 1 && difficulty >= 2 && Basic(mines[0]) && !mines[0].UnderFire)
+            Upgrade(mines[0],InstallationUpgrade.MineOutput,0);
+        if (yard == null)
+        {
+            if (opening && claiming && _game.Elapsed < 80) return;
+            if (!ours.Any(p => p.Kind == InstallationKind.Yard1))
+                PlaceAround(InstallationKind.Yard1,home.Position,inward.Rotated(.8f),320);
+            return;
+        }
+
+        bool Guarded(Vector2 at,float radius) =>
+            guns.Any(g => g.Position.DistanceTo(at) <= Mathf.Min(radius,g.FireRange) && Navigation.Clear(world,g.Position,at,0)) ||
+            ours.Any(p => p.Kind == InstallationKind.Defense && p.At.DistanceTo(at) <= radius);
+        bool baseCovered = Guarded(home.Position,540);
+        bool needFleet = !ships.Any(s => !s.CanBuild && s.HasWeapons);
+        // Control has no mines. Get a capture ship out before committing to static defenses.
+        if ((mining || !needFleet) && !baseCovered)
+            PlaceAround(InstallationKind.Defense,home.Position,inward.Rotated(-.46f),375);
+        foreach (var mine in mines.OrderByDescending(m => m.UnderFire))
+        {
+            if (idle.Count == 0 || Guarded(mine.Position,450)) continue;
+            var forward = world.Inward(mine.Position);
+            if (forward.IsZeroApprox()) forward = inward;
+            // Keep the gun outside the blast of an output mine but within firing range.
+            float distance = difficulty >= 2 ? Installation.BlastRadius + 25 : 245;
+            PlaceAround(InstallationKind.Defense,mine.Position,forward,distance);
+        }
+        int limit = difficulty switch { 0 => 2, 1 => 3, _ => 4 };
+        if (mining && !opening && !claiming && mines.Length < limit &&
+            Available() >= StrategicEconomy.Price(InstallationKind.Mine)) Expand();
+
+        if (difficulty >= 2 && baseCovered && _built >= 1 && Available() > 400 &&
+            guns.Count(g => g.Position.DistanceTo(home.Position)<=540) < 2 &&
+            !ours.Any(p => p.Kind == InstallationKind.Defense && p.At.DistanceTo(home.Position)<=540))
+            PlaceAround(InstallationKind.Defense,home.Position,inward.Rotated(.46f),375);
+        if (_game.Elapsed > 125 && Available() > 550 && !structures.Any(s => s.Kind == InstallationKind.Station) &&
+            !ours.Any(p => p.Kind == InstallationKind.Station))
+            PlaceAround(InstallationKind.Station,home.Position,inward.Orthogonal(),300);
+
+        foreach (var builder in idle)
+        {
+            var damaged = structures.Where(s => s.NeedsRepair && !s.UnderFire && s.Position.DistanceTo(builder.Position)<1000)
+                .MinBy(s => s.Position.DistanceSquaredTo(builder.Position));
+            if (damaged != null && Available()>100)
+            {
+                strategy.Repair(new[]{builder},damaged,false);
+                continue;
+            }
+            var wreck = strategy.Wrecks.Where(w => w.Position.DistanceTo(builder.Position)<1200 && world.CanSee(_side,w.Position))
+                .MinBy(w => w.Position.DistanceSquaredTo(builder.Position));
+            if (wreck != null) strategy.Salvage(builder,wreck);
+            else if (!mining && ships.Length == 1 && builder.Order == OrderKind.Idle &&
+                world.Points.Where(p => !world.Allied(p.Owner,_side)).MinBy(p => p.Position.DistanceSquaredTo(home.Position)) is { } point)
+                builder.GiveOrder(OrderKind.Move,point.Position);
+        }
+
+        void Upgrade(Installation? building,InstallationUpgrade next,int reserve)
+        {
+            if (building == null || building.Pending != null) return;
+            var option = InstallationUpgrades.For(building.Kind).First(o => o.Id == next);
+            if (Available() >= option.Cost + reserve) building.Improve(next);
+        }
+        bool Basic(Installation s) => s.Pending == null && s.Upgrade == InstallationUpgrade.None;
+        var fresh = mines.FirstOrDefault(Basic);
+        if (fresh != null && (!needFleet || difficulty >= 2))
+            Upgrade(fresh,difficulty >= 2 && !fresh.UnderFire ? InstallationUpgrade.MineOutput : InstallationUpgrade.MineArmor,0);
+        var factory = yard.Yard!;
+        if (!needFleet)
+        {
+            Upgrade(structures.FirstOrDefault(s => s.Kind == InstallationKind.Station && Basic(s)),InstallationUpgrade.Repair,180);
+            Upgrade(guns.Where(Basic).OrderByDescending(g => g.UnderFire).FirstOrDefault(),
+                difficulty >= 2 ? InstallationUpgrade.Missile : InstallationUpgrade.Cannon,180);
+            if (_built >= 2 && factory.Queue.Count == 0 && factory.Tier < 3)
+                Upgrade(yard,factory.Tier == 1 ? InstallationUpgrade.Yard2 : InstallationUpgrade.Yard3,400);
+        }
+        int fleetTarget = _game.Elapsed < 110 ? 2 : 5 + difficulty * 3 + (int)(_game.Elapsed / 160);
+        if (factory.Queue.Count != 0 || ships.Length-builders.Length >= fleetTarget) return;
+        var pool = _plans.Where(p => p.Tier == factory.Tier && p.Modules.Any(m => ModuleCatalog.IsWeapon(m.Kind))).ToArray();
+        if (pool.Length == 0) return;
+        var design = pool[_built % pool.Length];
+        if (Available() >= design.Stats().Cost && factory.Enqueue(design)) _built++;
+    }
+
     private void Produce()
     {
         var own = _game.World.Ships.Where(s => s.Team == Team.Enemy).ToArray();

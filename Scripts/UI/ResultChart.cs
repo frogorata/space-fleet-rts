@@ -26,6 +26,9 @@ public partial class ResultChart : Control
 
     public static string Clock(float seconds) => $"{(int)seconds/60:00}:{(int)seconds%60:00}";
     public static void Populate(VBoxContainer body,GameManager game)
+        => Populate(body,MatchArchive.Capture(game));
+
+    public static void Populate(VBoxContainer body,MatchArchive match)
     {
         var tabs = UiKit.Row(8);
         body.AddChild(tabs);
@@ -33,15 +36,14 @@ public partial class ResultChart : Control
         {
             Name = "MatchChart",CustomMinimumSize = new Vector2(0,310),
             MouseDefaultCursorShape = CursorShape.Cross,
-            _report = game.Report, _local = (int)game.LocalTeam,
-            _names = Enumerable.Range(0,game.Rules.PositionCount)
-                .Select(i => game.Rules.PositionName(i) + (i == (int)game.LocalTeam ? L.T(" · вы") : game.Network.IsBot((Team)i) ? L.T(" · ИИ") : "")).ToArray(),
+            _report = match.Report, _local = match.Local,
+            _names = match.Slots.Select((slot,i) => slot + (i == match.Local ? L.T(" · вы") : match.Bots[i] ? L.T(" · ИИ") : "")).ToArray(),
             _note = UiKit.Label("",13,UiKit.Muted)
         };
         for (int i=0;i<Titles.Length;i++)
         {
             int metric = i;
-            float value = game.Report.Final.Sides[chart._local].Metric(i);
+            float value = match.Report.Final.Sides[chart._local].Metric(i);
             string unit = i == 0 ? L.T("спл./с") : L.T("спл.");
             var tab = UiKit.Button($"{L.T(Titles[i])}\n{value:N0} {unit}",() => chart.SelectMetric(metric));
             tab.Name = $"ResultMetric{i}";

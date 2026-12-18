@@ -26,6 +26,8 @@ public sealed class MatchReport
         var sides = new Totals[count];
         var fleet = new float[count];
         var buildings = new float[count];
+        foreach (var home in game.World.Bases)
+            if (home.Alive && home.Tier == 2) buildings[(int)home.Team] += BaseStation.UpgradeCost * home.Hp / home.MaxHp;
         foreach (var ship in game.World.Ships)
             if (ship.Alive)
                 foreach (var part in ship.Modules)

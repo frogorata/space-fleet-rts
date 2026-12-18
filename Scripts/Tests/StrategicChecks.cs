@@ -36,6 +36,13 @@ public partial class StrategicChecks : Node
         return station.Upgrade == next;
     }
 
+    private static bool Revert(Installation station)
+    {
+        if (!station.Rollback()) return false;
+        station.AdvanceUpgrade(station.UpgradeRemaining);
+        return station.Pending==null;
+    }
+
     public async void Run(GameManager game)
     {
         _game = game;
@@ -87,7 +94,13 @@ public partial class StrategicChecks : Node
             Check(copy != null && copy.Modules.Select(m => (m.Kind,m.Rotation)).SequenceEqual(plans[4].Modules.Select(m => (m.Kind,m.Rotation))),
                 "armor shape and rotation survive serialization");
             foreach (var plan in plans)
+            {
                 Check(plan.ValidateStrategic() == "" && plan.SupplyWarning() == "",$"{plan.Name}: {plan.ValidateStrategic()} {plan.SupplyWarning()}");
+                var parts = YardAssembly.BuildOrder(plan);
+                Check(parts.Length == plan.Modules.Count && ModuleCatalog.IsHull(parts[0].Kind) &&
+                    parts.Distinct().Count() == parts.Length && parts.Select((p,i) => i == 0 || parts.Take(i).Any(p.Touches)).All(ok => ok),
+                    $"{plan.Name}: each assembly step adds one attached module");
+            }
             Check(Enumerable.Range(1,3).All(t => FleetCatalogue.ForTier(game.Library,t).Length == MatchRules.Slots(t)),"production has 4 / 4 / 2 slots");
             var bad = plans.First(p => p.Tier == 2).Copy(); bad.Tier = 1;
             Check(bad.ValidateStrategic() != "" && !game.Home.Production!.Enqueue(plans.First(p => p.Tier == 2)),"tier limits and restricted base production are enforced");
@@ -134,6 +147,7 @@ public partial class StrategicChecks : Node
             game.Economy.Refund(Team.Player,8000);
             var yardStation = game.Strategy.Spawn(InstallationKind.Yard1,Team.Player,game.Home.Position + new Vector2(245,210));
             var yard = yardStation.Yard!;
+            float firstScale = yard.DockScale;
             var savedResources = game.Economy.Resources(Team.Player);
             game.Economy.ApplySideResources(Team.Player,0);
             game.Network.RepeatProduction(new[] { yard },plans[1]);
@@ -143,6 +157,7 @@ public partial class StrategicChecks : Node
             game.Economy.Refund(Team.Player,2 * price);
             yard._PhysicsProcess(.01);
             Check(yard.QueuedShips == 1 && game.Economy.Resources(Team.Player) == price,"repeat pays for one ship at a time");
+            Check(yard.IsProcessing(),"paid order starts assembly");
             yard._PhysicsProcess(yard.Queue[0].Duration);
             yard._PhysicsProcess(.01);
             Check(yard.ProducedCount == 1 && yard.QueuedShips == 1 && game.Economy.Resources(Team.Player) == 0,
@@ -150,16 +165,37 @@ public partial class StrategicChecks : Node
             game.Network.RepeatProduction(new[] { yard },null);
             Check(yard.RepeatPlan == null && yard.QueuedShips == 1,"disabling repeat preserves the paid order");
             yard.CancelProduction();
+            Check(!yard.IsProcessing(),"cancelling the last order stops assembly");
             game.Economy.ApplySideResources(Team.Player,savedResources);
             var rally = yard.RallyPoint;
             Check(yard.Enqueue(plans[1],2) && !yardStation.Improve(InstallationUpgrade.Yard3) &&
                 Finish(yardStation,InstallationUpgrade.Yard2) && yard.Tier == 2 && yard.Queue.Single().Count == 2,
                 "selecting a yard upgrades it in place and preserves existing production");
+            float secondScale = yard.DockScale;
             Check(Finish(yardStation,InstallationUpgrade.Yard3) && yard.Tier == 3 && yard.RallyPoint == rally,
                 "yard progresses to T3 and keeps its rally point");
+            Check(firstScale < secondScale && secondScale < yard.DockScale && yard.ContainsPoint(yard.Position + Vector2.Right*85),
+                "larger docks can be selected at the outer rail");
+            Check(game.World.FindSpawn(yard,plans[9],out var launch) &&
+                launch.DistanceTo(yard.Position) >= yard.Clearance + plans[9].Radius,
+                "a heavy ship launches outside the T3 dock");
             var beforeRollback = game.Economy.Resources(Team.Player);
-            Check(yardStation.Rollback() && yard.Tier == 2 && game.Economy.Resources(Team.Player) == beforeRollback + 575,
+            Check(yardStation.Rollback() && yardStation.RollingBack && yard.Tier==3 &&
+                game.Economy.Resources(Team.Player)==beforeRollback,"no early refund or tier loss");
+            yardStation.AdvanceUpgrade(.5f);
+            Check(yardStation.CancelUpgrade(InstallationUpgrade.Yard3) && game.Economy.Resources(Team.Player)==beforeRollback,
+                "rollback cancellation keeps the tier and cannot create alloy");
+            Check(Revert(yardStation) && yard.Tier == 2 && game.Economy.Resources(Team.Player) == beforeRollback + 575,
                 "yard rollback goes back one tier and refunds half of its cost");
+            builder.Position=yard.Position+Vector2.Right*140;
+            game.InputController.Select(new[]{builder});
+            game.InputController.Command(yard.Position,false);
+            game.Strategy.AdvanceConstruction(.1f);
+            float previous=yard.Queue[0].Progress;
+            yard._PhysicsProcess(.05);
+            Check(yard.ProductionRate==1.5f && Mathf.IsEqualApprox(yard.Queue[0].Progress-previous,.075f),
+                "a builder accelerates the working yard");
+            game.Strategy.Cancel(builder);
             var batteryTest = game.World.SpawnShip(Team.Player,plans[1],game.Home.Position + new Vector2(700,0));
             batteryTest.Modules.First(m => m.Placement.Kind == ModuleKind.Battery).Damage(5000);
             Check(!batteryTest.Alive,"loss of the last battery leaves a wreck");
@@ -208,8 +244,10 @@ public partial class StrategicChecks : Node
                 "dock priority switches to the right-clicked turret and spends alloy");
             var neighbor = game.Strategy.Spawn(InstallationKind.Station,Team.Player,site + Vector2.Left * 240);
             neighbor.Hp -= 80;
+            neighbor.Skin.Strike(Vector2.Right,1,neighbor.Hp/neighbor.MaxHp);
             for (int i=0;i<10;i++) station.Dock._PhysicsProcess(.25);
             Check(!turretRepair.NeedsRepair && !neighbor.NeedsRepair,"station automatically repairs nearby structures");
+            Check(neighbor.Skin.Marks==0,"a fully repaired station has intact plating");
             station.Hp -= 150;
             station.Dock._PhysicsProcess(.25);
             Check(station.Hp == station.MaxHp-150,"repair station cannot heal itself");
@@ -225,11 +263,14 @@ public partial class StrategicChecks : Node
             game.Strategy.AdvanceConstruction(.5f);
             Check(!turretRepair.NeedsRepair && !game.Strategy.Busy(builder),"repair finishes and advances the queue");
             turretRepair.ReceiveHit(100,site,site);
+            Check((turretRepair.Skin.Marks&15)==4 && MatchSnapshot.Read(game,Team.Player).Stations
+                .Single(x=>x.Id==turretRepair.Serial).Marks==turretRepair.Skin.Marks,
+                "structure impact side is included in the guest snapshot");
             Check(turretRepair.RepairStep(30) == 0,"recent hits pause building repairs");
             game.Strategy.Remove(turretRepair);
             game.Strategy.Remove(neighbor);
             game.InputController.TrySelectStructure(site);
-            Check(station.Rollback() && station.Dock!.Tier == 1 && station.Rollback() && station.Dock == null &&
+            Check(Revert(station) && station.Dock!.Tier == 1 && Revert(station) && station.Dock == null &&
                 Finish(station,InstallationUpgrade.Shield) && Finish(station,InstallationUpgrade.Shield2),
                 "rollback releases the branch and allows the shield path up to T2");
             var inside = station.Position + Vector2.Left * 250;
@@ -264,7 +305,7 @@ public partial class StrategicChecks : Node
             {
                 game.Economy.Refund(Team.Player,1500);
                 Check(!turret.Improve(second) && Finish(turret,first) && Finish(turret,second) &&
-                    turret.Rollback() && turret.Upgrade == first && turret.Rollback(),"turret branch validates parent tiers and rolls back step by step");
+                    Revert(turret) && turret.Upgrade == first && Revert(turret),"turret branch validates parent tiers and rolls back step by step");
             }
             var gun = game.Strategy.Spawn(InstallationKind.Defense,Team.Player,game.Home.Position + Vector2.Up * 700);
             var distant = game.Strategy.Spawn(InstallationKind.Station,Team.Enemy,gun.Position + Vector2.Down * 1400);
@@ -276,6 +317,22 @@ public partial class StrategicChecks : Node
             gun._PhysicsProcess(.1);
             Check(distant.Hp == distant.MaxHp - 145,"T2 artillery hits beyond missile turret range");
             game.Strategy.Remove(distant);
+            var closer=game.Strategy.Spawn(InstallationKind.Station,Team.Enemy,gun.Position+Vector2.Right*180);
+            var further=game.Strategy.Spawn(InstallationKind.Station,Team.Enemy,gun.Position+Vector2.Down*260);
+            game.InputController.SelectStructures(new[]{gun});
+            foreach (var target in new[]{further,closer})
+            {
+                using var order = new InputEventMouseButton { ButtonIndex=MouseButton.Right,Pressed=true,
+                    ShiftPressed=target==closer,Position=game.World.GetCanvasTransform()*target.Position };
+                game.InputController._UnhandledInput(order);
+            }
+            gun._PhysicsProcess(4);
+            Check(gun.FireRange==1550 && gun.FireOrders()?.Length==4 && further.Hp<further.MaxHp && closer.Hp==closer.MaxHp,
+                "artillery prioritizes ordered targets over the nearest enemy");
+            further.ReceiveHit(1000,gun.Position,further.Position);
+            gun._PhysicsProcess(4);
+            Check(closer.Hp<closer.MaxHp && gun.FireOrders()?.Length==2,"turret advances to the next live target");
+            game.Strategy.Remove(closer);
             game.Strategy.Remove(gun);
             builder.Position = station.Position + Vector2.Right * 130;
             var input = game.InputController;
@@ -297,10 +354,97 @@ public partial class StrategicChecks : Node
             var balance = game.Economy.Resources(Team.Player);
             Check(fields[0].CancelUpgrade(InstallationUpgrade.Shield) && game.Economy.Resources(Team.Player) == balance + 225 &&
                 fields[3].Improve(InstallationUpgrade.Shield),"cancel refunds unused work and frees field coverage");
+            game.Economy.Refund(Team.Player,5000);
+            patient = game.World.SpawnShip(Team.Player,plans[1],game.Home.Position + new Vector2(400,700));
+            patient.Modules.First().Damage(10);
+            builder.Position = patient.Position + Vector2.Right * 145;
+            input.Select(new[] { builder });
+            input.Command(patient.Position,false);
+            var funds = game.Economy.Resources(Team.Player);
+            game.Strategy.AdvanceConstruction(.5f);
+            Check(!patient.NeedsRepair && !game.Strategy.Busy(builder) && game.Economy.Resources(Team.Player)<funds,
+                "right-click a damaged ship to repair it for alloy");
+            var home = game.Home;
+            hp = home.MaxHp;
+            game.Economy.ApplySideResources(Team.Player,9999);
+            game.Network.Headquarters(home);
+            Check(home.Remaining==0 && game.Economy.Resources(Team.Player)==9999,"HQ requires the full 10000 alloy");
+            game.Economy.Refund(Team.Player,1);
+            game.Network.Headquarters(home);
+            Check(game.Economy.Resources(Team.Player)==0,"T2 HQ costs exactly 10000 alloy");
+            home.TickDefense(17);
+            Check(home.Tier==1 && home.Remaining==1,"HQ defenses wait for upgrade completion");
+            home.TickDefense(1);
+            Check(home.Tier==2 && home.MaxHp==hp*1.5f && home.Radius==100,"T2 HQ is larger and stronger");
+            var attacker = game.Strategy.Spawn(InstallationKind.Station,Team.Enemy,home.Position+Vector2.Right*310);
+            home.TickDefense(1);
+            Check(attacker.Hp==attacker.MaxHp-38-2*14,"upgraded HQ fires its main gun and both auxiliary weapons");
+            game.Strategy.Remove(attacker);
+            game.Network.Headquarters(home);
+            funds = game.Economy.Resources(Team.Player);
+            home.TickDefense(9);
+            Check(home.Tier==1 && home.MaxHp==hp && game.Economy.Resources(Team.Player)==funds+5000,"HQ timed refund");
             GD.Print($"ALL {_passed} ATTRITION CHECKS PASSED");
             game.StartMatch(game.Rules with { Mode = MatchMode.Control });
         }
         catch (Exception ex) { GD.PushError(ex.ToString()); game.QuitGame(1); }
+    }
+
+    public async void RunOpening(GameManager game)
+    {
+        _game = game;
+        try
+        {
+            Engine.TimeScale = 8;
+            var home = game.World.Bases[(int)Team.Enemy];
+            var sites = game.Strategy.Installations;
+            var seen = new System.Collections.Generic.HashSet<int>();
+            bool mining = game.Rules.Mining;
+            bool blocked = OS.GetCmdlineUserArgs().Contains("--occupied");
+            if (blocked)
+                foreach (var point in game.World.Points)
+                    game.Strategy.Spawn(InstallationKind.Mine,Team.Player,point.Position);
+            bool mineFirst = mining && !blocked;
+            GD.Print($"AI map={game.Level.Id} difficulty={game.Difficulty} mode={game.Rules.Mode}");
+            await Wait(12,() => game.Strategy.ConstructionPlan(Team.Enemy).Any(p => p.Owned));
+            Check(game.Strategy.ConstructionPlan(Team.Enemy).First(p => p.Owned).Kind ==
+                (mineFirst ? InstallationKind.Mine : InstallationKind.Yard1),"AI opening matches resource rules");
+            bool testRebuild = mineFirst && game.Level.Id == 1;
+            while (game.Elapsed < (testRebuild ? 135 : 255) && !game.Finished)
+            {
+                foreach (var s in sites.Where(s => s.Team==Team.Enemy && seen.Add(s.Serial)))
+                    GD.Print($"AI t={game.Elapsed:0} {s.Kind} at {s.Position} income={game.Economy.Income(Team.Enemy):0.0}");
+                await Advance(1);
+            }
+            var built = sites.Where(s=>s.Team==Team.Enemy && s.Alive).ToArray();
+            var mines = built.Where(s=>s.Kind==InstallationKind.Mine).ToArray();
+            var guns = built.Where(s=>s.Kind==InstallationKind.Defense).ToArray();
+            Check(built.Length>=2 && built[0].Kind==(mineFirst ? InstallationKind.Mine : InstallationKind.Yard1) &&
+                (!mineFirst || built[1].Yard!=null),"AI completes the mine before the yard where mining is possible");
+            Check(guns.Any(g => g.Position.DistanceTo(home.Position) <= 540),"AI protects HQ");
+            Check(game.World.Ships.Any(s=>s.Team==Team.Enemy && s.HasWeapons),"AI produces armed ships");
+            if (mineFirst)
+            {
+                Check(mines.Length>=2 && mines.Any(m=>m.Income>9),"AI expands and upgrades income");
+                Check(mines.All(m=>guns.Any(g=>g.Position.DistanceTo(m.Position)<=g.FireRange && Navigation.Clear(game.World,g.Position,m.Position,0) &&
+                    (m.Upgrade!=InstallationUpgrade.MineOutput || g.Position.DistanceTo(m.Position)>Installation.BlastRadius))),
+                    "AI defends every deposit and keeps turrets outside the blast");
+                if (testRebuild)
+                {
+                    var lost = guns.MinBy(g => g.Position.DistanceSquaredTo(mines[0].Position))!;
+                    var at = lost.Position;
+                    game.Strategy.Remove(lost);
+                    await Advance(85);
+                    GD.Print($"AI after turret loss t={game.Elapsed:0} finished={game.Finished}, builders={game.World.Ships.Count(s=>s.Team==Team.Enemy && s.CanBuild)}");
+                    Check(sites.Any(g => g.Team==Team.Enemy && g.Kind==InstallationKind.Defense &&
+                        g.Position.DistanceTo(at)<50),"AI replaces a destroyed mine defense");
+                }
+            }
+            else Check(mines.Length==0,"AI skips unavailable mines");
+            GD.Print($"ALL {_passed} AI OPENING CHECKS PASSED");
+            game.QuitGame();
+        }
+        catch(Exception ex) { GD.PushError(ex.ToString()); game.QuitGame(1); }
     }
 
     public async void NetworkTest(GameManager game,string[] args)
@@ -360,10 +504,14 @@ public partial class StrategicChecks : Node
                         var cannon = heavy.Weapons.Single(m=>m.Definition.Kind==ModuleKind.Artillery);
                         Check(heavy.Design.ValidateStrategic()=="" && cannon.HitBox.Size==Vector2.One*36 &&
                             Mathf.Abs(Mathf.AngleDifference(cannon.ReplicaAngle,1.3f))<.015f,"guest receives heavy ship, footprint and heading");
+                        Check((cannon.Skin.Marks&255)==(6<<4|8) &&
+                            game.Strategy.Installations.Any(i=>i.Team==game.LocalTeam && i.Yard!=null && (i.Skin.Marks&15)==12),
+                            "guest sees the same left impact on the gun and top impact on the yard");
                     }
                     network.Produce(yard,FleetCatalogue.Defaults()[1],3);
                     await Wait(8,() => yard.Queue.Count > 0);
                     Check(yard.Queue[0].Blueprint.Name == "Перехватчик" && yard.Queue[0].Count == 3,"client sees its grouped production order");
+                    Check(yard.IsProcessing() && !yard.IsPhysicsProcessing(),"guest animates assembly without simulating production");
                     if (!coop)
                     {
                         var stations = game.Strategy.Installations.Where(s => s.Team == game.LocalTeam && s.Yard != null).ToArray();
@@ -380,13 +528,21 @@ public partial class StrategicChecks : Node
                         network.RepeatProduction(new[] { yard },null);
                         await Wait(4,() => yard.RepeatPlan == null);
                         network.Upgrade(stations,InstallationUpgrade.Yard2);
+                        network.Headquarters(game.Home);
+                        var patient = game.World.Ships.Single(s=>s.Team==game.LocalTeam && s.Design.Tier==3);
+                        network.RepairShip(new[] {ship},patient,false);
+                        network.AssistProduction(new[] {ship},stations.Single(s=>s.Yard==yard),true);
                         await Wait(4,() => stations.All(s => s.Pending != null));
                         Check(stations.All(s => s.UpgradeRemaining > 0 && s.Yard!.Tier == 1),"client sees both upgrade timers before tier changes");
+                        await Wait(13,() => yard.ProductionRate>1);
+                        Check(!patient.NeedsRepair && yard.ProductionRate==1.5f,"guest sees the ship repaired before the queued yard assist");
                         await Wait(18,() => stations.All(s => s.Yard!.Tier == 2));
                         Check(yard.Queue.Count > 0 && stations.All(s => s.Upgrade == InstallationUpgrade.Yard2),"client receives both upgraded yards and keeps production");
                         network.Rollback(stations,InstallationUpgrade.Yard2);
-                        await Wait(4,() => stations.All(s => s.Yard!.Tier == 1));
+                        await Wait(12,() => stations.All(s => s.Yard!.Tier == 1));
                         Check(stations.All(s => s.Upgrade == InstallationUpgrade.None),"client receives a group rollback");
+                        await Wait(5,() => game.Home.Tier==2);
+                        Check(game.Home.Tier==2 && game.Home.MaxHp==game.Level.BaseHp*1.5f,"client sees its upgraded HQ");
                     }
                 }
                 if (!teams && !coop)
@@ -398,6 +554,10 @@ public partial class StrategicChecks : Node
                     Check(yard.RallyPoint.DistanceTo(rally) < .1f,"client rally point is synchronized");
                     await Wait(5,() => game.Strategy.Installations.Any(s => s.Team != game.LocalTeam && s.Kind == InstallationKind.Mine));
                     var mine = game.Strategy.Installations.First(s => s.Team != game.LocalTeam && s.Kind == InstallationKind.Mine);
+                    var turret = game.Strategy.Installations.Single(s=>s.Team==game.LocalTeam && s.Kind==InstallationKind.Defense);
+                    network.TurretOrder(new[]{turret},mine,false);
+                    await Wait(3,() => turret.FireOrders()?.Length==2);
+                    Check(turret.FireOrders()![0]==mine.Position.X,"guest receives the turret target marker");
                     network.Order(new[] { ship },OrderKind.Move,mine.Position);
                     await Wait(4,() => ship.RouteMarkers().Any(m => m.Attack && m.Position == mine.Position));
                     Check(ship.Order == OrderKind.Attack,"client sees the authoritative attack marker");
@@ -437,18 +597,21 @@ public partial class StrategicChecks : Node
                     var side = coop ? Team.Player : Team.Enemy;
                     var basePosition = game.World.Bases[(int)side].Position;
                     game.Strategy.Spawn(InstallationKind.Yard1,side,basePosition + new Vector2(side == Team.Enemy ? -220 : 220,-320));
-                    if (!coop) game.Strategy.Spawn(InstallationKind.Yard1,side,basePosition + new Vector2(-600,-320));
                     if (!coop)
                     {
+                        var second=game.Strategy.Spawn(InstallationKind.Yard1,side,basePosition + new Vector2(-600,-320));
+                        second.ReceiveHit(80,second.Position+Vector2.Up*180,second.Position);
                         var support = game.Strategy.Spawn(InstallationKind.Station,side,basePosition + new Vector2(-950,710));
                         Finish(support,InstallationUpgrade.Repair);
                         var laser = game.Strategy.Spawn(InstallationKind.Interceptor,side,basePosition + new Vector2(-1190,710));
                         laser.TryIntercept(laser.Position + Vector2.Right * 40);
                         laser.SetPhysicsProcess(false);
                         var heavy=game.World.SpawnShip(side,FleetCatalogue.Defaults()[8],basePosition+Vector2.Down*800);
-                        heavy.Weapons.Single(m=>m.Definition.Kind==ModuleKind.Artillery).AimAngle=1.3f;
+                        var gun=heavy.Weapons.Single(m=>m.Definition.Kind==ModuleKind.Artillery);
+                        gun.AimAngle=1.3f;
+                        gun.Damage(gun.Hp*.4f,Vector2.Left);
                     }
-                    game.Economy.Refund(side,3000);
+                    game.Economy.Refund(side,3300+BaseStation.UpgradeCost);
                 }
                 await Wait(15,() => game.World.Ships.Any(s => s.Order == OrderKind.Move && (coop || teams || s.Team == Team.Enemy)));
                 Check(network.Connected == (teams ? 4 : 2),"all required seats are connected");
@@ -459,15 +622,16 @@ public partial class StrategicChecks : Node
                     network.Alert(Team.Enemy,TacticalEvent.Battle,home,"Сетевой тест");
                     var yard = game.World.YardsFor(Team.Enemy).First();
                     await Wait(20,() => yard.Tier == 2);
-                    await Wait(6,() => yard.Tier == 1);
+                    await Wait(12,() => yard.Tier == 1);
                     // Spawn the target after the timed upgrade so base fire cannot destroy it during the wait.
+                    game.Strategy.Spawn(InstallationKind.Defense,Team.Enemy,home + new Vector2(-520,-60));
                     game.Strategy.Spawn(InstallationKind.Mine,Team.Player,home + new Vector2(-380,-250));
                     await Wait(15,() => game.Strategy.ConstructionPlan(Team.Enemy).Length == 2);
                     Check(game.Strategy.ConstructionPlan(Team.Enemy).Last().Kind == InstallationKind.Station,"host accepts both Shift build orders");
                     await Wait(12,() => game.Strategy.ConstructionPlan(Team.Enemy).Any(p => p.Owned && p.BuilderId == 0));
                     await Wait(6,() => game.Strategy.ConstructionPlan(Team.Enemy).Any(p => p.Owned && p.BuilderId != 0 && p.Working));
                     await Wait(8,() => !game.Strategy.ConstructionPlan(Team.Enemy).Any(p => p.Owned));
-                    Check(!game.Strategy.Installations.Any(s => s.Team == Team.Enemy && s.Kind == InstallationKind.Defense),
+                    Check(game.Strategy.Installations.Count(s => s.Team == Team.Enemy && s.Kind == InstallationKind.Defense)==1,
                         "host processed guest dismantle without completing the site");
                     await Advance(.8f);
                 }

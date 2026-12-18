@@ -86,6 +86,7 @@ public partial class GameHud : CanvasLayer
         row.AddChild(help);
     }
 
+    private Button? _headquarters;
     private void BuildContext()
     {
         _context = new PanelContainer { Name = "SelectionActions",AnchorLeft = 1,AnchorRight = 1,OffsetTop = 75,OffsetRight = -16 };
@@ -111,6 +112,9 @@ public partial class GameHud : CanvasLayer
         if (_game.Rules.Strategic)
         {
             _construction = new ConstructionPanel(); actions.AddChild(_construction); _construction.Initialize(_game); actions.MoveChild(_construction,0);
+            _headquarters=UiKit.Button("",()=>_game.Network.Headquarters(_game.Home),true);
+            _headquarters.Name="UpgradeHQ";
+            actions.AddChild(_headquarters);
             _yardCards = new YardCards(); actions.AddChild(_yardCards); _yardCards.Initialize(_game);
         }
         else
@@ -241,12 +245,25 @@ public partial class GameHud : CanvasLayer
             _construction.ShowActions(targets,hasBuilder);
         }
         var production = yard ?? station?.Production;
+        if (_headquarters!=null)
+        {
+            _headquarters.Visible=station is { Alive:true } && !group;
+            if (station!=null)
+            {
+                _headquarters.Text=station.Remaining>0
+                    ? L.F("Отменить · {0} с",Mathf.CeilToInt(station.Remaining))
+                    : station.Tier==1 ? L.F("Штаб T2 · {0} спл.",BaseStation.UpgradeCost)
+                    : L.F("Откатить{0} · +{1} спл.","",BaseStation.UpgradeCost/2);
+                _headquarters.TooltipText=station.Tier==1 ? L.T("18 с · +50% прочности и два дополнительных орудия.")
+                    : L.F("Откат займёт {0} с. Половина цены вернётся после завершения.",station.Duration);
+            }
+        }
         if (_yardCards != null) { _yardCards.Visible = production != null; _yardCards.SelectYard(production); }
         if (_classicYard != null) _classicYard.Visible = yard != null;
         _contextTitle.Text = group ? L.F("Постройки · {0}",count) : input.SelectedYards.Count > 1 ? L.F("Верфи · {0}",input.SelectedYards.Count)
             : yard != null ? L.F("Верфь T{0} · {1:00}",yard.Tier,yard.YardNumber)
             : installation != null ? installation.Title
-            : dock != null ? L.T("Ремонтная станция") : station != null ? L.T("База")
+            : dock != null ? L.T("Ремонтная станция") : station != null ? L.F("Штаб T{0}",station.Tier)
             : ships.Length == 1 ? ships[0].BlueprintName : L.F("Корабли · {0}",ships.Length);
         _contextInfo.Text = installation != null ? $"{installation.Hp:0}/{installation.MaxHp:0} HP"
             : yard != null ? ""
@@ -263,6 +280,8 @@ public partial class GameHud : CanvasLayer
                 : L.F("\n{0} · радиус {1:0}",dock.Status,RepairDock.ServiceRadius);
         if (group) _contextInfo.Text = targets.Length > 1 ? $"{targets[0].Title} ×{count} · {targets.Sum(s => s.Hp):0} HP"
             : L.T("Выберите постройку для управления");
+        if (targets.FirstOrDefault() is { Kind:InstallationKind.Defense } gun)
+            _contextInfo.Text+=L.F("\nДальность {0} · ПКМ — цель, Shift — очередь",gun.FireRange);
         if (targets.FirstOrDefault()?.Dock is { } supply)
             _contextInfo.Text += L.F("\nБоезапас +{0:0}/с · бесплатно",supply.AmmoRate);
         if (ships.Length > 0 && !_game.Settings.CompactHud)
@@ -279,6 +298,7 @@ public partial class GameHud : CanvasLayer
         int improvementActions = common == null ? 0 : common.Pending != null ? 2
             : InstallationUpgrades.For(common.Kind).Count(o => o.Parent == common.Upgrade) + (common.UpgradeInfo == null ? 0 : 1);
         if (mixed) improvementActions += _stacks.Length;
+        if (station!=null) improvementActions++;
         if (common?.Kind == InstallationKind.Defense) improvementActions++;
         if (installation?.Kind == InstallationKind.Interceptor) improvementActions++;
         if (common?.Dock != null) improvementActions += 2;

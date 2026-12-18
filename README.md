@@ -28,7 +28,8 @@ Try **Play → Skirmish → First Contact**. In **Attrition**, select your build
 | Switch the active blueprint | Click another build icon |
 | Create or select a squad | Shift + 1–9 to assign, number to select |
 | Disband a squad | Click × on the card to free the number and keep the selection |
-| Repair a structure | Select a builder and right-click the damaged structure |
+| Repair a ship or structure | Select builders and right-click a damaged unit or building you own |
+| Accelerate production | Right-click an undamaged shipyard with builders |
 | Open ship designer | Tab |
 | Pan and zoom | WASD or middle-drag, scroll wheel |
 
@@ -40,9 +41,24 @@ Shields stop only energy weapons. A **laser interceptor** costs 260 alloy, cover
 
 An amber magazine marks 20% ammo or less. Red means the ship cannot fire its ammo weapons. Select a repair dock to see its 350-unit service radius. Each of your ships in range receives 18 rounds/s at T1 or 30 at T2 for free. You can disable alloy-funded repairs without stopping resupply. Click a stack in a mixed selection to control matching structures together.
 
-## Ship design in 0.8.1
+## Orders and match history
+
+- Select turrets to see their range. Right-click a visible enemy in range to focus fire. Shift + right-click adds targets in order, up to 16. Right-click empty space to resume automatic fire.
+- A standard builder adds 50% production speed while assisting a shipyard, up to 3× total speed. Builders can follow damaged ships and repair them for alloy after four seconds without damage. Repair a damaged yard first, then right-click again to assist production.
+- Select your HQ to upgrade it to T2 for 10,000 alloy. After 18 seconds it gains 50% more maximum HP and two guns. Downgrades take half the upgrade time rounded up and refund half the cost on completion. Canceling a downgrade keeps the upgrade.
+- **Match history** in the main menu stores the last 20 completed matches locally. Select one to reopen its five charts.
+
+## Playing against bots
+
+In **Attrition**, bots build a mine before a shipyard if a deposit is available. They expand to more deposits, upgrade mines and replace destroyed turrets near their HQ and mines. In **Control**, bots start with a shipyard and send ships to capture points.
+
+## Ship design
 
 Shipyards show one, two or three lights per side for their tier. Repair docks use a green cross, shield stations a cyan crystal and mines an amber core.
+
+Zoom in on a working yard to see two lasers assemble your design. The faint outline shows the remaining modules. If a finished ship stays in the dock with a full progress bar, clear space around the yard for launch.
+
+Zoom in during battle to see which side took fire. Hard hits strip away plating and expose the frame. Repairs restore the skin as health returns. Both layers share the same health pool. Detailed ship damage appears at close range with effects set to medium or high.
 
 Open **Tab** and choose a tier. The bow points right. Left-click to place a part, right-click any occupied cell to remove the whole part. Press **R** over empty space to turn the brush or over a part to rotate it in place. A red outline means the position is unavailable.
 

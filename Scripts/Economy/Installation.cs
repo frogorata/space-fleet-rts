@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Linq;
+using System.Collections.Generic;
 
 namespace SpaceFleet;
 
@@ -14,11 +15,26 @@ public partial class Installation : Node2D, ICombatTarget
     public InstallationUpgrade Upgrade { get; private set; }
     public InstallationUpgrades.Option? Pending { get; private set; }
     public float UpgradeRemaining { get; private set; }
-    public float UpgradeProgress => Pending == null ? 0 : 1 - UpgradeRemaining / Pending.Duration;
+    public bool RollingBack => Pending != null && Pending.Id == Upgrade;
+    public float UpgradeProgress => Pending == null ? 0 : 1 - UpgradeRemaining / (RollingBack ? RollbackSeconds(Pending) : Pending.Duration);
+    public static int RollbackSeconds(InstallationUpgrades.Option option) => (option.Duration+1)/2;
     public string Title => L.T(TitleKey);
     internal string TitleKey => UpgradeInfo?.Name ?? StrategicEconomy.NameOf(Kind);
     public InstallationUpgrades.Option? UpgradeInfo => Array.Find(InstallationUpgrades.For(Kind),option => option.Id == Upgrade);
     public float Hp { get; set; } = 450;
+    internal Plating Skin;
+    private void UpdatePlating(Plating skin)
+    {
+        if (Skin.Marks == skin.Marks) return;
+        if (Alive && skin.Fracture>Skin.Fracture)
+        {
+            var normal=Plating.Direction(skin.Marks);
+            System.Game.Combat.ShedPlates(Position+normal*ImpactRadius,normal,ModuleCatalog.ColorFor(Team),true);
+        }
+        Skin=skin;
+        Yard?.QueueRedraw();
+        Dock?.QueueRedraw();
+    }
     public float MaxHp => Upgrade switch
     {
         InstallationUpgrade.MineArmor => 1100,
@@ -43,6 +59,9 @@ public partial class Installation : Node2D, ICombatTarget
         if (cost <= 0 || !economy.Spend(Team,cost)) return 0;
         float before = Hp;
         Hp = Mathf.Min(MaxHp,Hp+(float)(cost/unitCost));
+        var skin = Skin;
+        skin.Restore(Hp/MaxHp);
+        UpdatePlating(skin);
         QueueRedraw();
         return Hp-before;
     }
@@ -96,7 +115,7 @@ public partial class Installation : Node2D, ICombatTarget
     public bool CancelUpgrade(InstallationUpgrade expected)
     {
         if (!Alive || Pending == null || Pending.Id != expected) return false;
-        System.Game.Economy.Refund(Team,(int)(Pending.Cost * (1 - UpgradeProgress)));
+        if (!RollingBack) System.Game.Economy.Refund(Team,(int)(Pending.Cost * (1 - UpgradeProgress)));
         Pending = null;
         UpgradeRemaining = 0;
         QueueRedraw();
@@ -106,8 +125,9 @@ public partial class Installation : Node2D, ICombatTarget
     public bool Rollback()
     {
         if (!Alive || Pending != null || UpgradeInfo is not { } current) return false;
-        ChangeUpgrade(current.Parent);
-        System.Game.Economy.Refund(Team,current.Cost / 2);
+        Pending=current;
+        UpgradeRemaining=RollbackSeconds(current);
+        QueueRedraw();
         return true;
     }
 
@@ -140,9 +160,11 @@ public partial class Installation : Node2D, ICombatTarget
         if (UpgradeRemaining == 0)
         {
             var completed = Pending;
+            bool rollback = RollingBack;
             Pending = null;
-            ChangeUpgrade(completed.Id);
-            System.Game.Network.Notice(Team,L.Message("{0} · улучшение завершено",TitleKey),SoundCue.Build);
+            ChangeUpgrade(rollback ? completed.Parent : completed.Id);
+            if (rollback) System.Game.Economy.Refund(Team,completed.Cost/2);
+            System.Game.Network.Notice(Team,L.Message(rollback ? "{0} · откат завершён" : "{0} · улучшение завершено",TitleKey),SoundCue.Build);
         }
         QueueRedraw();
     }
@@ -181,7 +203,10 @@ public partial class Installation : Node2D, ICombatTarget
         if (Kind != InstallationKind.Defense) return;
         _cooldown -= (float)delta;
         if (_cooldown > 0) return;
-        var (range,damage,reload) = Upgrade switch
+        FireTurret();
+    }
+
+    private (int Range,int Damage,float Reload) Weapon => Upgrade switch
         {
             InstallationUpgrade.Artillery => (1300,105,4f),
             InstallationUpgrade.Artillery2 => (1550,145,3.6f),
@@ -193,7 +218,36 @@ public partial class Installation : Node2D, ICombatTarget
             InstallationUpgrade.Laser2 => (690,82,.70f),
             _ => (450,19,.9f)
         };
-        var target = System.Game.Combat.FindTarget(Team,Position,range);
+    public float FireRange => Kind==InstallationKind.Defense ? Weapon.Range : 0;
+    private readonly Queue<ICombatTarget> _targets=new();
+    private float[]? _replicaTargets;
+    private bool InReach(ICombatTarget target) => IsInstanceValid(target as GodotObject) && target.Alive &&
+        !System.Game.World.Allied(Team,target.Team) && Position.DistanceSquaredTo(target.GlobalPosition)<=FireRange*FireRange &&
+        System.Game.World.CanSee(Team,target.GlobalPosition);
+    internal bool AssignTarget(ICombatTarget? target,bool append)
+    {
+        if (!Alive || Kind!=InstallationKind.Defense || (target!=null && !InReach(target))) return false;
+        if (!append) _targets.Clear();
+        if (target==null || _targets.Contains(target)) return true;
+        if (_targets.Count>=16) return false;
+        _targets.Enqueue(target);
+        return true;
+    }
+    internal float[]? FireOrders()
+    {
+        if (System.Game.Network.IsClient) return _replicaTargets;
+        if (_targets.Count==0) return null;
+        var points=new List<float>(_targets.Count*2);
+        foreach (var target in _targets)
+            if (InReach(target)) { points.Add(target.GlobalPosition.X); points.Add(target.GlobalPosition.Y); }
+        return points.ToArray();
+    }
+    private void FireTurret()
+    {
+        var (range,damage,reload)=Weapon;
+        while (_targets.TryPeek(out var next) && (!InReach(next) ||
+            !Navigation.Clear(System.Game.World,Position,next.AimPoint(Position),0))) _targets.Dequeue();
+        var target = _targets.TryPeek(out var manual) ? manual : System.Game.Combat.FindTarget(Team,Position,range);
         if (target == null) return;
         var aim = target.AimPoint(Position);
         if (!Navigation.Clear(System.Game.World,Position,aim,0)) return;
@@ -207,6 +261,7 @@ public partial class Installation : Node2D, ICombatTarget
         else System.Game.Combat.Fire(Position,target,aim,damage,Team,Upgrade is InstallationUpgrade.Laser or InstallationUpgrade.Laser2);
     }
 
+    private float ImpactRadius => Yard != null ? Yard.DockScale*19 : Kind==InstallationKind.Interceptor ? 24 : 36;
     public Vector2 AimPoint(Vector2 origin) => Position;
     public Vector2 ReceiveHit(float damage,Vector2 origin,Vector2 aim)
     {
@@ -214,6 +269,10 @@ public partial class Installation : Node2D, ICombatTarget
         if (Kind == InstallationKind.Mine)
             System.Game.Network.Alert(Team,TacticalEvent.MineAttack,Position,"Шахта под атакой");
         if (damage > 0) LastDamaged = System.Game.Elapsed;
+        var skin = Skin;
+        skin.Strike(origin-Position,Hp/MaxHp,(Hp-damage)/MaxHp);
+        UpdatePlating(skin);
+        var impact = Position + (origin-Position).Normalized()*ImpactRadius;
         Hp = Mathf.Max(0,Hp - damage);
         if (!Alive)
         {
@@ -229,14 +288,16 @@ public partial class Installation : Node2D, ICombatTarget
             else System.Remove(this);
         }
         QueueRedraw();
-        return Position;
+        return impact;
     }
 
     public void ApplyReplica(MatchSnapshot.StationState state)
     {
+        _replicaTargets=state.FireOrders;
         ChangeUpgrade(state.Upgrade);
         Pending = Array.Find(InstallationUpgrades.For(Kind),o => o.Id == state.Pending);
         UpgradeRemaining = state.Remaining;
+        UpdatePlating(new(state.Marks));
         Hp = state.Health; Countdown = state.Timer; Shield = state.Shield; Charge = state.Charge; TurretAngle = state.TurretAngle; QueueRedraw();
     }
 
@@ -273,12 +334,13 @@ public partial class Installation : Node2D, ICombatTarget
             StationPainter.Building(this,Kind,Upgrade,color,TurretAngle,ShieldCapacity > 0 ? Shield / ShieldCapacity : 0);
             DrawString(ThemeDB.FallbackFont,new Vector2(-120,-68),Title.ToUpperInvariant(),HorizontalAlignment.Center,240,15,ModuleCatalog.Ink);
         }
-        DrawRect(new Rect2(-40,80,80,5),VisualStyle.Navy);
-        DrawRect(new Rect2(-40,80,80 * Hp / MaxHp,5),ModuleCatalog.ColorFor(Team));
+        float barY = Yard == null ? 80 : Yard.LabelY+12;
+        DrawRect(new Rect2(-40,barY,80,5),VisualStyle.Navy);
+        DrawRect(new Rect2(-40,barY,80 * Hp / MaxHp,5),ModuleCatalog.ColorFor(Team));
         if (Pending != null)
         {
-            DrawRect(new Rect2(-40,89,80,5),VisualStyle.Navy);
-            DrawRect(new Rect2(-40,89,80 * UpgradeProgress,5),VisualStyle.Amber);
+            DrawRect(new Rect2(-40,barY+9,80,5),VisualStyle.Navy);
+            DrawRect(new Rect2(-40,barY+9,80 * UpgradeProgress,5),VisualStyle.Amber);
         }
     }
 }

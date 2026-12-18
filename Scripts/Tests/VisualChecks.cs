@@ -64,10 +64,42 @@ public partial class VisualChecks : Node
     public async void RunStrategy(GameManager game)
     {
         game.AI.Enabled = false;
+        if (OS.GetCmdlineUserArgs().Contains("--damage-preview"))
+        {
+            await DamagePreview(game);
+            game.QuitGame();
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().Contains("--yard-preview"))
+        {
+            await YardPreview(game);
+            game.QuitGame();
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--report-preview"))
         {
             await Frames(3);
             UiKit.ApplyTheme(GetTree().Root,true);
+            game.Economy.Refund(game.LocalTeam,3000);
+            game.Network.Headquarters(game.Home);
+            game.Home.TickDefense(18);
+            game.Camera.Focus(game.Home.Position);
+            game.Camera.Position=game.Home.Position;
+            game.InputController.TrySelectStructure(game.Home.Position);
+            await Frames(20);
+            await Capture("headquarters-t2");
+            var gun=game.Strategy.Spawn(InstallationKind.Defense,game.LocalTeam,game.Home.Position+Vector2.Right*310);
+            var enemy=game.Strategy.Spawn(InstallationKind.Station,Team.Enemy,gun.Position+Vector2.Up*220);
+            var second=game.Strategy.Spawn(InstallationKind.Station,Team.Enemy,gun.Position+Vector2.Down*240);
+            game.Camera.Focus(gun.Position);
+            game.Camera.Position=gun.Position;
+            game.InputController.TrySelectStructure(gun.Position);
+            game.Network.TurretOrder(new[]{gun},enemy,false);
+            game.Network.TurretOrder(new[]{gun},second,true);
+            await Frames(20);
+            for(int i=-1;i<=1;i++)
+                game.Combat.LaunchMissile(gun.Position+new Vector2(-190,i*28),enemy,25,game.LocalTeam);
+            await Capture("turret-targets");
             game.Report.History.Clear();
             for (int i=0;i<172;i++)
             {
@@ -84,6 +116,17 @@ public partial class VisualChecks : Node
             await Capture("report-income");
             ((Button)game.Hud.FindChild("ResultMetric3",true,false)).EmitSignal(Button.SignalName.Pressed);
             await Capture("report-assets");
+            const string historyPath = "user://qa-match-history.json";
+            MatchArchive.Capture(game).Save(historyPath);
+            var saved = MatchArchive.Load(historyPath).First();
+            if (saved.Report.Final.Time != game.Report.Final.Time || saved.Report.Final.Sides[saved.Local]!=game.Report.Final.Sides[saved.Local])
+                throw new System.InvalidOperationException("Match history round trip");
+            game.Menus.ShowMain();
+            await Capture("history-main");
+            game.Menus.ShowHistory(new[] {saved,saved with { Victory=false, Online=true,Mode=MatchMode.Control }});
+            await Capture("history-list");
+            game.Menus.ShowHistoryEntry(saved);
+            await Capture("history-detail");
             game.QuitGame();
             return;
         }
@@ -196,6 +239,7 @@ public partial class VisualChecks : Node
         game.Network.SetRepair(new[] { support },false);
         await Frames(25); await Capture("repair-paused");
         support.Rollback();
+        support.AdvanceUpgrade(support.UpgradeRemaining);
         game.InputController.TrySelectStructure(support.Position);
         support.Improve(InstallationUpgrade.Shield);
         await Frames(45); await Capture("station-upgrading");
@@ -270,5 +314,165 @@ public partial class VisualChecks : Node
         await Frames(110); await Capture("pixel-combat");
         UiKit.ApplyTheme(GetTree().Root,game.Settings.DarkTheme);
         game.QuitGame();
+    }
+
+    private async Task DamagePreview(GameManager game)
+    {
+        await Frames(3);
+        game.Hud.Hide();
+        DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
+        game.InputController.Select(System.Array.Empty<ShipController>());
+        UiKit.ApplyTheme(GetTree().Root,true);
+        game.Economy.Refund(game.LocalTeam,30000);
+        var center = game.Home.Position + Vector2.Right*1400;
+        using var zoom = new InputEventMouseButton { ButtonIndex=MouseButton.WheelUp,Pressed=true };
+        for (int i=0;i<7;i++) game.Camera._UnhandledInput(zoom);
+        game.Camera.Focus(center);
+        game.Camera.Position=center;
+        var yards=new Installation[3];
+        var stations=new Installation[3];
+        var ships=new ShipController[3];
+        for(int i=0;i<3;i++)
+        {
+            var at=center+Vector2.Right*(i-1)*188;
+            var yard=yards[i]=game.Strategy.Spawn(InstallationKind.Yard1,game.LocalTeam,at+Vector2.Up*96);
+            for(int j=0;j<i;j++)
+            {
+                yard.Improve(j==0 ? InstallationUpgrade.Yard2 : InstallationUpgrade.Yard3);
+                yard.AdvanceUpgrade(yard.UpgradeRemaining);
+            }
+            stations[i]=game.Strategy.Spawn(InstallationKind.Station,game.LocalTeam,at+Vector2.Down*104);
+            ships[i]=game.World.SpawnShip(game.LocalTeam,FleetCatalogue.Defaults()[5],at+Vector2.Down*104);
+        }
+        await ToSignal(GetTree().CreateTimer(.65),SceneTreeTimer.SignalName.Timeout);
+        for (int i=0;i<3;i++) ships[i].Visible=false;
+        foreach(var ship in ships) ship.Visual.SetProcess(false);
+        await Capture("plating-intact");
+        if (OS.GetCmdlineUserArgs().Contains("--damage-motion"))
+        {
+            await DamageMotion(game,yards,stations,ships);
+            return;
+        }
+        for (int i=0;i<3;i++)
+        {
+            float loss=new[]{.2f,.56f,.86f}[i];
+            foreach(var station in new[]{yards[i],stations[i]})
+                station.ReceiveHit(station.MaxHp*loss,station.Position+new Vector2(280,-90),station.Position);
+        }
+        await Capture("plating-stations");
+        for (int i=0;i<3;i++)
+        {
+            var ship=ships[i];
+            stations[i].Hide();
+            ship.Position=stations[i].Position+Vector2.Up*7;
+            ship.Visible=true;
+            ship.Visual.SetProcess(true);
+            ship.SetPhysicsProcess(false);
+            game.Strategy.Remove(stations[i]);
+            float loss=new[]{.2f,.56f,.86f}[i];
+            foreach(var part in ship.Modules.Where(m=>m.Offset.X>=0))
+                part.Damage(part.Hp*loss,new Vector2(1,part.Offset.Y*.016f));
+        }
+        await Frames(15);
+        await Capture("plating-ships");
+        UiKit.ApplyTheme(GetTree().Root,false);
+        await Capture("plating-light");
+        UiKit.ApplyTheme(GetTree().Root,game.Settings.DarkTheme);
+    }
+
+    private async Task DamageMotion(GameManager game,Installation[] yards,Installation[] stations,ShipController[] ships)
+    {
+        const string folder = "res://Artifacts/plating-frames";
+        DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(folder));
+        for (int i=0;i<ships.Length;i++)
+        {
+            var ship=ships[i];
+            ship.Position=stations[i].Position+Vector2.Up*7;
+            game.Strategy.Remove(stations[i]);
+            ship.Visible=true;
+            ship.Visual.SetProcess(true);
+            ship.SetPhysicsProcess(false);
+        }
+        for (int frame=0;frame<180;frame++)
+        {
+            for (int i=0;i<ships.Length;i++)
+            {
+                int step=frame-12-i*5;
+                if (step<0 || step>=120 || step%10!=0) continue;
+                float fraction=(.28f+i*.30f)/12;
+                var yard=yards[i];
+                var ship=ships[i];
+                var side=Vector2.Right.Rotated(-.39f+.1f*Mathf.Sin(step));
+                var origin=yard.Position+side*185;
+                var contact=yard.ReceiveHit(yard.MaxHp*fraction,origin,yard.Position);
+                game.Combat.ShowBeam(origin,contact,Team.Enemy,.16f,2.1f);
+                int row=step/10%3-1;
+                foreach (var m in ship.Modules.Where(m=>m.Offset.X>=0 && Mathf.Clamp(m.Placement.Y,-1,1)==row))
+                    m.Damage(m.Definition.HitPoints*fraction*3,new Vector2(1,m.Offset.Y*.016f));
+                var hit=ship.Position+new Vector2(48,row*30);
+                game.Combat.ShowBeam(hit+new Vector2(144,58),hit,Team.Enemy,.16f,2.1f);
+            }
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            using var image=GetViewport().GetTexture().GetImage();
+            image.SavePng($"{folder}/{frame:000}.png");
+        }
+    }
+
+    private async Task YardPreview(GameManager game)
+    {
+        DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
+        await Frames(3);
+        game.InputController.Select(System.Array.Empty<ShipController>());
+        UiKit.ApplyTheme(GetTree().Root,true);
+        game.Economy.Refund(game.LocalTeam,30000);
+        var center = game.Home.Position+Vector2.Right*1400;
+        game.Camera.Focus(center);
+        game.Camera.Position = center;
+        using var zoom = new InputEventMouseButton { ButtonIndex=MouseButton.WheelUp,Pressed=true };
+        for (int i=0;i<6;i++) game.Camera._UnhandledInput(zoom);
+        game.Camera.Focus(center);
+        var plans = FleetCatalogue.Defaults();
+        var yards = new Shipyard[3];
+        for (int i=0;i<3;i++)
+        {
+            var station = game.Strategy.Spawn(InstallationKind.Yard1,game.LocalTeam,center + new Vector2((i-1)*188,-28));
+            for (int tier=1;tier<=i;tier++)
+            {
+                station.Improve(tier==1 ? InstallationUpgrade.Yard2 : InstallationUpgrade.Yard3);
+                station.AdvanceUpgrade(station.UpgradeRemaining);
+            }
+            var yard = yards[i] = station.Yard!;
+            yard.SetPhysicsProcess(false);
+            yard.Enqueue(plans[new[] { 1,5,9 }[i]],2);
+        }
+        await ToSignal(GetTree().CreateTimer(.6),SceneTreeTimer.SignalName.Timeout);
+        if (OS.GetCmdlineUserArgs().Contains("--yard-motion"))
+        {
+            const string folder = "res://Artifacts/yard-frames";
+            DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(folder));
+            for (int frame = 0; frame < 180; frame++)
+            {
+                foreach (var yard in yards)
+                {
+                    var item = yard.Queue[0];
+                    item.Progress = item.Duration * Mathf.Min(frame/162f,1);
+                }
+                await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                using var image = GetViewport().GetTexture().GetImage();
+                using var dock = image.GetRegion(new Rect2I(160,168,1120,520));
+                dock.SavePng($"{folder}/{frame:000}.png");
+            }
+        }
+        foreach (var progress in new[] { .12f,.58f,.91f,1f })
+        {
+            foreach (var yard in yards) yard.Queue[0].Progress = yard.Queue[0].Duration*progress;
+            await ToSignal(GetTree().CreateTimer(.12),SceneTreeTimer.SignalName.Timeout);
+            await Capture($"yard-{Mathf.RoundToInt(progress*100)}");
+        }
+        foreach (var yard in yards) yard.CancelProduction();
+        await Capture("yard-idle");
+        UiKit.ApplyTheme(GetTree().Root,game.Settings.DarkTheme);
     }
 }

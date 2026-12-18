@@ -8,8 +8,10 @@ namespace SpaceFleet;
 public partial class StrategicEconomy : Node2D
 {
     public sealed record Wreck(int Id,Vector2 Position,float Resources,float Rotation,Blueprint Design);
-    private sealed record Work(int Id,Team Team,Vector2 Site,InstallationKind? Kind,int WreckId,int DismantleId = 0,int RepairId = 0)
+    private sealed record Work(int Id,Team Team,Vector2 Site,InstallationKind? Kind,int WreckId,int DismantleId = 0,int RepairId = 0,
+        ShipController? Patient=null,Installation? Factory=null)
     {
+        public Vector2 Site { get; set; } = Site;
         public double Progress { get; set; }
         public double? Reclaim { get; set; }
         public bool Waiting { get; set; }
@@ -107,7 +109,8 @@ public partial class StrategicEconomy : Node2D
         var remaining = ship.Design.Copy();
         remaining.Modules = ship.Modules.Select(m => m.Placement.Copy()).ToList();
         if (remaining.Modules.Count == 0) remaining.Modules = ship.Design.Modules.Take(1).Select(m => m.Copy()).ToList();
-        Wrecks.Add(new Wreck(++_serial,ship.Position,Mathf.Max(12,ship.Modules.Sum(m => m.Definition.Cost * m.Hp / m.Definition.HitPoints) * .45f),ship.Rotation,remaining));
+        var center = ship.ToGlobal((remaining.Pivot-ship.Pivot)*ModuleCatalog.CellSize);
+        Wrecks.Add(new Wreck(++_serial,center,Mathf.Max(12,ship.Modules.Sum(m => m.Definition.Cost * m.Hp / m.Definition.HitPoints) * .45f),ship.Rotation,remaining));
         QueueRedraw();
     }
     public static IEnumerable<Vector2> Row(Vector2 start,Vector2 end)
@@ -296,6 +299,26 @@ public partial class StrategicEconomy : Node2D
         return Assign(builders,new[] { job },append);
     }
 
+    public string RepairShip(ShipController[] ships,ShipController target,bool append)
+    {
+        if (!target.NeedsRepair) return "Ремонт не требуется.";
+        var helpers=ships.Where(s=>s.Team==target.Team && s.CanBuild && s!=target).ToArray();
+        if (helpers.Length==0) return "Выберите другого сборщика.";
+        var job=_sites.Find(w=>w.Patient==target) ??
+            new Work(++_serial,target.Team,target.Position,null,0,Patient:target);
+        return Assign(helpers,new[]{ job },append);
+    }
+
+    public string AssistProduction(ShipController[] ships,Installation station,bool append)
+    {
+        if (!station.Alive || station.Yard==null || Dismantling(station)) return "Верфь недоступна.";
+        var helpers=ships.Where(s=>s.Team==station.Team && s.CanBuild).ToArray();
+        if (helpers.Length==0) return "Выберите сборщика.";
+        var job=_sites.Find(w=>w.Factory==station) ??
+            new Work(++_serial,station.Team,station.Position,null,0,Factory:station);
+        return Assign(helpers,new[]{ job },append);
+    }
+
     public bool Dismantle(ShipController[] ships,Installation station,bool append)
     {
         if (!station.Alive || !Installations.Contains(station)) return false;
@@ -312,21 +335,34 @@ public partial class StrategicEconomy : Node2D
 
     private readonly List<Work> _sites = new();
 
+    // Let allied builders avoid duplicate plans without exposing enemy orders.
+    internal IEnumerable<(int Id,Team Owner,InstallationKind Kind,Vector2 At,double Remaining,bool Active)> AlliedSites(Team side)
+    {
+        foreach (var job in _sites)
+            if (job.Kind is { } kind && job.Reclaim == null && Game.Rules.Allied(side,job.Team))
+                yield return (job.Id,job.Team,kind,job.Site,Price(kind)-job.Progress,
+                    _jobs.Values.Any(queue => queue.Contains(job)));
+    }
+
     private bool QueueJob(ShipController builder,Work work)
     {
         if (!_jobs.TryGetValue(builder.Serial,out var queue)) _jobs[builder.Serial] = queue = new();
         if (queue.Contains(work) || queue.Count >= (work.WreckId == 0 ? MaxPlans : 250 + MaxPlans)) return false;
         if (!_sites.Contains(work)) _sites.Add(work);
         queue.Enqueue(work);
-        if (queue.Count == 1) Approach(builder,work.Site);
+        if (queue.Count == 1) Approach(builder,work);
         return true;
     }
 
-    private void Approach(ShipController builder,Vector2 site)
+    private static void Approach(ShipController builder,Work work)
     {
+        var site = work.Site;
         var direction = (builder.Position - site).Normalized();
         if (direction == Vector2.Zero) direction = Vector2.Left;
-        builder.GiveOrder(OrderKind.Move,site + direction * 128);
+        // Leave the entire original hull clear so missing modules can grow back.
+        float distance = work.Patient is { } patient && IsInstanceValid(patient)
+            ? Mathf.Clamp(patient.DesignRadius + builder.Radius + 24,128,BuildRange - 8) : 128;
+        builder.GiveOrder(OrderKind.Move,site + direction * distance);
     }
 
     public bool Busy(ShipController ship) => _jobs.ContainsKey(ship.Serial);
@@ -361,12 +397,24 @@ public partial class StrategicEconomy : Node2D
             var ship = Game.World.Ships.Find(s => s.Serial == id);
             if (ship == null || !ship.Alive) continue;
             if (next.Length == 0) ship.GiveOrder(OrderKind.Idle,ship.Position);
-            else Approach(ship,next[0].Site);
+            else Approach(ship,next[0]);
         }
     }
 
     public void AdvanceConstruction(float dt)
     {
+        foreach (var job in _sites.ToArray())
+        {
+            if (job.Patient is { } patient)
+            {
+                if (!IsInstanceValid(patient) || !patient.NeedsRepair) { Finish(job); continue; }
+                job.Site=patient.Position;
+            }
+            if (job.Factory is { } factory && (!IsInstanceValid(factory) || !factory.Alive ||
+                Dismantling(factory) || factory.Yard==null ||
+                (factory.Yard.Queue.Count==0 && factory.Yard.RepeatPlan==null && job.Progress>0)))
+                Finish(job);
+        }
         // Progress and Working change within this tick. Record value hashes are unstable as job keys.
         var available = new Dictionary<Work,List<ShipController>>(ReferenceEqualityComparer.Instance);
         foreach (var ship in Game.World.Ships)
@@ -376,9 +424,13 @@ public partial class StrategicEconomy : Node2D
             var work = queue.Peek();
             if (ship.Position.DistanceSquaredTo(work.Site) > BuildRange * BuildRange)
             {
-                if (ship.Order == OrderKind.Idle) Approach(ship,work.Site);
+                if (ship.Order == OrderKind.Idle || (work.Patient!=null && ship.Destination.DistanceTo(work.Site)>BuildRange))
+                    Approach(ship,work);
                 continue;
             }
+            if (work.Patient is { } patient && ship.Order==OrderKind.Idle &&
+                ship.Position.DistanceTo(work.Site)<Mathf.Min(BuildRange-16,patient.DesignRadius+ship.Radius+4))
+                Approach(ship,work);
             if (!available.TryGetValue(work,out var group)) available.Add(work,group = new());
             group.Add(ship);
         }
@@ -388,6 +440,27 @@ public partial class StrategicEconomy : Node2D
             if (!_sites.Contains(work)) continue;
             work.Working = false;
             work.Waiting = false;
+            if (work.Patient is { } patient)
+            {
+                if (!available.TryGetValue(work,out var mechanics)) continue;
+                work.Working=patient.RepairStep(mechanics.Sum(s=>s.BuildPower)*2*dt)>0;
+                work.Waiting=!work.Working;
+                if (!patient.NeedsRepair) Finish(work);
+                continue;
+            }
+            if (work.Factory?.Yard is { } yard)
+            {
+                if (!available.TryGetValue(work,out var assistants)) continue;
+                if (yard.Queue.Count==0)
+                {
+                    if (assistants.Any(s=>_jobs[s.Serial].Count>1)) Finish(work);
+                    continue;
+                }
+                work.Progress=1;
+                work.Working=true;
+                yard.Assist(assistants.Sum(s=>s.BuildPower),dt);
+                continue;
+            }
             if (work.RepairId != 0)
             {
                 var target = Installations.Find(s => s.Serial == work.RepairId);
@@ -502,6 +575,11 @@ public partial class StrategicEconomy : Node2D
         var ships = Game.World.Ships.ToDictionary(ship => ship.Serial);
         MatchSnapshot.ConstructionState State(Work work,int builder,int index,bool working)
         {
+            if (work.Patient is { } patient && IsInstanceValid(patient))
+                return new(builder,work.Site.X,work.Site.Y,null,index,patient.Hp/Mathf.Max(1,patient.InitialHp),
+                    work.Waiting,work.Id,working,false,true,true,Game.Elapsed-patient.LastDamaged<4);
+            if (work.Factory!=null)
+                return new(builder,work.Site.X,work.Site.Y,null,index,0,false,work.Id,working,false,true,Assisting:true);
             if (work.RepairId != 0)
             {
                 var target = Installations.Find(s => s.Serial == work.RepairId);
@@ -524,7 +602,7 @@ public partial class StrategicEconomy : Node2D
             foreach (var work in queue)
             {
                 number++;
-                if (work.Team != team && !(number == 1 && work.Progress > 0 && Game.World.CanSee(team,work.Site))) continue;
+                if (work.Team != team && (work.Factory!=null || !(number == 1 && work.Progress > 0 && Game.World.CanSee(team,work.Site)))) continue;
                 result.Add(State(work,id,number,number == 1 && work.Working && ship.Position.DistanceSquaredTo(work.Site) <= BuildRange * BuildRange));
                 represented.Add(work.Id);
             }
@@ -563,7 +641,11 @@ public partial class StrategicEconomy : Node2D
             body.AddChild(new CollisionShape2D { Shape = new CircleShape2D { Radius = Installation.CollisionRadius } });
             station.AddChild(body);
         }
-        if (kind == InstallationKind.Yard1) station.Yard = Game.World.AddYard(team,at,1,yard);
+        if (kind == InstallationKind.Yard1)
+        {
+            station.Yard = Game.World.AddYard(team,at,1,yard);
+            station.Yard.Structure = station;
+        }
         return station;
     }
 
@@ -572,7 +654,7 @@ public partial class StrategicEconomy : Node2D
         bool repairs = station.Upgrade is InstallationUpgrade.Repair or InstallationUpgrade.Repair2;
         if (repairs && station.Dock == null)
         {
-            station.Dock = new RepairDock();
+            station.Dock = new RepairDock { Structure=station };
             station.Dock.Initialize(Game,station.Team,station.Position);
             Game.World.RepairDocks.Add(station.Dock);
             Game.World.AddChild(station.Dock);
@@ -625,9 +707,10 @@ public partial class StrategicEconomy : Node2D
         {
             if (!Game.World.CanSee(Game.LocalTeam,wreck.Position)) continue;
             var atlas = ModuleAtlas.Get(new Color("65738a"));
+            var pivot=wreck.Design.Pivot;
             foreach (var part in wreck.Design.Modules)
             {
-                var at = wreck.Position + (part.Center * ModuleCatalog.CellSize).Rotated(wreck.Rotation);
+                var at = wreck.Position + ((part.Center-pivot) * ModuleCatalog.CellSize).Rotated(wreck.Rotation);
                 atlas.Wreck(this,part,at,wreck.Rotation);
             }
         }
@@ -638,7 +721,10 @@ public partial class StrategicEconomy : Node2D
         {
             var plan = site.First();
             var at = new Vector2(plan.X,plan.Y);
-            if (plan.Repairing)
+            if (plan.Assisting)
+                DrawString(ThemeDB.FallbackFont,at + new Vector2(-110,-90),L.T("Помощь верфи"),
+                    HorizontalAlignment.Center,220,14,VisualStyle.Cyan);
+            else if (plan.Repairing)
             {
                 string text = plan.Number > 1 ? L.F("Ремонт · очередь {0}",plan.Number) :
                     plan.Waiting ? (plan.UnderFire ? L.T("Под огнём") : L.T("Нужен сплав")) : L.F("Ремонт · {0:P0}",plan.Progress);

@@ -29,6 +29,7 @@ public partial class GameManager : Node
     public CombatSystem Combat { get; private set; } = null!;
     public EconomySystem Economy { get; private set; } = null!;
     public MatchReport Report { get; private set; } = new();
+    private bool _recordMatches;
     public BlueprintLibrary Library { get; private set; } = null!;
     public EnemyAI AI { get; private set; } = null!;
     public CameraController Camera { get; private set; } = null!;
@@ -49,7 +50,8 @@ public partial class GameManager : Node
         GetTree().AutoAcceptQuit = false;
         var args = OS.GetCmdlineUserArgs();
         var serverArg = args.FirstOrDefault(a => a == "--dedicated" || a.StartsWith("--dedicated="));
-        bool strategicTest = args.Contains("--strategy-test");
+        bool aiTest = args.Contains("--ai-test");
+        bool strategicTest = args.Contains("--strategy-test") || aiTest;
         bool hudTest = args.Contains("--hud-test");
         bool longMatch = args.Contains("--long-match-test");
         bool fleetPerf = args.Contains("--fleet-perf") || args.Contains("--battle-perf") || longMatch;
@@ -58,11 +60,15 @@ public partial class GameManager : Node
         bool testing = strategicTest || hudTest || fleetPerf || netTest || roomTest || args.Any(a => a is "--self-test" or "--smoke-test" or "--feature-test" or "--systems-test" or "--blueprint-test" or "--playability-test" or "--window-test");
         bool strategicCapture = args.Contains("--strategy-visual");
         bool captureMode = args.Contains("--capture-qa") || args.Contains("--audio-qa") || strategicCapture;
+        _recordMatches = !testing && !captureMode && !args.Contains("--language-test");
         int levelId = testing && !_enterMatch ? 2 : SelectedLevelId;
         if (!_cliLevelApplied) foreach (var arg in args) if (arg.StartsWith("--level=") && int.TryParse(arg[8..],out int id)) levelId = Mathf.Clamp(id,1,LevelCatalog.Count);
         _cliLevelApplied = true;
         Rules = hudTest || fleetPerf || strategicCapture || (strategicTest && !_enterMatch)
             ? new MatchRules(levelId,MatchMode.Attrition,true,3) : _nextRules with { Map = levelId };
+        if (aiTest)
+            Rules = Rules with { Mode = args.Contains("--control") ? MatchMode.Control : MatchMode.Attrition,
+                Difficulty = args.Contains("--easy") ? 0 : args.Contains("--normal") ? 1 : args.Contains("--hard") ? 2 : 3 };
         if (longMatch && args.Contains("--five-v-five"))
             Rules = Rules with { Seats = MatchSeats.Custom,Positions = Enumerable.Range(0,10)
                 .Select(i => new MatchSlot(i / 5,i == 2 ? -1 : 3)).ToArray() };
@@ -157,7 +163,9 @@ public partial class GameManager : Node
         if (strategicTest || netTest)
         {
             var checks = new StrategicChecks { ProcessMode = ProcessModeEnum.Always }; AddChild(checks);
-            if (netTest) checks.NetworkTest(this,args); else checks.Run(this);
+            if (netTest) checks.NetworkTest(this,args);
+            else if (aiTest) checks.RunOpening(this);
+            else checks.Run(this);
         }
     }
     private EnemyAI AddAI(Team side)
@@ -174,6 +182,7 @@ public partial class GameManager : Node
             Elapsed += (float)delta;
             Report.Record(this);
         }
+        Plating.SetTime(Elapsed);
         Strategy.RedrawConstructionEffects();
     }
     public void ApplyReplicaTime(float elapsed) => Elapsed = elapsed;
@@ -196,6 +205,7 @@ public partial class GameManager : Node
         }
         else Report.Record(this,true);
         Finished = true; Winner = winner; Victory = Rules.Allied(winner,LocalTeam);
+        if (_recordMatches && !Network.Dedicated) MatchArchive.Capture(this).Save();
         UpdatePause(); EmitSignal(SignalName.MatchEnded,Victory); Hud.ShowResult(Victory);
     }
     public void Restart() { if (Network.InMatch) ReturnToMainMenu(); else StartLevel(Level.Id); }

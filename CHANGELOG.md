@@ -1,5 +1,41 @@
 # История версий
 
+## 0.9.2 · 18 декабря 2026
+
+- В «Истощении» ИИ начинает с шахты, если доступна руда, затем строит верфь. Бот улучшает шахты и оставляет сплав на завершение строек.
+- ИИ ставит турели у штаба и шахт, восстанавливает оборону после потерь и отправляет свободные боевые корабли на помощь шахтам.
+- Улучшение штаба до T2 стоит 10 000 сплава. Завершённый откат возвращает 5 000.
+- In Attrition, the AI builds a mine before its shipyard when ore is available. It upgrades mines and sets aside alloy to finish construction.
+- The AI places turrets near its HQ and mines, replaces lost defenses and sends idle warships to protect mines under attack.
+- The T2 HQ upgrade costs 10,000 alloy. A completed downgrade refunds 5,000.
+
+## 0.9.1 · 18 декабря 2026
+
+- Турели показывают дальность и принимают очередь целей по Shift + ПКМ. Сборщики чинят корабли и ускоряют работу верфей.
+- Штаб можно улучшить до T2. Откат улучшений занимает время, возврат сплава происходит после завершения.
+- Исправлено смещение центра корабля относительно чертежа. Пробоины остаются со стороны попадания, вспышки одновременных попаданий объединяются. У ракет появился огненный след.
+- В главном меню доступна локальная история последних 20 завершённых матчей с графиками.
+- Selected turrets show range and accept queued targets with Shift + right-click. Builders repair ships and accelerate shipyards.
+- HQs can upgrade to T2. Downgrades take time and refund alloy on completion.
+- Ships are centered on their designs. Scars stay on the impact side, overlapping flashes merge and missiles leave fiery trails.
+- The main menu keeps charts for the last 20 completed matches on this device.
+
+## 0.9.0 · 17 декабря 2026
+
+- У построек и корабельных модулей единый размер пикселя на карте. Верфи T2 и T3 сохранили габариты, получили новые секции и более детальные направляющие.
+- Попадания оставляют следы на обстрелянном борту. При тяжёлом уроне срываются пластины, раскаляются края пробоин и проступает каркас. Ремонт восстанавливает обшивку.
+- Следы повреждений синхронизируются в сетевой игре. Прочность, броня и стоимость ремонта остались прежними.
+- Structures and ship modules share one pixel scale. T2 and T3 yards keep their footprint and gain new bays and finer rails.
+- Hits scar the side facing the attack. Heavy damage tears off plates, exposing the frame and glowing edges. Repairs restore the plating.
+- Impact marks sync in multiplayer. Health, armor and repair costs are unchanged.
+
+## 0.8.2 · 17 декабря 2026
+
+- В доке виден заказанный корабль. Два лазера собирают его по блокам от каркаса к краям. Если выход занят, готовый корабль ждёт в доке.
+- Модели верфей T2 и T3 увеличены на 20% и 45% соответственно. Область выбора и место выхода кораблей учитывают новые размеры.
+- Twin lasers assemble the ordered ship module by module, starting at the frame. If the exit is blocked, the finished ship stays visible in the dock.
+- T2 and T3 yard models are 20% and 45% larger respectively. Selection and launch clearance now account for the larger docks.
+
 ## 0.8.1 · 17 декабря 2026
 
 - Строитель выбирает постройки по значкам с ценами. СКМ или B повторяет выбор. Одинаковые постройки объединены в панели выделения. При остатке боезапаса до 20% появляется предупреждение.

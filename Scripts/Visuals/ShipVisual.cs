@@ -29,6 +29,8 @@ public partial class ShipVisual : Node2D
     {
         if (Detail==0 || !_ship.Alive) return;
         var atlas=ModuleAtlas.Get(ModuleCatalog.ColorFor(_ship.Team));
+        bool damaged = Detail==2 && _ship.Modules.Exists(m => m.Skin.Marks != 0);
+        _body.Material = damaged ? Plating.Material : null;
         foreach (var m in _ship.Modules)
         {
             var p=m.Placement;
@@ -46,6 +48,12 @@ public partial class ShipVisual : Node2D
                 }
             }
             var tint=m.Wear switch { 2=>new Color(.49f,.42f,.42f),1=>new Color(.76f,.76f,.78f),_=>Colors.White };
+            if (damaged)
+            {
+                bool hull=ModuleCatalog.IsHull(p.Kind);
+                var size=ModuleCatalog.Size(p.Kind);
+                tint=m.Skin.Tint(size.X+4*size.Y,hull ? 0 : p.Rotation*Mathf.Pi/2,!hull && p.Mirrored);
+            }
             atlas.Body(_body,p.Kind,m.Offset,ModuleCatalog.CellSize,p.Rotation,tint,mask,Detail==2,p.Mirrored);
         }
     }
@@ -60,7 +68,8 @@ public partial class ShipVisual : Node2D
             if (ModuleCatalog.Rotating(kind))
             {
                 float angle=Mathf.Round(m.AimAngle*32/Mathf.Tau)*Mathf.Tau/32;
-                atlas.Head(_heads,kind,m.Offset,ModuleCatalog.CellSize,angle,Colors.White,m.Placement.Mirrored);
+                var metal=m.Wear==2 ? new Color(.53f,.43f,.39f) : Colors.White;
+                atlas.Head(_heads,kind,m.Offset,ModuleCatalog.CellSize,angle,metal,m.Placement.Mirrored);
             }
             if (kind==ModuleKind.Engine && _thrust)
             {
@@ -73,13 +82,13 @@ public partial class ShipVisual : Node2D
                 _heads.DrawRect(new Rect2(-length*.35f-9,-1,length*.35f,2),Colors.White);
                 _heads.DrawSetTransform(Vector2.Zero);
             }
-            if (Detail==2 && m.Wear==2)
+            if (Detail==2 && m.Wear==2 && m.Skin.Marks!=0)
             {
                 float f=Mathf.PosMod(t*2+m.Offset.X*.34f,1);
-                var fire=m.Offset+new Vector2(1,-2);
-                VisualStyle.Glow(_heads,fire,12+5*f,VisualStyle.Amber,.86f);
-                _heads.DrawRect(new Rect2(fire-Vector2.One*2,Vector2.One*4),VisualStyle.Amber);
-                _heads.DrawRect(new Rect2(fire+new Vector2(-13*f,-4*f),Vector2.One*3),new Color(1,.38f,.06f,1-f));
+                var side=Plating.Direction(m.Skin.Marks);
+                var fire=m.Offset+side*m.HitBox.Size*.33f;
+                VisualStyle.Glow(_heads,fire,10+5*f,VisualStyle.Amber,.6f);
+                _heads.DrawRect(new Rect2(fire+(side*12+side.Orthogonal()*4)*f,Vector2.One*2),new Color(1,.38f,.06f,1-f));
             }
         }
     }

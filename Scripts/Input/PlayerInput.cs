@@ -356,7 +356,8 @@ public partial class PlayerInput : Node
             }
             if (DismantleMode)
             {
-                var target = _game.Strategy.Installations.FirstOrDefault(s => s.Alive && s.Team == _game.LocalTeam && s.Position.DistanceTo(world) < 80);
+                var target = _game.Strategy.Installations.Where(s => s.Alive && s.Team == _game.LocalTeam &&
+                    (s.Position.DistanceTo(world) < 80 || s.Yard?.ContainsPoint(world) == true)).MinBy(s => s.Position.DistanceSquaredTo(world));
                 if (target != null) _game.Network.Dismantle(Selected,target,b.ShiftPressed);
                 else if (_game.Strategy.BlueprintAt(world) is { } plan)
                     _game.Network.DismantleSite(Selected,plan.Id,b.ShiftPressed);
@@ -398,6 +399,9 @@ public partial class PlayerInput : Node
         if (b.ButtonIndex == MouseButton.Right)
         {
             if (_placing != null || DismantleMode || SalvageMode) CancelMode();
+            else if (_structures.Any(s=>s.Kind==InstallationKind.Defense) &&
+                _game.World.TargetAt(_game.LocalTeam,world) is { } hostile)
+                _game.Network.TurretOrder(_structures,hostile,b.ShiftPressed);
             else if (_structures.Any(s => s.Dock != null) && DamagedBuildingAt(world) is { } building)
             {
                 var repair = _structures.Where(s => s.Dock != null && s != building)
@@ -410,6 +414,8 @@ public partial class PlayerInput : Node
                 _game.Network.PrioritizeRepair(repair,target);
             }
             else if (YardFocused && GodotObject.IsInstanceValid(SelectedYard)) SetRallyPoint(world);
+            else if (!b.ShiftPressed && _structures.Any(s=>s.Kind==InstallationKind.Defense))
+                _game.Network.TurretOrder(_structures,null,false);
             else { CancelMode(); Command(world,false,b.ShiftPressed); }
             GetViewport().SetInputAsHandled();
         }
@@ -478,7 +484,7 @@ public partial class PlayerInput : Node
     {
         var repair = _game.World.RepairDocks.FirstOrDefault(d => d.Team == _game.LocalTeam && d.Position.DistanceTo(at) < 75);
         if (repair != null) return repair;
-        var yard = _game.World.YardsFor(_game.LocalTeam).FirstOrDefault(y => y.Position.DistanceTo(at) < 72);
+        var yard = _game.World.YardsFor(_game.LocalTeam).Where(y => y.ContainsPoint(at)).MinBy(y => y.Position.DistanceSquaredTo(at));
         if (yard != null) return yard;
         var installation = _game.Strategy.Installations.FirstOrDefault(s => s.Team == _game.LocalTeam && s.Alive && s.Position.DistanceTo(at) < 80);
         if (installation != null) return installation;
@@ -505,7 +511,7 @@ public partial class PlayerInput : Node
         return true;
     }
     private Installation? DamagedBuildingAt(Vector2 at) => _game.Strategy.Installations
-        .Where(s => s.Team == _game.LocalTeam && s.NeedsRepair && s.Position.DistanceTo(at) < 75)
+        .Where(s => s.Team == _game.LocalTeam && s.NeedsRepair && (s.Position.DistanceTo(at) < 75 || s.Yard?.ContainsPoint(at) == true))
         .MinBy(s => s.Position.DistanceSquaredTo(at));
 
     public void Command(Vector2 at, bool attackMove,bool append = false)
@@ -514,6 +520,12 @@ public partial class PlayerInput : Node
         if (!attackMove)
         {
             var builder = Selected.FirstOrDefault(s => s.CanBuild);
+            if (builder!=null && ShipAt(at) is { NeedsRepair:true } patient &&
+                Selected.Any(s=>s.CanBuild && s!=patient))
+            {
+                _game.Network.RepairShip(Selected,patient,append);
+                return;
+            }
             if (builder != null && DamagedBuildingAt(at) is { } damaged)
             {
                 _game.Network.RepairBuilding(Selected,damaged,append);
@@ -522,6 +534,11 @@ public partial class PlayerInput : Node
             if (builder != null && _game.Strategy.BlueprintAt(at) is { } blueprint)
             {
                 _game.Network.Assist(Selected.Where(s => s.CanBuild),blueprint.Id,append);
+                return;
+            }
+            if (builder!=null && StructureAt(at) is Shipyard { Structure: { } factory })
+            {
+                _game.Network.AssistProduction(Selected,factory,append);
                 return;
             }
             var wreck = _game.Strategy.Wrecks.OrderBy(w => w.Position.DistanceSquaredTo(at)).FirstOrDefault(w => w.Position.DistanceTo(at) < 90);

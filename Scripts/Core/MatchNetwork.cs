@@ -548,6 +548,23 @@ public partial class MatchNetwork : Node
         => Send("repair-target",station.Serial,Vector2.Zero,new[] { ship.Serial });
     public void PrioritizeRepair(Installation station,Installation target)
         => Send("dock-building",station.Serial,Vector2.Zero,new[] { target.Serial });
+    public void Headquarters(BaseStation home)
+        => Send("headquarters",home.Tier,Vector2.Zero,Array.Empty<int>(),home.Remaining>0);
+    public void TurretOrder(IEnumerable<Installation> stations,ICombatTarget? target,bool append)
+    {
+        var (type,id)=target switch
+        {
+            ShipController ship => ("ship",ship.Serial),
+            Installation building => ("building",building.Serial),
+            BaseStation home => ("base",(int)home.Team),
+            _ => ("auto",0)
+        };
+        Send("turret",id,Vector2.Zero,stations.Where(s=>s.Kind==InstallationKind.Defense).Select(s=>s.Serial).ToArray(),append,type);
+    }
+    public void RepairShip(IEnumerable<ShipController> builders,ShipController target,bool append)
+        => Send("repair-ship",target.Serial,Vector2.Zero,builders.Where(s=>s.CanBuild).Select(s=>s.Serial).ToArray(),append);
+    public void AssistProduction(IEnumerable<ShipController> builders,Installation target,bool append)
+        => Send("assist-yard",target.Serial,Vector2.Zero,builders.Where(s=>s.CanBuild).Select(s=>s.Serial).ToArray(),append);
     public void RepairBuilding(IEnumerable<ShipController> builders,Installation target,bool append)
         => Send("repair-building",target.Serial,Vector2.Zero,builders.Where(s => s.CanBuild).Select(s => s.Serial).ToArray(),append);
     public void CancelUpgrade(Installation[] stations,InstallationUpgrade expected)
@@ -726,6 +743,29 @@ public partial class MatchNetwork : Node
             Notice(team,L.Message("Приоритет ремонта · {0} #{1:00}",targetShip.Design,targetShip.Serial));
             return;
         }
+        if (action=="headquarters")
+        {
+            var home=world.Bases[(int)team];
+            if (home.Tier==value && (home.Remaining>0)==append) home.RequestTierChange();
+            return;
+        }
+        if (action=="turret")
+        {
+            ICombatTarget? focus=data switch
+            {
+                "ship" => world.Ships.Find(s=>s.Serial==value),
+                "building" => _game.Strategy.Installations.Find(s=>s.Serial==value),
+                "base" => world.Bases.FirstOrDefault(b=>(int)b.Team==value),
+                _ => null
+            };
+            if (data!="auto" && focus==null) return;
+            int accepted=0;
+            foreach(var gun in _game.Strategy.Installations)
+                if(gun.Team==team && ids.Contains(gun.Serial) && gun.AssignTarget(focus,append)) accepted++;
+            if (accepted==0) Notice(team,"Цель недоступна или очередь заполнена.");
+            else if (focus==null) Notice(team,"Турели ведут огонь автоматически.");
+            return;
+        }
         if (action is "upgrade-structures" or "rollback-structures" or "cancel-upgrades")
         {
             if (ids.Length == 0) return;
@@ -755,6 +795,22 @@ public partial class MatchNetwork : Node
         }
         var ships = world.Ships.Where(s => s.Team == team && s.Alive && ids.Contains(s.Serial)).ToArray();
         if (ships.Length == 0) return;
+        if (action=="repair-ship")
+        {
+            var patient=world.Ships.Find(s=>s.Serial==value && s.Team==team && s.Alive);
+            if (patient==null || !_game.Rules.Strategic) return;
+            string error=_game.Strategy.RepairShip(ships,patient,append);
+            Notice(team,error.Length>0 ? error : L.Message("Ремонт #{0:00}",patient.Serial));
+            return;
+        }
+        if (action=="assist-yard")
+        {
+            var yard=_game.Strategy.Installations.Find(s=>s.Serial==value && s.Team==team && s.Alive);
+            if (yard==null) return;
+            string error=_game.Strategy.AssistProduction(ships,yard,append);
+            Notice(team,error.Length>0 ? error : "Помощь верфи");
+            return;
+        }
         if (action == "repair-building")
         {
             var building = _game.Strategy.Installations.Find(s => s.Serial == value && s.Team == team && s.Alive);

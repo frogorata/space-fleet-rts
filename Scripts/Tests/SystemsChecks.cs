@@ -31,21 +31,42 @@ public partial class SystemsChecks : Node
         var line = Fixture(M(ModuleKind.Armor),M(ModuleKind.Hull,1),M(ModuleKind.Hull,2),
             M(ModuleKind.Hull,3),M(ModuleKind.Hull,4),M(ModuleKind.Hull,5),M(ModuleKind.Engine,5,1));
         var s=game.World.SpawnShip(Team.Player,line,new Vector2(700,300));
-        var from=s.Position-Vector2.Right*300;
+        var from=s.Modules[0].GlobalPosition-Vector2.Right*300;
+        Check(StationPainter.Pixel*16==ModuleCatalog.CellSize,"station and ship pixels have the same world pitch");
+        var shifted=line.Copy();
+        foreach (var m in shifted.Modules) { m.X-=5; m.Y-=4; }
+        Check(shifted.Radius==line.Radius && shifted.Modules[0].Center-shifted.Pivot==s.Modules[0].Offset/ModuleCatalog.CellSize,
+            "moving a blueprint on the editor grid preserves the physical footprint");
+        var marksTest=new Plating();
+        for(int i=1;i<=100;i++)
+            marksTest.Strike(Vector2.Right.Rotated(i%2==0?.4f:0),1-(i-1)/100f,1-i/100f);
+        Check((marksTest.Marks&15)==0,"adjacent hits cannot make a breach flicker between sectors");
         foreach (var (kind,depth) in new[] { (ModuleKind.Cannon,2),(ModuleKind.Artillery,4),(ModuleKind.Railgun,6) })
         {
             var hp=s.ModuleHealth();
-            s.ReceiveHit(30,from,s.Position,kind);
+            s.ReceiveHit(30,from,s.Modules[0].GlobalPosition,kind);
             Check(s.Modules.Where((m,i)=>m.Hp<hp[i]).Count()==depth && s.Modules.Count==7,$"{kind} depth without destruction");
+            Check(s.Modules.Take(depth).All(m=>(m.Skin.Marks&15)==8),$"{kind} records the entry side on each penetrated plate");
         }
         float armor=s.Modules[0].Hp;
-        s.ReceiveHit(10,from,s.Position,ModuleKind.Blaster);
+        s.ReceiveHit(10,from,s.Modules[0].GlobalPosition,ModuleKind.Blaster);
         Check(Mathf.IsEqualApprox(s.Modules[0].Hp,armor-5.5f),"pulse reduction on armor");
+        var damaged=s.Modules[0];
+        s.Rotation=Mathf.Pi/2;
+        s.ReceiveHit(12,damaged.GlobalPosition+Vector2.Right*90,damaged.GlobalPosition);
+        ushort marks=damaged.Skin.Marks;
+        Check((marks&15)==8 && ((marks>>8)&15)==12,"a second hit stays in local hull space after turning");
+        var encoded=System.Text.Json.JsonSerializer.Serialize(MatchSnapshot.Read(game,Team.Player));
+        damaged.Repair(999);
+        Check(damaged.Skin.Marks==0,"repair restores the module skin");
+        s.ApplyReplica(System.Text.Json.JsonSerializer.Deserialize<MatchSnapshot>(encoded)!.Ships.Single(p=>p.Id==s.Serial));
+        Check(damaged.Skin.Marks==marks,"both impact directions survive the network round trip");
         s.DestroyShip();
         var ship=game.World.SpawnShip(Team.Player,FleetCatalogue.Defaults()[9],new Vector2(770,380));
         float shield=ship.Shield;
         ship.ReceiveHit(10,from,ship.Position,ModuleKind.TwinBlaster);
         Check(ship.Shield==shield-16,"pulse bonus to shields");
+        Check(ship.DamageMarks()==null,"shield hits do not mark the hull or add a scar payload");
         float charge=ship.Energy;
         Check(ship.TryConsume(ModuleKind.Railgun) && ship.Energy==charge-90,"railgun energy cost");
         var mount=ship.Weapons.First(m=>ModuleCatalog.Rotating(m.Placement.Kind));

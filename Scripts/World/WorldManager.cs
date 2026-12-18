@@ -91,7 +91,7 @@ public partial class WorldManager : Node2D
     public ShipController SpawnShip(Team team, Blueprint blueprint, Vector2 at, int serial = 0)
     {
         var ship = _shipScene.Instantiate<ShipController>();
-        float radius = blueprint.Modules.Select(m => m.Radius + 1).DefaultIfEmpty(14).Max();
+        float radius = blueprint.Radius + 1;
         ship.Initialize(_game, team, blueprint, serial == 0 ? NavigablePosition(at,radius) : at, serial == 0 ? ++_serial : serial);
         Ships.Add(ship); AddChild(ship); return ship;
     }
@@ -122,7 +122,8 @@ public partial class WorldManager : Node2D
     {
         if (!CanSee(team,at)) return null;
         return Ships.Cast<ICombatTarget>().Concat(Bases).Concat(_game.Strategy.Installations)
-            .Where(s => !Allied(s.Team,team) && s.Alive && s.GlobalPosition.DistanceTo(at) < s.Radius + 24)
+            .Where(s => !Allied(s.Team,team) && s.Alive && (s.GlobalPosition.DistanceTo(at) < s.Radius + 24 ||
+                s is Installation { Yard: { } yard } && yard.ContainsPoint(at)))
             .MinBy(s => s.GlobalPosition.DistanceSquaredTo(at));
     }
 
@@ -290,7 +291,7 @@ public partial class WorldManager : Node2D
     }
     public bool FindSpawn(Shipyard yard, Blueprint blueprint, out Vector2 position)
     {
-        float radius = blueprint.Modules.Select(m => m.Radius).Max();
+        float radius = blueprint.Radius;
         for (int ring = 0; ring < 7; ring++)
         {
             int count = 10 + ring * 6;
@@ -300,7 +301,7 @@ public partial class WorldManager : Node2D
                 if (ClampPosition(at, radius + 10).DistanceSquaredTo(at) > 1) continue;
                 if (!IsClear(at,radius + 12)) continue;
                 if (Ships.Any(s => s.Alive && s.Position.DistanceTo(at) < s.Radius + radius + 12)) continue;
-                if (Yards.Any(y => y.Position.DistanceTo(at) < 72 + radius)) continue;
+                if (Yards.Any(y => y.Position.DistanceTo(at) < y.Clearance + radius)) continue;
                 position = at; return true;
             }
         }

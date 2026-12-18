@@ -94,8 +94,8 @@ public partial class FeatureChecks : Node
             Check(game.Camera.Zoom.X > zoom,"mouse-wheel zoom works while paused");
             Vector2 target = game.Camera.TargetPosition;
             using var middleDown = new InputEventMouseButton { ButtonIndex = MouseButton.Middle,Pressed = true };
-            using var motion = new InputEventMouseMotion { Relative = new Vector2(70,0),ButtonMask = MouseButtonMask.Middle };
-            using var middleUp = new InputEventMouseButton { ButtonIndex = MouseButton.Middle,Pressed = false };
+            using var motion = new InputEventMouseMotion { Position = new Vector2(70,0),Relative = new Vector2(70,0),ButtonMask = MouseButtonMask.Middle };
+            using var middleUp = new InputEventMouseButton { ButtonIndex = MouseButton.Middle,Pressed = false,Position = motion.Position };
             game.Camera._UnhandledInput(middleDown); game.Camera._UnhandledInput(motion); game.Camera._UnhandledInput(middleUp);
             Check(game.Camera.TargetPosition.X < target.X,"middle-button panning works while paused");
             target = game.Camera.TargetPosition;
@@ -106,7 +106,7 @@ public partial class FeatureChecks : Node
             var map = game.Hud.FindChildren("*","",true,false).OfType<Minimap>().First();
             map.Jump(map.Size * .7f); await Frames(10);
             Check(game.Camera.TargetPosition.DistanceTo(game.World.MapSize * .7f) < 1,"interactive minimap moves a paused camera");
-            Check(game.Elapsed == elapsed && game.Economy.Resources(Team.Player) == money && ship.Position == position && yard.Queue[0].Progress == progress,"pause freezes time, economy, movement and production");
+            Check(game.Elapsed == elapsed && game.Economy.Resources(Team.Player) == money && ship.Position == position && yard.Queue[0].Progress == progress && !yard.CanProcess(),"pause freezes time, economy, movement, production and assembly");
             game.Menus.ShowSettings(); Check(game.ModalOpen && game.Menus.CurrentScreen == "Settings","settings open from the pause menu");
             void Press(string name) => ((Button)game.Menus.FindChild(name,true,false)).EmitSignal(BaseButton.SignalName.Pressed);
             async Task SendKey(Key code)

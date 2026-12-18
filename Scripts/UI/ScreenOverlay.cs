@@ -20,6 +20,25 @@ public partial class ScreenOverlay : Control
             if (!GodotObject.IsInstanceValid(building) || !building.Alive) continue;
             var center = canvas * building.Position;
             DrawArc(center,Mathf.Max(8,66 * scale),0,Mathf.Tau,48,VisualStyle.Cyan,1.5f,true);
+            if (building.FireRange>0)
+            {
+                DrawArc(center,building.FireRange*scale,0,Mathf.Tau,128,new Color("f1ac49c0"),1.6f,true);
+                if (building.FireOrders() is { } orders)
+                {
+                    var previous=center;
+                    for(int i=0;i+1<orders.Length;i+=2)
+                    {
+                        var next=canvas*new Vector2(orders[i],orders[i+1]);
+                        if (next.DistanceSquaredTo(previous)>1) DrawDashedLine(previous,next,ModuleCatalog.Red,1.6f,8);
+                        DrawArc(next,14,0,Mathf.Tau,32,ModuleCatalog.Red,2,true);
+                        var badge=next+new Vector2(19,-19);
+                        DrawCircle(badge,12,VisualStyle.Navy);
+                        DrawArc(badge,12,0,Mathf.Tau,24,ModuleCatalog.Red,2,true);
+                        DrawString(ThemeDB.FallbackFont,badge+new Vector2(-12,5),(i/2+1).ToString(),HorizontalAlignment.Center,24,14,Colors.White);
+                        previous=next;
+                    }
+                }
+            }
             if (building.Kind == InstallationKind.Interceptor)
                 DrawArc(center,Installation.InterceptorRadius * scale,0,Mathf.Tau,96,new Color("58f7aeaa"),1.5f,true);
             if (building.Dock != null)

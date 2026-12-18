@@ -51,7 +51,7 @@ public partial class ConstructionPanel : VBoxContainer
         _build = UiKit.Button("",PlaceSelected);
         _building.AddChild(_build);
         game.Settings.Keys.Track(_build,RefreshChoice);
-        _hint = UiKit.Label(L.T("ЛКМ с протяжкой — ряд. ПКМ по чертежу — помочь, по повреждённой постройке — ремонт. Shift — в очередь."),12,UiKit.Muted); _building.AddChild(_hint);
+        _hint = UiKit.Label(L.T("Протяните ЛКМ для ряда. ПКМ по чертежу или верфи — помощь, по повреждённой цели — ремонт. Shift — очередь."),12,UiKit.Muted); _building.AddChild(_hint);
         _hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         var tools = UiKit.Row(5); _building.AddChild(tools);
         var dismantle = game.Settings.Keys.Button(L.T("Разобрать"),ShortcutId.Dismantle,game.InputController.StartDismantle);
@@ -106,8 +106,8 @@ public partial class ConstructionPanel : VBoxContainer
             _improvements.AddChild(_timer);
             _progress = new ProgressBar { ShowPercentage = false,CustomMinimumSize = new Vector2(0,7) };
             _improvements.AddChild(_progress);
-            var cancel = UiKit.Button(L.F("Отменить улучшение{0}",amount),() => _game.Network.CancelUpgrade(targets,queued.Id));
-            cancel.TooltipText = L.T("Вернётся стоимость оставшейся части работы.");
+            var cancel = UiKit.Button(L.F(station.RollingBack ? "Отменить откат{0}" : "Отменить улучшение{0}",amount),() => _game.Network.CancelUpgrade(targets,queued.Id));
+            if (!station.RollingBack) cancel.TooltipText = L.T("Вернётся стоимость оставшейся части работы.");
             _improvements.AddChild(cancel);
             RefreshActions();
             return;
@@ -125,7 +125,7 @@ public partial class ConstructionPanel : VBoxContainer
         {
             var rollback = UiKit.Button(L.F("Откатить{0} · +{1} спл.",amount,current.Cost / 2 * count),
                 () => _game.Network.Rollback(targets,stage));
-            rollback.TooltipText = L.T("Вернуться на предыдущую ступень с возвратом половины её цены.");
+            rollback.TooltipText = L.F("Откат займёт {0} с. Половина цены вернётся после завершения.",Installation.RollbackSeconds(current));
             _improvements.AddChild(rollback);
         }
         RefreshActions();
@@ -138,7 +138,7 @@ public partial class ConstructionPanel : VBoxContainer
             _toggle.Text = _targets.All(s => s.Dock?.RepairEnabled == true) ? L.T("Выключить ремонт") : L.T("Включить ремонт");
         if (_targets[0].Pending is { } pending)
         {
-            _timer.Text = L.F("{0} · {1} с",L.T(pending.Name),Mathf.CeilToInt(_targets.Max(s => s.UpgradeRemaining)));
+            _timer.Text = L.F("{0} · {1} с",_targets[0].RollingBack ? L.T("Откат") : L.T(pending.Name),Mathf.CeilToInt(_targets.Max(s => s.UpgradeRemaining)));
             _progress.Value = _targets.Average(s => s.UpgradeProgress) * 100;
         }
         foreach (var (button,option) in _buttons)

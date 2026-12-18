@@ -8,7 +8,7 @@ namespace SpaceFleet;
 public partial class CombatSystem : Node2D
 {
     private sealed class Beam { public Vector2 A, B; public Color Color; public float Life, Duration, Width; }
-    private sealed class Debris { public Vector2 Position, Velocity; public Color Color; public float Life, Angle; }
+    private sealed class Debris { public Vector2 Position, Velocity; public Color Color; public float Life, Angle, PlateSize; }
     private sealed class Burst { public Vector2 At; public Color Color; public float Size,Life,Duration,Phase; }
     private sealed class Trail
     {
@@ -419,6 +419,28 @@ public partial class CombatSystem : Node2D
         if (c > 0) entry = (-b - Mathf.Sqrt(discriminant)) / length;
         return entry is >= 0 and <= 1;
     }
+    // Both peers derive these fragments from the same damage transition.
+    internal void ShedPlates(Vector2 at,Vector2 normal,Color color,bool large)
+    {
+        if (_game.Network.Dedicated || _game.Settings.EffectsQuality==0 || _game.Camera==null ||
+            _game.Camera.Zoom.X<.5f || _debris.Count>=320 ||
+            !new Rect2(_game.Camera.Position-GetViewportRect().Size/_game.Camera.Zoom/2,
+                GetViewportRect().Size/_game.Camera.Zoom).Grow(80).HasPoint(at) ||
+            !_game.World.CanSee(_game.LocalTeam,at)) return;
+        int count=large ? 6 : 2;
+        float offset=Mathf.Sin(at.X*.7f+at.Y*.57f+_game.Elapsed);
+        for(int i=0;i<count;i++)
+        {
+            float spin=(i+.5f)/count*2-1+.28f*offset;
+            _debris.Add(new Debris {
+                Position=at+normal.Orthogonal()*spin*(large ? 15 : 3),
+                Velocity=normal.Rotated(spin*1.35f)*(65+24*(i%3)+22*offset),
+                Angle=spin*4, Life=.7f+.11f*i,
+                PlateSize=(large ? 5 : 3)+i%3, Color=i%2==0 ? color : new Color("8ba3b7")
+            });
+        }
+    }
+
     public void AddDebris(Vector2 at, Color color, int count)
     {
         int budget = _game.Settings.EffectsQuality == 0 ? 350 : _game.Settings.EffectsQuality == 1 ? 1000 : 1800;
@@ -432,6 +454,14 @@ public partial class CombatSystem : Node2D
     }
     public void ShowBurst(Vector2 at,Color color,float size)
     {
+        // Coalesce overlapping hit flashes during volleys, keeping full explosions.
+        if (size < 23)
+            for (int i = _bursts.Count - 1; i >= 0; i--)
+            {
+                var previous = _bursts[i];
+                if (previous.Duration - previous.Life > .09f) break;
+                if (previous.At.DistanceSquaredTo(at) < 22 * 22) return;
+            }
         _game.Audio.Play(color == VisualStyle.Cyan ? SoundCue.Shield :
             size >= 55 ? SoundCue.ShipBreak : size >= 24 ? SoundCue.ModuleBreak : SoundCue.Hit,at);
         if (_bursts.Count >= (_game.Settings.EffectsQuality == 0 ? 40 : 150)) return;
@@ -445,9 +475,10 @@ public partial class CombatSystem : Node2D
         var viewport = GetViewportRect().Size / _game.Camera.Zoom;
         var visible = new Rect2(_game.Camera.Position - viewport / 2,viewport).Grow(145);
         bool detailed = quality > 0 && _game.Camera.Zoom.X > .24f;
-        foreach (var (id,missile) in _replicaMissiles) DrawMissile(id,missile.Position,missile.Velocity,missile.Team);
+        foreach (var (id,missile) in _replicaMissiles)
+            if (visible.HasPoint(missile.Position)) DrawMissile(id,missile.Position,missile.Velocity,missile.Team);
         foreach (var missile in Missiles)
-            DrawMissile(missile.Id,missile.Position,missile.Velocity,missile.Team);
+            if (visible.HasPoint(missile.Position)) DrawMissile(missile.Id,missile.Position,missile.Velocity,missile.Team);
         foreach (var beam in _beams)
         {
             if (!visible.HasPoint(beam.A) && !visible.HasPoint(beam.B) && !visible.Intersects(new Rect2(beam.A,beam.B - beam.A).Abs())) continue;
@@ -477,6 +508,16 @@ public partial class CombatSystem : Node2D
         foreach (var d in _debris)
         {
             if (!visible.HasPoint(d.Position)) continue;
+            if (d.PlateSize>0)
+            {
+                float fade=Mathf.Min(1,d.Life*2);
+                float w=d.PlateSize;
+                DrawSetTransform(d.Position,d.Angle);
+                DrawRect(new Rect2(-w/2,-w*.35f,w,w*.7f),new Color(d.Color,fade));
+                DrawRect(new Rect2(-w/2,-w*.35f,w*.7f,1),new Color(VisualStyle.Amber,fade));
+                DrawSetTransform(Vector2.Zero);
+                continue;
+            }
             var tail = d.Velocity * .075f + Vector2.Right.Rotated(d.Angle) * 2;
             DrawLine(d.Position,d.Position - tail,new Color(d.Color,Mathf.Min(1,d.Life * 1.7f)),1.6f,true);
         }
@@ -516,14 +557,25 @@ public partial class CombatSystem : Node2D
         var direction = velocity.Normalized();
         var color = ModuleCatalog.ColorFor(team);
         var exhaust = at - direction * 6;
-        if (_game.Settings.EffectsQuality > 0)
+        if (_game.Settings.EffectsQuality > 0 && _game.Camera.Zoom.X>.24f)
         {
             if (!_trails.TryGetValue(id,out var trail)) _trails[id] = trail = new Trail();
             trail.Sample(exhaust);
-            trail.Draw(this,exhaust,color);
-            VisualStyle.Glow(this,exhaust,16,VisualStyle.Amber,.84f);
+            trail.Draw(this,exhaust,new Color("d56336"));
+            VisualStyle.Glow(this,exhaust,16,VisualStyle.Amber,.68f);
+            float t=_game.Elapsed*4.5f+id*.718f;
+            int sparks=_game.Settings.EffectsQuality==2 ? 5 : 3;
+            for (int i=0;i<sparks;i++)
+            {
+                float age=Mathf.PosMod(t+i*.382f,1);
+                var p=exhaust-direction*(12+age*32)+direction.Orthogonal()*(age*8*Mathf.Sin(i*2.7f+id));
+                DrawLine(p,p-direction*(5-age*3),new Color(1,.77f-.5f*age,.12f,1-age),2-age);
+            }
         }
-        DrawLine(exhaust - direction * 15,exhaust,VisualStyle.Amber,2.5f,true);
+        float length=17+3*Mathf.Sin(_game.Elapsed*33+id);
+        DrawLine(exhaust-direction*length,exhaust,new Color("fa6327"),3.4f);
+        DrawLine(exhaust-direction*(length*.68f),exhaust,VisualStyle.Amber,2.4f);
+        DrawLine(exhaust-direction*6,exhaust,Colors.White,1.3f);
         DrawLine(exhaust,at + direction * 6,VisualStyle.Navy,5,true);
         DrawLine(exhaust,at + direction * 5,color,3.5f,true);
         DrawLine(at + direction,at + direction * 6,Colors.White,2.5f,true);

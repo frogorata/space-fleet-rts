@@ -23,7 +23,7 @@ public sealed class ModulePlacement
     [JsonIgnore] public Vector2I Cell => new(X, Y);
     [JsonIgnore] public Vector2I Size => ModuleCatalog.Size(Kind,Rotation);
     [JsonIgnore] public Vector2 Center => (Vector2)Cell + (Vector2)(Size - Vector2I.One) * .5f;
-    [JsonIgnore] public float Radius => (Center.Abs() + (Vector2)Size * .5f).Length() * ModuleCatalog.CellSize;
+    public float RadiusFrom(Vector2 origin) => ((Center-origin).Abs() + (Vector2)Size * .5f).Length() * ModuleCatalog.CellSize;
     [JsonIgnore] public Rect2I Bounds => new(Cell,Size);
     [JsonIgnore] public bool Inside => X >= -5 && Y >= -5 && X <= 6 - Size.X && Y <= 6 - Size.Y;
     public bool Touches(ModulePlacement other)
@@ -54,6 +54,27 @@ public sealed class Blueprint
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<int>? AdditionalSlots { get; set; }
     public List<ModulePlacement> Modules { get; set; } = new();
+    // Keep the pivot fixed as parts detach or get repaired. Editor cells are unchanged.
+    [JsonIgnore] public Vector2 Pivot
+    {
+        get
+        {
+            if (Modules.Count==0) return Vector2.Zero;
+            var bounds=Modules[0].Bounds;
+            foreach (var m in Modules) bounds=bounds.Merge(m.Bounds);
+            return (Vector2)bounds.Position+(Vector2)(bounds.Size-Vector2I.One)*.5f;
+        }
+    }
+    [JsonIgnore] public float Radius
+    {
+        get
+        {
+            var center=Pivot;
+            float radius=12;
+            foreach (var part in Modules) radius=Mathf.Max(radius,part.RadiusFrom(center));
+            return radius;
+        }
+    }
     public Blueprint Copy() => new()
     {
         Id = Id, Name = Name, Tier = Tier, Slot = Slot,

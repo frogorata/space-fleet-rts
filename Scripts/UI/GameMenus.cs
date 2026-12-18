@@ -49,6 +49,7 @@ public partial class GameMenus : CanvasLayer
         left.AddChild(UiKit.Label("SPACE\nFLEET",62));
         var play = UiKit.Button(L.T("Играть"),ShowPlayModes,true); play.CustomMinimumSize = new Vector2(0,46); left.AddChild(play);
         left.AddChild(UiKit.Button(L.T("Конструктор"),() => { _full.Hide(); CurrentScreen = "Hangar"; _game.Hud.OpenHangar(); }));
+        left.AddChild(UiKit.Button(L.T("История матчей"),ShowHistory));
         left.AddChild(UiKit.Button(L.T("Настройки"),ShowSettings)); left.AddChild(UiKit.Button(L.T("Выход"),() => _game.QuitGame()));
         left.AddChild(UiKit.Label($"ALPHA  {GameManager.VersionLabel}",14,UiKit.Muted));
         var right = UiKit.Column(14); right.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; body.AddChild(right);
@@ -57,6 +58,63 @@ public partial class GameMenus : CanvasLayer
         right.AddChild(UiKit.Label(L.T(level.Title),26));
         var description = UiKit.Label(L.T(level.Description),15,UiKit.Muted); description.AutowrapMode = TextServer.AutowrapMode.WordSmart; description.CustomMinimumSize = new Vector2(490,0); right.AddChild(description);
     }
+    private void ShowHistory() => ShowHistory(MatchArchive.Load());
+
+    internal void ShowHistory(MatchArchive[] games)
+    {
+        CurrentScreen = "History";
+        var body = FullPanel(new Vector2(1020,640));
+        body.AddChild(UiKit.Label(L.T("История матчей"),32));
+        body.AddChild(UiKit.Label(L.T(games.Length == 0 ? "Завершённые матчи появятся здесь." :
+            "Последние 20 матчей на этом устройстве. Выберите матч, чтобы открыть графики."),15,UiKit.Muted));
+        var scroll = new ScrollContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        body.AddChild(scroll);
+        var list = UiKit.Column(8);
+        list.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        scroll.AddChild(list);
+        foreach (var match in games)
+        {
+            var row = UiKit.Button("",() => ShowHistoryEntry(match));
+            row.CustomMinimumSize = new Vector2(0,54);
+            var cells = UiKit.Row(12);
+            row.AddChild(cells);
+            UiKit.Fill(cells);
+            cells.OffsetLeft = 18;
+            cells.OffsetRight = -18;
+            cells.MouseFilter = Control.MouseFilterEnum.Ignore;
+            void Cell(string text,int width,Color color)
+            {
+                var label = UiKit.Label(text,16,color);
+                label.CustomMinimumSize = new Vector2(width,0);
+                label.VerticalAlignment = VerticalAlignment.Center;
+                label.MouseFilter = Control.MouseFilterEnum.Ignore;
+                if (width==0) label.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                cells.AddChild(label);
+            }
+            Cell(match.Played.ToString("dd.MM.yyyy   HH:mm"),175,UiKit.Muted);
+            Cell(L.T(match.Victory ? "Победа" : "Поражение"),125,match.Victory ? ModuleCatalog.Blue : ModuleCatalog.ColorFor(Team.Enemy));
+            Cell(L.T(match.Map),0,ModuleCatalog.Ink);
+            Cell(L.T(match.Mode switch { MatchMode.Attrition => "Истощение", MatchMode.Control => "Захват точек",
+                MatchMode.Sandbox => "Песочница", _ => "Сражение" }),145,UiKit.Muted);
+            Cell(L.T(match.Online ? "Мультиплеер" : "Одиночная игра"),150,UiKit.Muted);
+            Cell(ResultChart.Clock(match.Report.Final.Time),70,ModuleCatalog.Ink);
+            list.AddChild(row);
+        }
+        body.AddChild(UiKit.Button(L.T("Назад"),ShowMain));
+    }
+
+    internal void ShowHistoryEntry(MatchArchive match)
+    {
+        CurrentScreen = "HistoryDetail";
+        var body = FullPanel(new Vector2(1020,650));
+        var title = L.T(match.Victory ? "Победа" : "Поражение");
+        body.AddChild(UiKit.Label($"{title}    /    {L.T(match.Map)}    /    {ResultChart.Clock(match.Report.Final.Time)}",28));
+        body.AddChild(UiKit.Label(match.Played.ToString("dd.MM.yyyy   HH:mm"),14,UiKit.Muted));
+        ResultChart.Populate(body,match);
+        body.AddChild(UiKit.Button(L.T("История матчей"),ShowHistory));
+    }
+
     public void ShowPlayModes()
     {
         CurrentScreen = "PlayModes";
@@ -344,7 +402,8 @@ public partial class GameMenus : CanvasLayer
         if (CurrentScreen == "Settings") { BackFromSettings(); return true; }
         if (CurrentScreen == "OnlineLobby") { _game.Network.Close(); ShowMultiplayer(); return true; }
         if (CurrentScreen == "Hangar") { _game.Hud.CloseModal(); return true; }
-        if (CurrentScreen is "Levels" or "PlayModes") { ShowMain(); return true; }
+        if (CurrentScreen == "HistoryDetail") { ShowHistory(); return true; }
+        if (CurrentScreen is "Levels" or "PlayModes" or "History") { ShowMain(); return true; }
         if (CurrentScreen is "Setup" or "Multiplayer") { ShowPlayModes(); return true; }
         return CurrentScreen == "Main";
     }
