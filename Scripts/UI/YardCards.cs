@@ -143,7 +143,7 @@ public partial class YardCards : VBoxContainer
     public override void _Process(double delta)
     {
         if (!Visible || !GodotObject.IsInstanceValid(_yard)) return;
-        _refreshTime -= (float)delta;
+        _refreshTime -= GameManager.RealDelta(delta);
         if (_refreshTime > 0) return;
         _refreshTime = .05f;
         var yard = _yard!;

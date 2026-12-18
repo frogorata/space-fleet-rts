@@ -44,7 +44,7 @@ public partial class SquadBar : FlowContainer
 
     public override void _Process(double delta)
     {
-        _refresh -= (float)delta;
+        _refresh -= GameManager.RealDelta(delta);
         if (_refresh > 0) return;
         _refresh = .15f;
         _next = 0;

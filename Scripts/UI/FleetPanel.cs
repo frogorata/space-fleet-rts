@@ -35,7 +35,7 @@ public partial class FleetPanel : VBoxContainer
     }
     public override void _Process(double delta)
     {
-        if (_game == null) return; _clock -= (float)delta; if (_clock > 0) return; _clock = .1f;
+        if (_game == null) return; _clock -= GameManager.RealDelta(delta); if (_clock > 0) return; _clock = .1f;
         var selected = _game.InputController.Selected;
         _thumbnail.Visible = selected.Count > 0; if (selected.Count > 0) _thumbnail.Texture = BlueprintIcons.Get(selected[0].Design);
         for (int i = 0; i < _groupButtons.Count; i++) _groupButtons[i].Text = $"{i + 1} · {_game.InputController.GroupSize(i + 1)}";

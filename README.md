@@ -35,11 +35,30 @@ Try **Play → Skirmish → First Contact**. In **Attrition**, select your build
 
 Choose the dark theme for black space on the battlefield, minimap and map previews. The light theme keeps a pale sky.
 
+## New sectors in 0.9.4
+
+Pick a card in **Skirmish** or in a multiplayer lobby. Amber diamonds mark guarded nodes. Destroy every guard at the node before capturing it or building a mine. Guards attack all teams and never respawn. Starting zones and Sandbox are free of guards. Select a builder and right-click a visible wreck to recover alloy.
+
+| Sector | Size | Nodes | Opening |
+|---|---|---:|---|
+| Dead Zone | 12,000 × 8,000 | 5 | Salvage six abandoned stations and nearby ship hulls. |
+| Forgotten Bastion | 16,000 × 10,000 | 7 | Build a shipyard first when all deposits are guarded. The central node has a shield station. |
+| The Great Void | 24,000 × 15,000 | 3 | Secure your near deposit and protect the long route to the center. |
+| Saturn’s Ring | 18,000 × 12,000 | 9 | Use gaps in the asteroid belt to flank the center. |
+| Last Stand | 24,000 × 16,000 | 12 | Split up to cover both flanks and four fortified nodes in battles up to 5v5. |
+
 ## Defense and supplies
 
 Shields stop only energy weapons. A **laser interceptor** costs 260 alloy, covers 310 units and stores five pulses. It recharges one pulse every two seconds. A ship's **point-defense laser** draws 12 energy per pulse within 190 units. One pulse stops a bullet or shell. A missile takes three, so keep flak for missile volleys. For long-range fire, upgrade a turret to **artillery** (range 1,300 or 1,550 at T2).
 
 An amber magazine marks 20% ammo or less. Red means the ship cannot fire its ammo weapons. Select a repair dock to see its 350-unit service radius. Each of your ships in range receives 18 rounds/s at T1 or 30 at T2 for free. You can disable alloy-funded repairs without stopping resupply. Click a stack in a mixed selection to control matching structures together.
+
+## Tactical pause and speed
+
+- **Space** pauses or resumes the battle. You can move the camera, select units and issue orders while paused. Ships move when play resumes.
+- **− / +** step through ×0.25, ×0.5, ×1, ×2 and ×4. The number pad and the buttons beside the clock work too. While paused, choose the speed for resuming. Change the shortcuts in **Settings → Controls**.
+- **Esc** cancels the active order mode or opens the match menu. The **Menu** button is in the upper left. Closing the menu preserves tactical pause.
+- Online, the menu is local. Pausing, resuming and changing speed require all connected players to agree within 20 seconds.
 
 ## Orders and match history
 

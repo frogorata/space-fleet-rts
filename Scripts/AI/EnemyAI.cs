@@ -58,9 +58,29 @@ public partial class EnemyAI : Node
             FleetOrders.Issue(escorts,OrderKind.Attack,raider.Position,raider);
             foreach (var escort in escorts) fleet.Remove(escort);
         }
+        // Prefer nearby open nodes. A guarded home deposit needs an escort before the first mine.
+        if (fleet.Count > 0 && world.Points.Any(p => p.Guarded))
+        {
+            var objective = world.Points.Where(p => _game.Rules.Mining
+                    ? !world.Installations.Any(m => m.Kind == InstallationKind.Mine && m.Position == p.Position)
+                    : !world.Allied(p.Owner,_side))
+                .MinBy(p => p.Position.DistanceSquaredTo(home.Position) * (p.Guarded ? 1.5f : 1));
+            if (objective is { Guarded:true })
+            {
+                var guard = world.Installations.Where(g => g.GuardPost == objective)
+                    .MinBy(g => g.Position.DistanceSquaredTo(home.Position));
+                if (guard != null)
+                {
+                    var squad = fleet.Take(3).ToArray();
+                    if (world.CanSee(_side,guard.Position)) FleetOrders.Issue(squad,OrderKind.Attack,guard.Position,guard);
+                    else FleetOrders.Issue(squad,OrderKind.AttackMove,objective.Position);
+                    fleet.RemoveRange(0,squad.Length);
+                }
+            }
+        }
         if (_game.Rules.Mode == MatchMode.Control && fleet.Count > 0)
         {
-            foreach (var point in world.Points.Where(p => !world.Allied(p.Owner,_side))
+            foreach (var point in world.Points.Where(p => !p.Guarded && !world.Allied(p.Owner,_side))
                 .Where(p => !ships.Any(s => s.Position.DistanceTo(p.Position) < CapturePoint.CaptureRadius))
                 .Where(p => !ships.Any(s => s.Order != OrderKind.Idle && s.Destination.DistanceTo(p.Position) < 150))
                 .OrderBy(p => p.Position.DistanceSquaredTo(home.Position)).Take(Math.Min(fleet.Count,2)))
@@ -72,7 +92,7 @@ public partial class EnemyAI : Node
         float attackAt = difficulty switch { 0 => 290,1 => 240,_ => 185 };
         if (_game.Elapsed > attackAt && fleet.Count >= (difficulty == 0 ? 6 : 4))
         {
-            var target = _game.Strategy.Installations.Where(s => !world.Allied(s.Team,_side) && s.Alive)
+            var target = _game.Strategy.Installations.Where(s => s.Team != Team.Neutral && !world.Allied(s.Team,_side) && s.Alive)
                 .OrderBy(s => s.Position.DistanceSquaredTo(fleet[0].Position)).FirstOrDefault();
             var enemy = world.Bases.Where(b => b.Alive && !world.Allied(b.Team,_side)).MinBy(b => b.Position.DistanceSquaredTo(home.Position));
             Vector2 at = target?.Position ?? enemy?.Position ?? world.Points[world.Points.Count / 2].Position;
@@ -143,7 +163,7 @@ public partial class EnemyAI : Node
         bool Expand()
         {
             if (idle.Count == 0) return false;
-            foreach (var point in world.Points.OrderBy(p => p.Position.DistanceSquaredTo(home.Position)))
+            foreach (var point in world.Points.Where(p => !p.Guarded).OrderBy(p => p.Position.DistanceSquaredTo(home.Position)))
             {
                 if (world.Installations.Any(s => s.Kind == InstallationKind.Mine && s.Position.DistanceTo(point.Position)<80)) continue;
                 if (world.CanSee(_side,point.Position) && world.Nearby(point.Position,600)
@@ -214,7 +234,7 @@ public partial class EnemyAI : Node
                 .MinBy(w => w.Position.DistanceSquaredTo(builder.Position));
             if (wreck != null) strategy.Salvage(builder,wreck);
             else if (!mining && ships.Length == 1 && builder.Order == OrderKind.Idle &&
-                world.Points.Where(p => !world.Allied(p.Owner,_side)).MinBy(p => p.Position.DistanceSquaredTo(home.Position)) is { } point)
+                world.Points.Where(p => !p.Guarded && !world.Allied(p.Owner,_side)).MinBy(p => p.Position.DistanceSquaredTo(home.Position)) is { } point)
                 builder.GiveOrder(OrderKind.Move,point.Position);
         }
 

@@ -16,6 +16,7 @@ public partial class RoomSetup : VBoxContainer
     private int _ownSeat;
     private VBoxContainer _table = null!;
     private LevelPreview _preview = null!;
+    private Label _description = null!;
     private Label _status = null!;
     private Button _launch = null!, _add = null!;
     private Button? _copy, _rotate;
@@ -41,6 +42,9 @@ public partial class RoomSetup : VBoxContainer
         row.AddChild(left);
         _preview = new LevelPreview { CustomMinimumSize = new Vector2(335,232),MouseFilter = MouseFilterEnum.Ignore };
         left.AddChild(_preview);
+        _description = UiKit.Label("",13,UiKit.Muted);
+        _description.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        left.AddChild(_description);
         if (!sandbox)
         {
             var options = UiKit.Row(8);
@@ -123,29 +127,34 @@ public partial class RoomSetup : VBoxContainer
 
     private void AddMaps()
     {
-        var cards = UiKit.Row(8);
+        var cards = new GridContainer { Columns = 3 };
+        cards.AddThemeConstantOverride("h_separation",8);
+        cards.AddThemeConstantOverride("v_separation",6);
         AddChild(cards);
         _maps = new Button[LevelCatalog.Count];
         for (int i = 0; i < _maps.Length; i++)
         {
             int map = i + 1;
             var level = LevelCatalog.Get(map).StrategicCopy();
-            var card = UiKit.Column(2);
-            card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            cards.AddChild(card);
-            var button = UiKit.Button(L.T(level.Title),() => ChangeMatch(map,_rules.Mode,_rules.Fog));
+            var button = UiKit.Button("",() => ChangeMatch(map,_rules.Mode,_rules.Fog));
+            button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            button.CustomMinimumSize = new Vector2(296,66);
+            button.TooltipText = L.T(level.Description);
+            cards.AddChild(button);
             button.ToggleMode = true;
             button.SetPressedNoSignal(map == _rules.Map);
             _maps[i] = button;
-            var mapPreview = new LevelPreview { Level = level,Thumbnail = true,CustomMinimumSize = new Vector2(0,67) };
-            mapPreview.MouseDefaultCursorShape = CursorShape.PointingHand;
-            mapPreview.GuiInput += input =>
+            button.AddChild(new LevelPreview
             {
-                if (!button.Disabled && input is InputEventMouseButton { Pressed: true,ButtonIndex: MouseButton.Left })
-                    button.EmitSignal(BaseButton.SignalName.Pressed);
-            };
-            card.AddChild(mapPreview);
-            card.AddChild(button);
+                Level = level,Rules = new MatchRules(map,_rules.Mode),Thumbnail = true,
+                Position = new Vector2(6,5),Size = new Vector2(104,56),MouseFilter = MouseFilterEnum.Ignore
+            });
+            var name = UiKit.Label(L.T(level.Title),15);
+            name.Position = new Vector2(119,10);
+            button.AddChild(name);
+            var details = UiKit.Label($"{level.MapSize.X:0} × {level.MapSize.Y:0}   ·   " + L.F("{0} узл.",level.PointCount),12,UiKit.Muted);
+            details.Position = new Vector2(119,36);
+            button.AddChild(details);
         }
     }
 
@@ -173,6 +182,8 @@ public partial class RoomSetup : VBoxContainer
         var positions = _rules.Positions!;
         _preview.Level = LevelCatalog.Get(_rules.Map).StrategicCopy();
         _preview.Rules = _rules;
+        _description.Text = L.T(_preview.Level.Description);
+        if (_sandbox && _rules.Map >= 6) _description.Text += " " + L.T("В песочнице охрана отключена.");
         _preview.QueueRedraw();
         bool editable = !_online || network.OwnsRoom;
         for (int i = 0; i < _maps.Length; i++)

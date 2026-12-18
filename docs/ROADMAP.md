@@ -1,4 +1,22 @@
-# Space Fleet RTS · 0.9.2
+# Space Fleet RTS · 0.9.4
+
+## Дальнейшие планы · идеи
+
+- Кампания по захвату галактики с исследованиями, открывающими группы модулей.
+- Позже — проработать разрушение каркаса под обшивкой при сильных попаданиях.
+
+## Future plans · ideas
+
+- A galactic conquest campaign with research that unlocks groups of modules.
+- Later — show structural damage beneath torn plating after heavy hits.
+
+## Карты · реализовано в проекте
+
+- В 0.9.4 добавлено пять секторов с разными схемами точек, охраной, руинами и крупными пиксельными планетами. Описание карт есть в [руководстве](../README.ru.md).
+
+## Maps · implemented in source
+
+- Version 0.9.4 adds five sectors with different node layouts, neutral defenses, wrecks and large pixel art planets. See the [map guide](../README.md).
 
 ## Экономика и оборона ИИ · реализовано в проекте
 

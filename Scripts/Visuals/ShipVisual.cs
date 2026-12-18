@@ -94,14 +94,15 @@ public partial class ShipVisual : Node2D
     }
     public override void _Process(double delta)
     {
-        if (_game.Network.IsClient) _ship.InterpolateReplica((float)delta);
+        float dt = GameManager.RealDelta(delta);
+        if (_game.Network.IsClient && !GetTree().Paused) _ship.InterpolateReplica(dt);
         // Keep selected ships' bars level between the slower detail updates.
         if (_ship.Selected && _ship.Visible && _barRotation != _ship.Rotation)
         {
             _barRotation = _ship.Rotation;
             _ship.QueueRedraw();
         }
-        _clock -= (float)delta; if (_clock > 0 || _game.Camera == null || !_ship.Alive) return; _clock = Detail == 2 ? .045f : .085f;
+        _clock -= dt; if (_clock > 0 || _game.Camera == null || !_ship.Alive) return; _clock = Detail == 2 ? .045f : .085f;
         float zoom = _game.Camera.Zoom.X;
         Vector2 viewSize = GetViewportRect().Size / _game.Camera.Zoom;
         bool onScreen = new Rect2(_game.Camera.Position - viewSize / 2,viewSize).Grow(_ship.Radius * 2).HasPoint(_ship.Position);

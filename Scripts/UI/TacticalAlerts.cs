@@ -23,7 +23,7 @@ public partial class TacticalAlerts : VBoxContainer
 
     public override void _Process(double delta)
     {
-        _refresh -= (float)delta;
+        _refresh -= GameManager.RealDelta(delta);
         if (_refresh > 0) return;
         _refresh = .2f;
         var active = _game.Network.Contacts.Where(c => c.Expires > _game.Elapsed)

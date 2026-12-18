@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/LevelDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Id = 9
+Title = "Последний рубеж"
+Description = "Двенадцать точек для командных боёв до 5 на 5. По флангам лежат руины, четыре узла на линии фронта укреплены."
+MapSize = Vector2(9600, 6400)
+PointCount = 12
+StartingResources = 1600
+BaseIncome = 18.0
+PointIncome = 14.0
+BaseHp = 8500.0
+CaptureSeconds = 9.0
+ProductionSpeed = 1.2

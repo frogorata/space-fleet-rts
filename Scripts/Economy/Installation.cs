@@ -48,7 +48,16 @@ public partial class Installation : Node2D, ICombatTarget
     public float Countdown { get; set; } = -1;
     public bool Alive => Hp > 0;
     public float LastDamaged { get; private set; } = -100;
-    public bool NeedsRepair => Alive && Countdown < 0 && Hp < MaxHp;
+    public CapturePoint? GuardPost { get; private set; }
+    internal void SetGuard(CapturePoint point,InstallationUpgrade upgrade)
+    {
+        GuardPost = point;
+        point.ChangeGuards(1);
+        ChangeUpgrade(upgrade);
+        Hp = upgrade == InstallationUpgrade.None ? 260 : 380;
+    }
+
+    public bool NeedsRepair => Team != Team.Neutral && Alive && Countdown < 0 && Hp < MaxHp;
     public bool UnderFire => System.Game.Elapsed - LastDamaged < 4;
     public float RepairStep(float budget)
     {
@@ -124,7 +133,7 @@ public partial class Installation : Node2D, ICombatTarget
 
     public bool Rollback()
     {
-        if (!Alive || Pending != null || UpgradeInfo is not { } current) return false;
+        if (Team == Team.Neutral || !Alive || Pending != null || UpgradeInfo is not { } current) return false;
         Pending=current;
         UpgradeRemaining=RollbackSeconds(current);
         QueueRedraw();
@@ -181,7 +190,7 @@ public partial class Installation : Node2D, ICombatTarget
         }
         if (!Alive) return;
         AdvanceUpgrade((float)delta);
-        if (ShieldCapacity > 0 && Shield < ShieldCapacity)
+        if (Team != Team.Neutral && ShieldCapacity > 0 && Shield < ShieldCapacity)
         {
             _shieldCooldown -= (float)delta;
             if (_shieldCooldown <= 0)
@@ -248,7 +257,7 @@ public partial class Installation : Node2D, ICombatTarget
         while (_targets.TryPeek(out var next) && (!InReach(next) ||
             !Navigation.Clear(System.Game.World,Position,next.AimPoint(Position),0))) _targets.Dequeue();
         var target = _targets.TryPeek(out var manual) ? manual : System.Game.Combat.FindTarget(Team,Position,range);
-        if (target == null) return;
+        if (target == null) { if (Team == Team.Neutral) _cooldown = .2f; return; }
         var aim = target.AimPoint(Position);
         if (!Navigation.Clear(System.Game.World,Position,aim,0)) return;
         TurretAngle = (aim - Position).Angle();
@@ -285,7 +294,11 @@ public partial class Installation : Node2D, ICombatTarget
                 var shape = GetNodeOrNull<StaticBody2D>("StructureBody")?.GetChild<CollisionShape2D>(0);
                 shape?.SetDeferred(CollisionShape2D.PropertyName.Disabled,true);
             }
-            else System.Remove(this);
+            else
+            {
+                if (Team == Team.Neutral) System.AddRuins(Position,110);
+                System.Remove(this);
+            }
         }
         QueueRedraw();
         return impact;
@@ -330,9 +343,9 @@ public partial class Installation : Node2D, ICombatTarget
         }
         if (Yard == null && Dock == null)
         {
-            var color = ModuleCatalog.ColorFor(Team);
+            var color = Team == Team.Neutral ? VisualStyle.Amber : ModuleCatalog.ColorFor(Team);
             StationPainter.Building(this,Kind,Upgrade,color,TurretAngle,ShieldCapacity > 0 ? Shield / ShieldCapacity : 0);
-            DrawString(ThemeDB.FallbackFont,new Vector2(-120,-68),Title.ToUpperInvariant(),HorizontalAlignment.Center,240,15,ModuleCatalog.Ink);
+            DrawString(ThemeDB.FallbackFont,new Vector2(-120,-68),(Team == Team.Neutral ? L.T("Страж") : Title).ToUpperInvariant(),HorizontalAlignment.Center,240,15,ModuleCatalog.Ink);
         }
         float barY = Yard == null ? 80 : Yard.LabelY+12;
         DrawRect(new Rect2(-40,barY,80,5),VisualStyle.Navy);

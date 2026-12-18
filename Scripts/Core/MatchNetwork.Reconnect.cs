@@ -28,6 +28,7 @@ public partial class MatchNetwork
     private void ReserveSeat(int peer)
     {
         if (!_seats.Remove(peer,out var side)) return;
+        InvalidateTempoVote();
         _chunkPeers.Remove(peer);
         GD.Print($"NET seat={(int)side} disconnected");
         _commandWindows.Remove(peer);
@@ -72,6 +73,7 @@ public partial class MatchNetwork
         }
         _reserved.Remove(key);
         _seats[peer] = seat.Side;
+        InvalidateTempoVote();
         _playerKeys[peer] = key;
         if (ServesRooms) Occupants[(int)seat.Side] = peer;
         if (seat.Owner) _owner = peer;

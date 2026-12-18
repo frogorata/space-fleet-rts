@@ -113,7 +113,7 @@ public partial class ShipyardPanel : VBoxContainer
     }
     public override void _Process(double delta)
     {
-        if (_game == null) return; _clock -= (float)delta; if (_clock > 0) return; _clock = .15f;
+        if (_game == null) return; _clock -= GameManager.RealDelta(delta); if (_clock > 0) return; _clock = .15f;
         var dock = _game.World.RepairDocks.FirstOrDefault(d => d.Team == _game.LocalTeam);
         _repairInfo.Text = dock == null ? L.T("Ремонтная станция не построена") : L.F("Ремонт: {0} · очередь {1}",dock.Status,dock.Waiting);
         if (!Yard.ReadyForProduction) { _progress.Value = 100 - Yard.ConstructionRemaining * 10; _production.Text = L.F("Строительство · {0:0.0} с",Yard.ConstructionRemaining); }

@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Linq;
 
 namespace SpaceFleet;
 
@@ -105,7 +106,7 @@ public partial class SettingsStore : Node
         SetFrameLimit(FrameLimit);
     }
     public void ToggleFullscreen() { Fullscreen = !Fullscreen; ApplyWindow(false); Save(); }
-    private readonly int[] _difficulties = { 0,0,1,2,2 };
+    private readonly int[] _difficulties = Enumerable.Range(0,LevelCatalog.Count+1).Select(id => Math.Clamp(id-1,0,2)).ToArray();
     public int GetDifficulty(int level) => _difficulties[Mathf.Clamp(level,1,LevelCatalog.Count)];
     public void SetDifficulty(int level,int difficulty) => _difficulties[Mathf.Clamp(level,1,LevelCatalog.Count)] = Mathf.Clamp(difficulty,0,3);
 }

@@ -139,6 +139,7 @@ public partial class RoomChecks : Node
             }
             bool localOwner = args.Contains("--room-test-local-owner");
             bool owner = localOwner || args.Contains("--room-test-owner");
+            int map = args.Contains("--bastion") ? 6 : 3;
             const string tunnelArg = "--test-tunnel=";
             string publicEndpoint = args.FirstOrDefault(a => a.StartsWith(tunnelArg))?[tunnelArg.Length..] ?? "";
             if (publicEndpoint.Length > 0)
@@ -182,8 +183,8 @@ public partial class RoomChecks : Node
                         return;
                     }
                     await Wait(() => net.CanLaunchOnline);
-                    net.EditLobbyMap(3,MatchMode.Attrition,false);
-                    await Wait(() => net.LobbyRules.Map == 3 && !net.LobbyRules.Fog);
+                    net.EditLobbyMap(map,MatchMode.Attrition,false);
+                    await Wait(() => net.LobbyRules.Map == map && !net.LobbyRules.Fog);
                     net.EditRoom(net.LobbyRules.Positions!.Append(new MatchSlot(1,3)).ToArray());
                     await Wait(() => net.Occupants.Length == 4);
                     string joinedCode = net.RoomCode;
@@ -208,10 +209,19 @@ public partial class RoomChecks : Node
                 return;
             }
             Check(game.Rules.PositionCount == 4 && game.Rules.Positions!.Last().Difficulty == 3,"lobby edits reach both clients");
-            Check(game.Rules.Map == 3 && !game.Rules.Fog,"server uses map and fog chosen inside the lobby");
+            Check(game.Rules.Map == map && !game.Rules.Fog,"server uses map and fog chosen inside the lobby");
             Check(game.LocalTeam == (owner ? Team.Side3 : Team.Player),"network clients start at their chosen positions");
             if (localOwner) Check(net.LocalRoom && !net.IsClient,"host plays inside the authoritative match");
             await Wait(() => game.Elapsed > 2);
+            if (map == 6)
+            {
+                var world = game.World;
+                GD.Print($"Bastion {game.Level.Id}: {world.Points.Count(p => p.Guarded)} guarded, {game.Strategy.Wrecks.Count} ruins, {world.Installations.Count} structures, bases {string.Join(", ",world.Bases.Select(b => b.Position))}");
+                Check(world.Points.All(p => p.Guarded == world.Bases.All(b => b.Position.DistanceTo(p.Position) >= 1400)),
+                    "both players see guards outside the spawn zones");
+                Check(game.Strategy.Wrecks.Any(w => w.Design == null) && world.Installations.Any(s => s.Team == Team.Neutral),
+                    "both players see ruins and neutral structures");
+            }
             var ship = game.World.Ships.Single(s => s.Team == game.LocalTeam);
             net.Order(new[] { ship },OrderKind.Move,ship.Position + Vector2.Down * 420);
             await Wait(() => ship.Order == OrderKind.Move);

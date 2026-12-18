@@ -23,10 +23,17 @@ public partial class LevelPreview : Control
         foreach (var rock in Level.AsteroidLayout())
             if (!starts.Any(start => start.DistanceTo(rock.Position) < rock.Radius + 680))
                 DrawCircle(Map(rock.Position),Mathf.Max(1.5f,rock.Radius / Level.MapSize.X * area.Size.X),new Color(VisualStyle.Dark ? "637087" : "a1adbe"));
-        foreach (var p in Level.CapturePositions())
+        foreach (var site in Level.Ruins())
+            DrawRect(new Rect2(Map(site)-Vector2.One*2,Vector2.One*4),UiKit.Muted,false);
+        var points = Level.CapturePositions();
+        for (int i = 0; i < points.Length; i++)
         {
-            Vector2 at = Map(p); VisualStyle.Glow(this,at,22,VisualStyle.Violet,.23f);
-            VisualStyle.Plate(this,at,5,Colors.White,VisualStyle.Violet,4,0);
+            var at = Map(points[i]);
+            bool guarded = Rules?.Mode != MatchMode.Sandbox && Level.Guards(i) > 0 &&
+                !starts.Any(s => s.DistanceTo(points[i]) < LevelDefinition.SafeSpawnRadius);
+            Color color = guarded ? VisualStyle.Amber : VisualStyle.Violet;
+            if (!Thumbnail) VisualStyle.Glow(this,at,22,color,.23f);
+            VisualStyle.Plate(this,at,Thumbnail ? 2 : 5,Colors.White,color,4,0);
         }
         if (Rules != null)
         {

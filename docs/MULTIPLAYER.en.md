@@ -4,6 +4,12 @@
 
 Check the version number in the main menu. Everyone, including a dedicated server, needs the same version. Each player can choose English or Russian independently.
 
+## Pause and speed
+
+Press **Space** to propose pausing or resuming, or **− / +** to propose a speed change. The proposer votes yes automatically. Everyone else has 20 seconds to respond below the timer. Bots do not vote. If anyone declines, disconnects or misses the vote, play stays at the current setting.
+
+During a shared pause you can give orders and choose the speed for resuming. **Esc** opens your own menu while online play continues.
+
 ## Join a friend
 
 1. Open **Play → Multiplayer → Join by code**.

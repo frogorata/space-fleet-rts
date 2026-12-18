@@ -15,7 +15,7 @@ public partial class Minimap : Control
         _game = game; CustomMinimumSize = new Vector2(270,150); MouseDefaultCursorShape = CursorShape.Cross;
         TooltipText = L.T("Нажмите или перетащите, чтобы переместить камеру");
     }
-    public override void _Process(double delta) { _redrawClock -= (float)delta; if (_redrawClock <= 0) { _redrawClock = .05f; QueueRedraw(); } }
+    public override void _Process(double delta) { _redrawClock -= GameManager.RealDelta(delta); if (_redrawClock <= 0) { _redrawClock = .05f; QueueRedraw(); } }
     public override void _GuiInput(InputEvent @event)
     {
         if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left } b) { _dragging = b.Pressed; if (b.Pressed) Jump(b.Position); AcceptEvent(); }
@@ -29,7 +29,10 @@ public partial class Minimap : Control
         Vector2 Map(Vector2 p) => p / _game.World.MapSize * Size;
         for (int i = 1; i < 4; i++) DrawLine(new Vector2(Size.X * i / 4,0),new Vector2(Size.X * i / 4,Size.Y),new Color(VisualStyle.Dark ? "223149" : "e3eaf3"));
         foreach (var rock in _game.World.Asteroids) DrawCircle(Map(rock.Position),Mathf.Max(1.2f,rock.Radius / _game.World.MapSize.X * Size.X),new Color(VisualStyle.Dark ? "637087" : "a1adbe"));
-        foreach (var p in _game.World.Points) { var pos = Map(p.Position); DrawCircle(pos,4,p.Owner == Team.Neutral ? VisualStyle.Violet : ModuleCatalog.ColorFor(p.Owner)); if (p.Contested) DrawArc(pos,6,0,Mathf.Tau,12,VisualStyle.Amber,1.4f,true); }
+        foreach (var p in _game.World.Points) { var pos = Map(p.Position); DrawCircle(pos,4,p.Guarded ? VisualStyle.Amber : p.Owner == Team.Neutral ? VisualStyle.Violet : ModuleCatalog.ColorFor(p.Owner)); if (p.Contested) DrawArc(pos,6,0,Mathf.Tau,12,VisualStyle.Amber,1.4f,true); }
+        foreach (var wreck in _game.Strategy.Wrecks)
+            if (wreck.Design == null && _game.World.CanSee(_game.LocalTeam,wreck.Position))
+                DrawRect(new Rect2(Map(wreck.Position)-Vector2.One*2,Vector2.One*4),UiKit.Muted,false);
         foreach (var b in _game.World.Bases.Where(b => b.Alive && (b.Team == _game.LocalTeam || _game.World.CanSee(_game.LocalTeam,b.Position)))) DrawRect(new Rect2(Map(b.Position) - Vector2.One * 4,Vector2.One * 8),ModuleCatalog.ColorFor(b.Team));
         foreach (var y in _game.World.Yards.Where(y => y.Team == _game.LocalTeam || _game.World.CanSee(_game.LocalTeam,y.Position))) DrawArc(Map(y.Position),3,0,Mathf.Tau,8,ModuleCatalog.ColorFor(y.Team),1.4f,true);
         foreach (var d in _game.World.RepairDocks.Where(d => d.Team == _game.LocalTeam || _game.World.CanSee(_game.LocalTeam,d.Position))) { var p = Map(d.Position); DrawLine(p - Vector2.Right * 3,p + Vector2.Right * 3,VisualStyle.Cyan,2); DrawLine(p - Vector2.Down * 3,p + Vector2.Down * 3,VisualStyle.Cyan,2); }

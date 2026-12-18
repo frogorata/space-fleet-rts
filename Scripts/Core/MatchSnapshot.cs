@@ -17,13 +17,13 @@ public sealed record MatchSnapshot(float Time,double Blue,double Red,float BlueS
     public sealed record MarkerState(float X,float Y,bool Attack,float TargetRadius);
     public sealed record ConstructionState(int BuilderId,float X,float Y,InstallationKind? Kind,int Number,float Progress,bool Waiting,
         int SiteId = 0,bool Working = false,bool Dismantling = false,bool Owned = false,bool Repairing = false,bool UnderFire = false,bool Assisting=false);
-    public sealed record PointState(Team Team,float Control,bool Contested,Team Controller = Team.Neutral);
+    public sealed record PointState(Team Team,float Control,bool Contested,Team Controller = Team.Neutral,bool Guarded = false);
     public sealed record StationState(int Id,InstallationKind Kind,Team Team,float X,float Y,float Health,
         InstallationUpgrade Upgrade,float Timer,int Yard,string DockStatus,int Waiting,float Shield = 0,float TurretAngle = 0,
         InstallationUpgrade Pending = InstallationUpgrade.None,float Remaining = 0,int RepairTarget = 0,int RepairBuilding = 0,bool RepairEnabled = true,float Charge = 0,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] ushort Marks = 0,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] float[]? FireOrders = null);
-    public sealed record WreckState(int Id,float X,float Y,float Value,float Angle,Blueprint Plan);
+    public sealed record WreckState(int Id,float X,float Y,float Value,float Angle,Blueprint? Plan);
     public sealed record YardState(int Id,float X,float Y,QueueState[] Queue,Blueprint? Repeat = null,float Rate=1);
     public sealed record QueueState(Blueprint Plan,float Duration,float Progress,int Paid,int Count = 1,int OrderId = 0);
     public sealed record ShotState(float X,float Y,float DX,float DY,Team Team,bool Missile,int Id = 0);
@@ -40,7 +40,7 @@ public sealed record MatchSnapshot(float Time,double Blue,double Red,float BlueS
                     s.Team == viewer ? s.QueuedDestinations.SelectMany(p => new[] { p.X,p.Y }).ToArray() : System.Array.Empty<float>(),
                     s.Team == viewer ? s.RouteMarkers().Select(m => new MarkerState(m.Position.X,m.Position.Y,m.Attack,m.TargetRadius)).ToArray() : null,s.Headings(),s.DamageMarks())).ToArray(),
             world.Bases.Select(b => b.Hp).ToArray(),
-            world.Points.Select(p => new PointState(p.Owner,p.Control,p.Contested,p.Controller)).ToArray(),
+            world.Points.Select(p => new PointState(p.Owner,p.Control,p.Contested,p.Controller,p.Guarded)).ToArray(),
             game.Strategy.Installations.Where(s => s.Team == viewer || See(s.Position)).Select(s =>
                 new StationState(s.Serial,s.Kind,s.Team,s.Position.X,s.Position.Y,s.Hp,s.Upgrade,s.Countdown,
                     s.Yard?.YardNumber ?? 0,s.Dock?.StatusKey ?? "",s.Dock?.Waiting ?? 0,s.Shield,s.TurretAngle,
@@ -84,7 +84,7 @@ public sealed record MatchSnapshot(float Time,double Blue,double Red,float BlueS
             BaseHeadings != null && i < BaseHeadings.Length ? BaseHeadings[i] : 0,
             BaseMarks != null && i < BaseMarks.Length ? BaseMarks[i] : (ushort)0,
             HeadquartersStates?.ElementAtOrDefault(i)?.Tier ?? 1,HeadquartersStates?.ElementAtOrDefault(i)?.Remaining ?? 0);
-        for (int i = 0; i < Points.Length; i++) world.Points[i].ApplyReplica(Points[i].Team,Points[i].Control,Points[i].Contested,Points[i].Controller);
+        for (int i = 0; i < Points.Length; i++) world.Points[i].ApplyReplica(Points[i].Team,Points[i].Control,Points[i].Contested,Points[i].Controller,Points[i].Guarded);
         var installations = Stations.Select(s => s.Id).ToHashSet();
         foreach (var station in game.Strategy.Installations.Where(s => !installations.Contains(s.Serial)).ToArray())
             game.Strategy.Remove(station);

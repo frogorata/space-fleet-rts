@@ -111,9 +111,14 @@ public partial class StrategicChecks : Node
             var competitor = game.World.Ships.Single(s => s.Team == Team.Enemy);
             competitor.Position = deposit.Position + Vector2.Right * 650;
             double enemyFunds = game.Economy.Resources(Team.Enemy), playerFunds = game.Economy.Resources(Team.Player);
+            game.TogglePause();
             Check(game.Strategy.Build(competitor,InstallationKind.Mine,deposit.Position) == "" &&
                 game.Economy.Resources(Team.Enemy) == enemyFunds,"enemy plan costs nothing");
             Check(game.Strategy.Build(builder,InstallationKind.Mine,deposit.Position) == "","builder accepts a mine on a deposit");
+            for (int i=0;i<8;i++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            Check(game.Strategy.ConstructionPlan(Team.Player).Single().Progress == 0,"paused construction orders wait for resume");
+            game.TogglePause();
+            Engine.TimeScale = 6;
             Check(game.Economy.Resources(Team.Player) == playerFunds && game.Strategy.ConstructionPlan(Team.Enemy).Length == 1,
                 "both plans can coexist without reserving the deposit or charging resources");
             await Advance(10);
@@ -390,6 +395,59 @@ public partial class StrategicChecks : Node
         catch (Exception ex) { GD.PushError(ex.ToString()); game.QuitGame(1); }
     }
 
+    public async void RunMap(GameManager game)
+    {
+        _game = game;
+        try
+        {
+            foreach (var ai in game.GetChildren().OfType<EnemyAI>()) ai.Enabled = false;
+            Engine.TimeScale = 6;
+            var world = game.World;
+            var strategy = game.Strategy;
+            var builder = world.Ships.First(s => s.Team == game.LocalTeam);
+            await Advance(.5f);
+            Check(world.Bases.Count == game.Rules.PositionCount && world.Ships.Count == world.Bases.Count,"all seats spawn");
+            Check(world.Points.Count == game.Level.PointCount && world.Points.Select(p => p.Position).Distinct().Count() == world.Points.Count,"distinct objectives");
+            Check(strategy.Wrecks.Count(w => w.Design == null) == game.Level.Ruins().Length,"station wrecks clear of obstacles");
+            if (game.Level.Id == 5) Check(strategy.Wrecks.Count(w => w.Design != null) == 6,"drifting ship hulls");
+            Check(world.Installations.Count == Enumerable.Range(0,world.Points.Count).Sum(game.Level.Guards),"map defenders");
+            Check(world.Installations.All(s => s.GuardPost != null && !s.NeedsRepair && !s.Rollback()),"guards cannot rebuild");
+            var snapshot = MatchSnapshot.Read(game,game.LocalTeam);
+            Check(snapshot.Points.Count(p => p.Guarded) == world.Points.Count(p => p.Guarded) &&
+                snapshot.Wrecks.Count(w => w.Plan == null) == game.Level.Ruins().Length,"replicated guard and ruin states");
+            if (world.Points.FirstOrDefault(p => p.Guarded) is { } node)
+            {
+                var guards = world.Installations.Where(g => g.GuardPost == node).ToArray();
+                builder.Position = node.Position;
+                if (game.Rules.Mining) Check(strategy.Build(builder,InstallationKind.Mine,node.Position) != "","guards block construction");
+                await Advance(1);
+                Check(node.Control == 0 && builder.Hp < builder.InitialHp,"guards attack and prevent capture");
+                foreach (var guard in guards)
+                {
+                    Check(node.Guarded,"last guard still locks node");
+                    guard.ReceiveHit(10000,builder.Position,guard.Position);
+                }
+                Check(!node.Guarded && strategy.Wrecks.Count == snapshot.Wrecks.Length+guards.Length,"guards leave salvage");
+                if (game.Rules.Mining)
+                    Check(strategy.Build(builder,InstallationKind.Mine,node.Position) == "","cleared deposit can be mined");
+                await Advance(14);
+                Check(game.Rules.Mining ? world.Installations.Any(s => s.Position == node.Position && s.Kind == InstallationKind.Mine)
+                    : node.Owner == game.LocalTeam,"cleared node secured");
+            }
+            if (strategy.Wrecks.FirstOrDefault() is { } ruin)
+            {
+                builder.Position = ruin.Position;
+                double before = game.Economy.Resources(builder.Team);
+                strategy.Salvage(builder,ruin);
+                await Advance(14);
+                Check(!strategy.Wrecks.Contains(ruin) && game.Economy.Resources(builder.Team) >= before + ruin.Resources,"builders recover alloy");
+            }
+            GD.Print($"ALL {_passed} MAP {game.Level.Id} CHECKS PASSED");
+            game.QuitGame();
+        }
+        catch(Exception ex) { GD.PushError(ex.ToString()); game.QuitGame(1); }
+    }
+
     public async void RunOpening(GameManager game)
     {
         _game = game;
@@ -404,7 +462,7 @@ public partial class StrategicChecks : Node
             if (blocked)
                 foreach (var point in game.World.Points)
                     game.Strategy.Spawn(InstallationKind.Mine,Team.Player,point.Position);
-            bool mineFirst = mining && !blocked;
+            bool mineFirst = mining && !blocked && game.World.Points.Any(p => !p.Guarded);
             GD.Print($"AI map={game.Level.Id} difficulty={game.Difficulty} mode={game.Rules.Mode}");
             await Wait(12,() => game.Strategy.ConstructionPlan(Team.Enemy).Any(p => p.Owned));
             Check(game.Strategy.ConstructionPlan(Team.Enemy).First(p => p.Owned).Kind ==
@@ -440,6 +498,7 @@ public partial class StrategicChecks : Node
                         g.Position.DistanceTo(at)<50),"AI replaces a destroyed mine defense");
                 }
             }
+            else if (mining && !blocked) Check(mines.Length > 0,"AI clears a defended node and builds its first mine");
             else Check(mines.Length==0,"AI skips unavailable mines");
             GD.Print($"ALL {_passed} AI OPENING CHECKS PASSED");
             game.QuitGame();
@@ -475,6 +534,50 @@ public partial class StrategicChecks : Node
             }
             Check(game.Rules.Seats == expected.Seats,"all peers agree on match format");
             var ship = game.World.Ships.First(s => s.Team == game.LocalTeam);
+            if (args.Contains("--tempo-test"))
+            {
+                await Wait(8,() => game.Elapsed > 1);
+                if (!host) game.ChangeSpeed(1);
+                await Wait(5,() => network.TempoVoteId != 0);
+                Check(game.SpeedIndex == 2 && network.ProposedSpeed == 3 && network.Voters == 2,"speed waits for both players");
+                // Allow the guest to observe the pending vote before the host rejects it.
+                if (host) { await Advance(.5f); network.VoteTempo(false); }
+                await Wait(5,() => network.TempoVoteId == 0);
+                Check(game.SpeedIndex == 2,"declining preserves normal speed");
+                if (!host) game.TogglePause();
+                else { await Wait(5,() => network.TempoVoteId != 0); network.VoteTempo(true); }
+                await Wait(5,() => game.ManualPause);
+                Check(GetTree().Paused && !game.Menus.PauseMenuVisible,"shared tactical pause");
+                var location = ship.Position;
+                if (args.Contains("--timeout-test"))
+                {
+                    if (!host) game.ChangeSpeed(-1);
+                    await Wait(5,() => network.TempoVoteId != 0);
+                    double start = Time.GetTicksMsec();
+                    await Wait(25,() => network.TempoVoteId == 0);
+                    Check(Time.GetTicksMsec()-start >= 18500 && !network.Reconnecting && game.ManualPause &&
+                        game.SpeedIndex == 2 && network.SnapshotAge < 1000,"vote expires during a long pause with the link still alive");
+                }
+                if (!host) network.Order(new[]{ship},OrderKind.Move,location + Vector2.Down*400);
+                await Wait(5,() => game.World.Ships.Any(s => s.Team == Team.Enemy && s.Order == OrderKind.Move));
+                Check(ship.Position == location && network.SnapshotAge < 1000,"orders arrive and simulation stays still");
+                if (host) game.ChangeSpeed(1);
+                else { await Wait(5,() => network.TempoVoteId != 0); network.VoteTempo(true); }
+                await Wait(5,() => game.SpeedIndex == 3);
+                Check(GetTree().Paused,"changing speed preserves shared pause");
+                if (!host) game.TogglePause();
+                else { await Wait(5,() => network.TempoVoteId != 0); network.VoteTempo(true); }
+                await Wait(5,() => !game.ManualPause);
+                game.Menus.OpenMatchMenu();
+                Check(!GetTree().Paused && Engine.TimeScale == 2,"menu does not pause online play");
+                game.Menus.CloseToMatch();
+                await Wait(6,() => game.Elapsed > 4);
+                if (!host) Check(ship.Position.DistanceTo(location)>40,"paused order runs after resume");
+                if (host) { game.EndMatch(true); await Wait(8,() => network.Connected == 1); }
+                else await Wait(8,() => game.Finished);
+                GD.Print($"ALL {_passed} NETWORK TEMPO CHECKS PASSED");
+                game.QuitGame(); return;
+            }
             if (!host)
             {
                 await Wait(8,() => game.Elapsed > 1);

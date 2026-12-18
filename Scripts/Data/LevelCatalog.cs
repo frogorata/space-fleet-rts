@@ -5,7 +5,7 @@ namespace SpaceFleet;
 
 public static class LevelCatalog
 {
-    public const int Count = 4;
+    public const int Count = 9;
     private static readonly Dictionary<int,LevelDefinition> Cache = new();
     public static LevelDefinition Get(int id)
     {

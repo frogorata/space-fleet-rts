@@ -40,18 +40,25 @@ public partial class GameManager : Node
     public bool Victory { get; private set; }
     public Team Winner { get; private set; } = Team.Neutral;
     public bool ManualPause { get; private set; }
+    internal static readonly float[] Speeds = { .25f, .5f, 1, 2, 4 };
+    public int SpeedIndex { get; private set; } = 2;
+    internal static string SpeedLabel(int index) => $"×{Speeds[index]:0.##}";
+    private int _normalTicks, _normalSteps;
     public bool ModalOpen { get; private set; }
     public int PlayerLosses { get; private set; }
     public int EnemyLosses { get; private set; }
     public override void _Ready()
     {
+        _normalTicks = Engine.PhysicsTicksPerSecond;
+        _normalSteps = Engine.MaxPhysicsStepsPerFrame;
         GetWindow().Title = $"Space Fleet RTS · Alpha {VersionLabel}";
         ProcessMode = ProcessModeEnum.Always;
         GetTree().AutoAcceptQuit = false;
         var args = OS.GetCmdlineUserArgs();
         var serverArg = args.FirstOrDefault(a => a == "--dedicated" || a.StartsWith("--dedicated="));
         bool aiTest = args.Contains("--ai-test");
-        bool strategicTest = args.Contains("--strategy-test") || aiTest;
+        bool mapTest = args.Contains("--map-test");
+        bool strategicTest = args.Contains("--strategy-test") || aiTest || mapTest;
         bool hudTest = args.Contains("--hud-test");
         bool longMatch = args.Contains("--long-match-test");
         bool fleetPerf = args.Contains("--fleet-perf") || args.Contains("--battle-perf") || longMatch;
@@ -69,7 +76,8 @@ public partial class GameManager : Node
         if (aiTest)
             Rules = Rules with { Mode = args.Contains("--control") ? MatchMode.Control : MatchMode.Attrition,
                 Difficulty = args.Contains("--easy") ? 0 : args.Contains("--normal") ? 1 : args.Contains("--hard") ? 2 : 3 };
-        if (longMatch && args.Contains("--five-v-five"))
+        if (mapTest) Rules = Rules with { Fog = false,Mode = args.Contains("--control") ? MatchMode.Control : MatchMode.Attrition };
+        if ((mapTest || longMatch) && args.Contains("--five-v-five"))
             Rules = Rules with { Seats = MatchSeats.Custom,Positions = Enumerable.Range(0,10)
                 .Select(i => new MatchSlot(i / 5,i == 2 ? -1 : 3)).ToArray() };
         Level = LevelCatalog.Get(levelId);
@@ -109,6 +117,7 @@ public partial class GameManager : Node
         Hud.Notify(Rules.Mode switch
         {
             MatchMode.Control => L.T("Удерживайте точки. Побеждает сторона, набравшая 500 очков."),
+            MatchMode.Attrition when World.Points.All(p => p.Guarded) => L.T("Жёлтые узлы под охраной. Постройте верфь и отправьте боевые корабли расчистить путь к руде."),
             MatchMode.Attrition => L.T("Строителем возведите шахты на рудных точках. Цель — вражеская база."),
             MatchMode.Sandbox => L.T("Песочница. Стройте станции, испытывайте чертежи и управляйте флотом."),
             _ => L.F("Захватите точки, постройте флот и уничтожьте красную базу. {0} — управление.",Settings.Keys.Label(ShortcutId.Help))
@@ -164,6 +173,7 @@ public partial class GameManager : Node
         {
             var checks = new StrategicChecks { ProcessMode = ProcessModeEnum.Always }; AddChild(checks);
             if (netTest) checks.NetworkTest(this,args);
+            else if (mapTest) checks.RunMap(this);
             else if (aiTest) checks.RunOpening(this);
             else checks.Run(this);
         }
@@ -186,9 +196,40 @@ public partial class GameManager : Node
         Strategy.RedrawConstructionEffects();
     }
     public void ApplyReplicaTime(float elapsed) => Elapsed = elapsed;
-    public void TogglePause() { if (Finished || ModalOpen || MainMenuOpen) return; ManualPause = !ManualPause; InputController.CancelMode(); UpdatePause(); Menus?.SyncPause(); }
+    public void TogglePause() => RequestTempo(SpeedIndex,!ManualPause);
+    public void ChangeSpeed(int direction) => RequestTempo(SpeedIndex + Math.Sign(direction),ManualPause);
+
+    private void RequestTempo(int index,bool pause)
+    {
+        if (Finished || ModalOpen || MainMenuOpen || index < 0 || index >= Speeds.Length) return;
+        if (Network.InMatch) Network.ProposeTempo(index,pause);
+        else ApplyTempo(index,pause);
+    }
+
+    internal void ApplyTempo(int index,bool pause)
+    {
+        SpeedIndex = index;
+        ManualPause = pause;
+        UpdatePause();
+    }
+
     public void SetModal(bool open) { ModalOpen = open; UpdatePause(); }
-    private void UpdatePause() => GetTree().Paused = Finished || MainMenuOpen || (!Network.InMatch && (ManualPause || ModalOpen));
+    private void UpdatePause()
+    {
+        GetTree().Paused = Finished || MainMenuOpen || ManualPause || (!Network.InMatch && ModalOpen);
+        SetClock(GetTree().Paused ? 1 : Speeds[SpeedIndex]);
+    }
+
+    private void SetClock(float speed)
+    {
+        // Keep the simulation step at most 1/60 s even at 4x so shots and ships cannot skip collisions.
+        Engine.TimeScale = speed;
+        int factor = Math.Max(1,(int)speed);
+        Engine.PhysicsTicksPerSecond = _normalTicks * factor;
+        Engine.MaxPhysicsStepsPerFrame = Math.Max(_normalSteps,4 * factor);
+    }
+
+    internal static float RealDelta(double delta) => (float)(delta / Engine.TimeScale);
     public void OnShipLost(Team team) { if (team == Team.Player) PlayerLosses++; else EnemyLosses++; }
     public static string VersionLabel => ProjectSettings.GetSetting("application/config/version").AsString();
     public void EndMatch(bool victory)
@@ -223,7 +264,7 @@ public partial class GameManager : Node
     }
     public void StartLevel(int id) { SelectedLevelId = Mathf.Clamp(id,1,LevelCatalog.Count); _enterMatch = true; _forceMainMenu = false; Reload(); }
     public void ReturnToMainMenu() { Network.Close(); _nextRules = new(Mode: MatchMode.Classic,Fog: false); _enterMatch = false; _forceMainMenu = true; Reload(); }
-    private void Reload() { Settings.Save(); GetTree().Paused = false; Engine.TimeScale = 1; GetTree().ReloadCurrentScene(); }
+    private void Reload() { Settings.Save(); GetTree().Paused = false; SetClock(1); GetTree().ReloadCurrentScene(); }
     public async void QuitGame(int code = 0)
     {
         if (_quitting) return; _quitting = true; Settings.Save(); Audio.Shutdown();
@@ -233,5 +274,5 @@ public partial class GameManager : Node
         GetTree().Quit(code);
     }
     public override void _Notification(int what) { if (what == NotificationWMCloseRequest && Audio != null) QuitGame(); }
-    public override void _ExitTree() { if (Settings != null && GodotObject.IsInstanceValid(Settings)) Settings.Save(); VisualStyle.ReleaseResources(); }
+    public override void _ExitTree() { SetClock(1); if (Settings != null && GodotObject.IsInstanceValid(Settings)) Settings.Save(); VisualStyle.ReleaseResources(); }
 }

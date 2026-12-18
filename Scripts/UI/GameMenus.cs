@@ -8,7 +8,7 @@ public partial class GameMenus : CanvasLayer
 {
     private GameManager _game = null!;
     private Control _root = null!, _full = null!;
-    private PanelContainer _pause = null!;
+    private Control _pause = null!;
     private ColorRect? _reconnect;
     private Label _reconnectStatus = null!;
     private int _lastSeconds = -1;
@@ -21,14 +21,16 @@ public partial class GameMenus : CanvasLayer
         _game = game; _selectedLevel = game.Level.Id; Layer = 40;
         _root = new Control { Theme = UiKit.MakeTheme(),MouseFilter = Control.MouseFilterEnum.Ignore }; AddChild(_root); UiKit.Fill(_root);
         _full = new Control(); _root.AddChild(_full); UiKit.Fill(_full); _full.Hide();
-        _pause = new PanelContainer { OffsetLeft = 24,OffsetTop = 174,OffsetRight = 350,OffsetBottom = 530 }; _root.AddChild(_pause);
-        _pause.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","b5cdec",14,20));
-        var column = UiKit.Column(10); _pause.AddChild(column);
-        column.AddChild(UiKit.Label(L.T("Пауза"),27));
-        column.AddChild(UiKit.Label(L.T("Камера и интерфейс доступны"),13,UiKit.Muted));
-        column.AddChild(game.Settings.Keys.Button(L.T("Продолжить"),ShortcutId.Pause,game.TogglePause,true));
+        _pause = new ColorRect { Color = new Color("07122248") }; _root.AddChild(_pause); UiKit.Fill(_pause);
+        var card = new PanelContainer { OffsetLeft = 24,OffsetTop = 100,OffsetRight = 350 };
+        _pause.AddChild(card);
+        card.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","b5cdec",14,20));
+        var column = UiKit.Column(10); card.AddChild(column);
+        column.AddChild(UiKit.Label(L.T("Меню матча"),27));
+        column.AddChild(UiKit.Label(game.Network.InMatch ? L.T("Меню не останавливает сетевой матч") : L.T("Игра приостановлена"),13,UiKit.Muted));
+        column.AddChild(UiKit.Button(L.T("Вернуться к игре") + " [Esc]",CloseToMatch,true));
         column.AddChild(UiKit.Button(L.T("Настройки"),ShowSettings));
-        column.AddChild(UiKit.Button(L.T("Перезапустить уровень"),game.Restart));
+        if (!game.Network.InMatch) column.AddChild(UiKit.Button(L.T("Перезапустить уровень"),game.Restart));
         column.AddChild(UiKit.Button(L.T("Главное меню"),game.ReturnToMainMenu));
         _pause.Hide();
     }
@@ -355,8 +357,11 @@ public partial class GameMenus : CanvasLayer
     {
         CurrentScreen = "Levels"; _game.SetModal(true);
         var body = FullPanel(new Vector2(1080,660)); body.AddChild(UiKit.Label(L.T("Выберите сектор"),32));
-        body.AddChild(UiKit.Label(L.T("Четыре сектора: разные маршруты, астероиды и экономика."),15,UiKit.Muted));
-        var row = UiKit.Row(12); body.AddChild(row);
+        body.AddChild(UiKit.Label(L.T("Девять секторов с разными маршрутами, руинами и укреплениями."),15,UiKit.Muted));
+        var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0,482) };
+        body.AddChild(scroll);
+        var row = new GridContainer { Columns = 3,SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        scroll.AddChild(row);
         for (int id = 1; id <= LevelCatalog.Count; id++)
         {
             int choice = id; var level = LevelCatalog.Get(id);
@@ -394,10 +399,19 @@ public partial class GameMenus : CanvasLayer
     }
     public void CloseToMatch()
     {
-        _full.Hide(); CurrentScreen = "Game"; _game.SetModal(false); _game.Hud.SetGameVisible(true); GetViewport().GuiReleaseFocus(); SyncPause();
+        _full.Hide(); _pause.Hide(); CurrentScreen = "Game"; _game.SetModal(false); _game.Hud.SetGameVisible(true); GetViewport().GuiReleaseFocus();
+    }
+    public void OpenMatchMenu()
+    {
+        if (_game.MainMenuOpen || _game.ModalOpen || _game.Finished) return;
+        _game.InputController.CancelMode();
+        _game.SetModal(true);
+        _pause.Show();
+        GetViewport().GuiReleaseFocus();
     }
     public bool HandleEscape()
     {
+        if (_pause.Visible) { CloseToMatch(); return true; }
         if (_connectionDialog != null) { DismissConnection(true); return true; }
         if (CurrentScreen == "Settings") { BackFromSettings(); return true; }
         if (CurrentScreen == "OnlineLobby") { _game.Network.Close(); ShowMultiplayer(); return true; }
@@ -407,7 +421,6 @@ public partial class GameMenus : CanvasLayer
         if (CurrentScreen is "Setup" or "Multiplayer") { ShowPlayModes(); return true; }
         return CurrentScreen == "Main";
     }
-    public void SyncPause() => _pause.Visible = _game.ManualPause && !_game.ModalOpen && !_game.Finished && !_game.MainMenuOpen && CurrentScreen == "Game";
     private void UpdateReconnect()
     {
         var network = _game.Network;
@@ -447,7 +460,7 @@ public partial class GameMenus : CanvasLayer
     {
         if (_game == null) return;
         UpdateReconnect();
-        SyncPause();
+        if (_game.Finished) { _pause.Hide(); _full.Hide(); }
         _pollConnection?.Invoke();
     }
 }

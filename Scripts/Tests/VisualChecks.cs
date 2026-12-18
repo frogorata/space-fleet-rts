@@ -64,6 +64,45 @@ public partial class VisualChecks : Node
     public async void RunStrategy(GameManager game)
     {
         game.AI.Enabled = false;
+        if (OS.GetCmdlineUserArgs().Contains("--map-preview"))
+        {
+            DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
+            UiKit.ApplyTheme(GetTree().Root,true);
+            await Frames(15);
+            await Capture($"planet-{game.Level.Id}");
+            var landmark = game.Level.Id == 6 ? game.World.Points.Last().Position : game.Level.Ruins().FirstOrDefault();
+            if (landmark != Vector2.Zero)
+            {
+                game.World.Ships[0].Position = landmark + new Vector2(-270,90);
+                game.Camera.Focus(landmark);
+                await Frames(80);
+                await Capture($"site-{game.Level.Id}");
+            }
+            UiKit.ApplyTheme(GetTree().Root,false);
+            await Capture($"light-{game.Level.Id}");
+            game.Menus.ShowSetup();
+            await Frames(10);
+            await Capture($"sectors-{game.Level.Id}");
+            game.QuitGame();
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().Contains("--tempo-preview"))
+        {
+            DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
+            UiKit.ApplyTheme(GetTree().Root,true);
+            game.ChangeSpeed(-1); game.ChangeSpeed(-1);
+            game.TogglePause();
+            await Frames(18);
+            await Capture("tactical-pause");
+            game.Menus.OpenMatchMenu();
+            await Capture("match-menu");
+            game.Menus.CloseToMatch();
+            game.TogglePause();
+            UiKit.ApplyTheme(GetTree().Root,false);
+            await Capture("slow-motion");
+            game.QuitGame();
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--damage-preview"))
         {
             await DamagePreview(game);

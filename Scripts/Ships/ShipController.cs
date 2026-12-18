@@ -227,6 +227,12 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     public void ApplyReplica(MatchSnapshot.ShipState state)
     {
         _replicaPosition = new Vector2(state.X,state.Y); _replicaAngle = state.Angle;
+        if (_game.ManualPause)
+        {
+            Position = _replicaPosition;
+            Rotation = _replicaAngle;
+            Velocity = Vector2.Zero;
+        }
         Order = state.Order; Destination = new Vector2(state.DX,state.DY);
         _replicaRouteMarkers = state.Markers?.Select(m => new RouteMarker(new Vector2(m.X,m.Y),m.Attack,m.TargetRadius)).ToArray();
         _orders.Clear();
@@ -251,7 +257,10 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
                 _partsBySlot[i] = part;
             }
             if (head >= 0 && state.Headings != null && head < state.Headings.Length)
+            {
                 part.ReplicaAngle = state.Headings[head] * (Mathf.Tau / 256);
+                if (_game.ManualPause) part.AimAngle = part.ReplicaAngle;
+            }
             ushort marks=0;
             if (state.Scars is { } data && scar+2<data.Length && data[scar]==i)
             {

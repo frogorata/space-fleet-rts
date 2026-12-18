@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/LevelDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Id = 7
+Title = "Великая пустота"
+Description = "Всего три точки на огромной карте. Охраняйте маршруты снабжения и отбейте центральный узел у стражей."
+MapSize = Vector2(9600, 6000)
+PointCount = 3
+StartingResources = 1600
+BaseIncome = 24.0
+PointIncome = 14.0
+BaseHp = 8500.0
+CaptureSeconds = 9.0
+ProductionSpeed = 1.2

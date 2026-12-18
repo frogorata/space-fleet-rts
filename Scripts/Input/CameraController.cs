@@ -16,7 +16,7 @@ public partial class CameraController : Camera2D
     public void Focus(Vector2 at) => TargetPosition = _game.World.ClampPosition(at,20);
     public override void _Process(double delta)
     {
-        float dt = (float)delta;
+        float dt = GameManager.RealDelta(delta);
         if (GetViewport().GuiGetFocusOwner() is not LineEdit && !_game.ModalOpen && !_game.MainMenuOpen && !Input.IsKeyPressed(Key.Ctrl))
         {
             int Held(ShortcutId id) => Input.IsPhysicalKeyPressed(_game.Settings.Keys[id]) ? 1 : 0;

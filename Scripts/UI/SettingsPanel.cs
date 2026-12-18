@@ -107,8 +107,8 @@ public partial class SettingsPanel : VBoxContainer
     {
         if (_listening is not { } id || !IsVisibleInTree() || input is not InputEventKey { Pressed: true } key) return;
         GetViewport().SetInputAsHandled();
-        if (key.Echo || key.CtrlPressed || key.ShiftPressed || key.AltPressed || key.MetaPressed) return;
         var code = GameBindings.Physical(key);
+        if (key.Echo || key.CtrlPressed || (key.ShiftPressed && code != Key.Plus) || key.AltPressed || key.MetaPressed) return;
         if (code != Key.Escape)
         {
             string error = _game.Settings.Keys.Bind(id,code);

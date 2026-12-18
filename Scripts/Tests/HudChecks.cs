@@ -41,7 +41,7 @@ public partial class HudChecks : Node
             Check(!cards.Visible,"ship selection hides production");
             Check(input.TrySelectStructure(game.Home.Position),"main base is selectable");
             await Wait(2,() => cards.Visible);
-            var baseButtons = cards.FindChildren("*","Button",true,false).OfType<Button>().Where(b => b.Text.StartsWith("Заказать")).ToArray();
+            var baseButtons = cards.FindChildren("*","Button",true,false).OfType<Button>().Where(b => b.Text.StartsWith(L.F("Заказать · {0}",""))).ToArray();
             Check(baseButtons.Length == 1 && !baseProduction.Enqueue(FleetCatalogue.Defaults()[1]),"base only offers the stock builder");
             game.Economy.Refund(game.LocalTeam,2500);
             var amount = cards.FindChildren("*","SpinBox",true,false).OfType<SpinBox>().Single();
@@ -165,7 +165,7 @@ public partial class HudChecks : Node
             Check(grid.Blueprint.Modules[0].Rotation==3 && grid.Blueprint.Modules[1].Rotation==1,"paired rotations are opposite");
             var info = (Label)grid.FindChild("PartInfo",true,false);
             Check(!info.Visible,"no instant tooltip");
-            await Wait(4,() => info.Visible && info.Text.Contains(ModuleCatalog.Get(ModuleKind.ArmorFin).DisplayName));
+            await Wait(4,() => info.Visible && info.Text.Contains(L.T(ModuleCatalog.Get(ModuleKind.ArmorFin).DisplayName)));
             ClickCell(1,1,MouseButton.Right);
             Check(!info.Visible,"removing the part dismisses the info");
             grid.Brush=ModuleKind.Hull;
@@ -181,7 +181,7 @@ public partial class HudChecks : Node
             if (saved != null) Check(game.Library.AssignSlot(stock,1,1),"restore stock test slot");
             game.Hud.EditYardSlot(stock,1,1);
             var save = (Button)game.Hud.Designer.FindChild("SaveBlueprint",true,false);
-            Check(!save.Disabled && save.Text == "Сохранить в верфь","editing a stock card has direct yard save");
+            Check(!save.Disabled && save.Text == L.T("Сохранить в верфь"),"editing a stock card has direct yard save");
             save.EmitSignal(BaseButton.SignalName.Pressed);
             var edited = game.Library.ActiveDesign(1,1);
             Check(edited != null && edited.Id != stock.Id && !game.Hud.Designer.Visible,"saving installs the edited design in the same slot");
@@ -264,7 +264,7 @@ public partial class HudChecks : Node
                 game.Network.Contacts.Count(a => a.Kind == TacticalEvent.Battle) == 1,"mine warning and clustered battle marker recorded");
             var alarms = game.Hud.FindChildren("*","",true,false).OfType<TacticalAlerts>().Single();
             await Wait(3,() => alarms.GetChildCount() >= 2);
-            var alert = alarms.GetChildren().OfType<Button>().First(b => b.TooltipText == "Шахта под атакой");
+            var alert = alarms.GetChildren().OfType<Button>().First(b => b.TooltipText == L.T("Шахта под атакой"));
             using (var click = new InputEventMouseButton { ButtonIndex = MouseButton.Left,Pressed = true,DoubleClick = true })
                 alert.EmitSignal(Control.SignalName.GuiInput,click);
             Check(game.Camera.TargetPosition.DistanceTo(point.Position) < 1,"double-click on alert focuses the event");
@@ -422,7 +422,7 @@ public partial class HudChecks : Node
         game.Settings.Keys.Bind(ShortcutId.Dismantle,Key.J);
         using (var rebound = new InputEventKey { PhysicalKeycode = Key.J,Pressed = true }) input._Input(rebound);
         Check(input.DismantleMode && game.Hud.FindChildren("*","Button",true,false).OfType<Button>()
-            .Any(b => b.Text == "Разобрать [J]"),"rebound key updates the HUD and real command together");
+            .Any(b => b.Text == L.T("Разобрать")+" [J]"),"rebound key updates the HUD and real command together");
         input.CancelMode();
         game.Settings.Keys.Reset();
         beforeReclaim = game.Economy.Resources(game.LocalTeam);
@@ -486,7 +486,9 @@ public partial class HudChecks : Node
         await Wait(12,() => !game.Strategy.Busy(helper));
         Check(scrapShips.Count(w => game.Strategy.Wrecks.Contains(w)) == 1 && game.Strategy.Wrecks.Contains(scrapShips[2]),
             "area salvage finishes without collecting outside the circle");
-        var gap = game.Home.Position + new Vector2(510,-430);
+        // Start with a clear corridor so other fixtures cannot obstruct the turret gap.
+        var gap = Enumerable.Range(0,6).Select(i => game.Home.Position + new Vector2(510,-430-i*185))
+            .First(p => Navigation.Clear(world,p+Vector2.Left*230,p+Vector2.Right*230,70));
         var top = game.Strategy.Spawn(InstallationKind.Defense,game.LocalTeam,gap + Vector2.Up * 95);
         var bottom = game.Strategy.Spawn(InstallationKind.Defense,game.LocalTeam,gap + Vector2.Down * 95);
         Drag(top.Position - Vector2.One * 50,top.Position + Vector2.One * 50);
@@ -497,22 +499,22 @@ public partial class HudChecks : Node
             .FirstOrDefault(b => b.IsVisibleInTree() && b.Text == text);
         var support = game.Strategy.Spawn(InstallationKind.Station,game.LocalTeam,gap + Vector2.Right * 250);
         input.SelectStructures(new[] { top,support,bottom });
-        await Wait(2,() => ActionButton("Станция · 580 HP") != null);
+        await Wait(2,() => ActionButton(L.T("Станция")+" · 580 HP") != null);
         Check(game.Hud.FindChildren("*","Button",true,false).OfType<Button>()
-            .Count(b => b.IsVisibleInTree() && b.Text.StartsWith("Турель ×2 ·")) == 1,"matching turrets share a single stack");
-        ActionButton("Турель ×2 · 900 HP")!.EmitSignal(Button.SignalName.Pressed);
+            .Count(b => b.IsVisibleInTree() && b.Text.StartsWith(L.T("Турель")+" ×2 ·")) == 1,"matching turrets share a single stack");
+        ActionButton(L.T("Турель")+" ×2 · 900 HP")!.EmitSignal(Button.SignalName.Pressed);
         Check(input.Structures.SequenceEqual(new[] { top,bottom }),"clicking a stack in a mixed selection selects only matching turrets");
         game.Economy.Refund(game.LocalTeam,330);
         support.Improve(InstallationUpgrade.Repair);
         support.AdvanceUpgrade(support.UpgradeRemaining);
         input.TrySelectStructure(support.Position);
-        await Wait(2,() => ActionButton("Выключить ремонт") != null);
-        ActionButton("Выключить ремонт")!.EmitSignal(Button.SignalName.Pressed);
-        await Wait(2,() => ActionButton("Включить ремонт") != null);
+        await Wait(2,() => ActionButton(L.T("Выключить ремонт")) != null);
+        ActionButton(L.T("Выключить ремонт"))!.EmitSignal(Button.SignalName.Pressed);
+        await Wait(2,() => ActionButton(L.T("Включить ремонт")) != null);
         Check(support.Dock?.RepairEnabled == false,"dock panel toggles paid repairs");
         input.SelectStructures(new[] { top,bottom });
         game.Strategy.Remove(support);
-        const string cannon = "Пулемётная турель ×2 · 440";
+        string cannon = L.T("Пулемётная турель")+" ×2 · 440";
         game.Economy.ApplySideResources(game.LocalTeam,250);
         await Wait(2,() => ActionButton(cannon)?.Disabled == true);
         var funds = game.Economy.Resources(game.LocalTeam);
@@ -525,15 +527,15 @@ public partial class HudChecks : Node
         ActionButton(cannon)!.EmitSignal(BaseButton.SignalName.Pressed);
         Check(top.Pending?.Id == InstallationUpgrade.Cannon && top.Pending == bottom.Pending &&
             game.Economy.Resources(game.LocalTeam) == funds - 440,"one click upgrades both turrets for the displayed total");
-        await Wait(2,() => ActionButton("Отменить улучшение ×2") != null);
-        ActionButton("Отменить улучшение ×2")!.EmitSignal(BaseButton.SignalName.Pressed);
+        await Wait(2,() => ActionButton(L.F("Отменить улучшение{0}"," ×2")) != null);
+        ActionButton(L.F("Отменить улучшение{0}"," ×2"))!.EmitSignal(BaseButton.SignalName.Pressed);
         Check(top.Pending == null && bottom.Pending == null,"group cancel stops both timers");
         await Wait(2,() => ActionButton(cannon) != null);
         ActionButton(cannon)!.EmitSignal(BaseButton.SignalName.Pressed);
-        await Wait(5,() => ActionButton("Пулемётная турель T2 ×2 · 760") != null);
+        await Wait(5,() => ActionButton(L.T("Пулемётная турель T2")+" ×2 · 760") != null);
         Check(top.Upgrade == InstallationUpgrade.Cannon && bottom.Upgrade == top.Upgrade,"completed group offers the next common tier");
         top.Rollback();
-        await Wait(2,() => ActionButton("Пулемётная турель T2 ×2 · 760") == null);
+        await Wait(2,() => ActionButton(L.T("Пулемётная турель T2")+" ×2 · 760") == null);
         Check(ActionButton(cannon) == null,"mixed upgrade stages keep individual controls");
         var from = gap + Vector2.Left * 230;
         var to = gap + Vector2.Right * 230;

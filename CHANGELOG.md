@@ -1,5 +1,23 @@
 # История версий
 
+## 0.9.4 · 18 декабря 2026
+
+- Добавлены пять карт — «Мёртвая зона», «Забытый бастион», «Великая пустота», «Кольцо Сатурна» и «Последний рубеж». В лобби видны все девять карт, их размеры и число точек.
+- Нейтральная оборона атакует все команды. Пока охрана не уничтожена, точку нельзя захватить или застроить шахтой. ИИ умеет расчищать путь к первому месторождению.
+- Сборщики разбирают разрушенные станции, остовы кораблей и остатки охраны на сплав. На четырёх картах появились крупные пиксельные планеты с параллаксом.
+- Added Dead Zone, Forgotten Bastion, The Great Void, Saturn’s Ring and Last Stand. The lobby shows all nine maps, their dimensions and node counts.
+- Neutral defenders engage every team and block capture and mining until destroyed. Bots can clear a guarded first deposit.
+- Builders can salvage ruined stations, ship hulls and defeated guards for alloy. Four maps feature large pixel art planets with parallax.
+
+## 0.9.3 · 18 декабря 2026
+
+- Пробел включает тактическую паузу. Можно перемещать камеру, выбирать корабли и отдавать приказы. Esc и кнопка «Меню» открывают меню отдельно.
+- Кнопки у таймера и клавиши − / + переключают скорость от ×0,25 до ×4. Клавиши можно переназначить.
+- В сети для паузы, продолжения и смены скорости нужно согласие всех подключённых игроков. Голосование длится до 20 секунд.
+- Space toggles tactical pause. Pan the camera, select ships and issue orders while paused. Esc and the Menu button open a separate match menu.
+- Adjust game speed from ×0.25 to ×4 with the clock controls or rebindable − / + shortcuts.
+- Online, all connected players must agree to pause, resume or change speed. Votes last up to 20 seconds.
+
 ## 0.9.2 · 18 декабря 2026
 
 - В «Истощении» ИИ начинает с шахты, если доступна руда, затем строит верфь. Бот улучшает шахты и оставляет сплав на завершение строек.

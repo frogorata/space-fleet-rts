@@ -39,6 +39,13 @@ public partial class WorldManager : Node2D
     public void Initialize(GameManager game)
     {
         _game = game; ProcessPhysicsPriority = 100;
+        if (game.Level.Id is 5 or 7 or 8 or 9 && !game.Network.Dedicated && DisplayServer.GetName() != "headless")
+        {
+            var planet = new PlanetBackdrop();
+            AddChild(planet);
+            MoveChild(planet,0);
+            planet.Initialize(game);
+        }
         for (int side = 0; side < game.Rules.PositionCount; side++)
         {
             var team = (Team)side;
@@ -76,7 +83,20 @@ public partial class WorldManager : Node2D
             int columns = game.Level.Id == 3 ? 5 : 3;
             var point = new CapturePoint(); point.Initialize(game, positions[i], $"{(char)('A' + i % columns)}{i / columns + 1}");
             Points.Add(point); AddChild(point);
+            if (game.Rules.Strategic && game.Rules.Mode != MatchMode.Sandbox)
+                DeployGuards(point,i);
         }
+        if (game.Rules.Strategic && !game.Network.IsClient)
+            foreach (var site in game.Level.Ruins())
+            {
+                if (!IsClear(site,260)) continue;
+                game.Strategy.AddRuins(site,340);
+                if (game.Level.Id == 5)
+                {
+                    var direction = Inward(site).Rotated(.7f);
+                    game.Strategy.AddDerelict(site+direction*194,direction.Angle());
+                }
+            }
         foreach (var station in Bases)
             for (int i = 0; i < (game.Rules.Strategic ? 1 : 2); i++)
                 SpawnShip(station.Team,game.Rules.Strategic ? FleetCatalogue.Builder() : BlueprintLibrary.Scout(),
@@ -88,6 +108,23 @@ public partial class WorldManager : Node2D
         }
         RebuildSpatial(); QueueRedraw();
     }
+    private void DeployGuards(CapturePoint point,int index)
+    {
+        int count = _game.Level.Guards(index);
+        if (count == 0 || Bases.Any(b => b.Position.DistanceTo(point.Position) < LevelDefinition.SafeSpawnRadius)) return;
+        // Show the correct starting hint on guests before the first authoritative snapshot.
+        if (_game.Network.IsClient) { point.ChangeGuards(count); return; }
+        var axis = Inward(point.Position);
+        if (axis.IsZeroApprox()) axis = Vector2.Up;
+        for (int i = 0; i < count; i++)
+        {
+            var site = point.Position + axis.Rotated(Mathf.Tau*i/count)*240;
+            var guard = _game.Strategy.Spawn(i == 2 ? InstallationKind.Station : InstallationKind.Defense,Team.Neutral,site);
+            guard.SetGuard(point,i == 2 ? InstallationUpgrade.Shield : count == 1 ? InstallationUpgrade.None :
+                i == 0 ? InstallationUpgrade.Laser : InstallationUpgrade.Cannon);
+        }
+    }
+
     public ShipController SpawnShip(Team team, Blueprint blueprint, Vector2 at, int serial = 0)
     {
         var ship = _shipScene.Instantiate<ShipController>();

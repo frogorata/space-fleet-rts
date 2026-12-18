@@ -33,7 +33,7 @@ public sealed class MatchReport
                 foreach (var part in ship.Modules)
                     fleet[(int)ship.Team] += part.Definition.Cost * (part.Hp / part.Definition.HitPoints);
         foreach (var s in game.Strategy.Installations)
-            if (s.Alive) buildings[(int)s.Team] += s.SalvageValue * (s.Hp / s.MaxHp);
+            if (s.Alive && s.Team != Team.Neutral) buildings[(int)s.Team] += s.SalvageValue * (s.Hp / s.MaxHp);
         if (!game.Rules.Strategic)
             foreach (var yard in game.World.Yards)
                 if (yard.YardNumber > 1) buildings[(int)yard.Team] += WorldManager.ExtraYardCost;

@@ -234,7 +234,7 @@ public partial class PlayerInput : Node
                 if (_game.Menus.HandleEscape()) { GetViewport().SetInputAsHandled(); return; }
                 if (_game.ModalOpen) _game.Hud.CloseModal();
                 else if (AttackMode || RallyMode || BuildYardMode || _placing != null || FormationMode || PatrolMode || DismantleMode || SalvageMode) CancelMode();
-                else _game.TogglePause();
+                else _game.Menus.OpenMatchMenu();
                 GetViewport().SetInputAsHandled(); return;
             }
             if (_game.ModalOpen || _game.MainMenuOpen || GetViewport().GuiGetFocusOwner() is LineEdit) return;
@@ -249,6 +249,8 @@ public partial class PlayerInput : Node
                     case ShortcutId.Salvage: if (HasBuilderSelected) StartSalvage(); break;
                     case ShortcutId.Cancel: CancelMode(); break;
                     case ShortcutId.Pause: _game.TogglePause(); break;
+                    case ShortcutId.Slower: _game.ChangeSpeed(-1); break;
+                    case ShortcutId.Faster: _game.ChangeSpeed(1); break;
                     case ShortcutId.Designer: _game.Hud.OpenDesigner(); break;
                     case ShortcutId.Hold: Hold(); break;
                     case ShortcutId.Stop: CancelMode(); Stop(); break;
@@ -541,7 +543,8 @@ public partial class PlayerInput : Node
                 _game.Network.AssistProduction(Selected,factory,append);
                 return;
             }
-            var wreck = _game.Strategy.Wrecks.OrderBy(w => w.Position.DistanceSquaredTo(at)).FirstOrDefault(w => w.Position.DistanceTo(at) < 90);
+            var wreck = _game.Strategy.Wrecks.Where(w => w.Position.DistanceTo(at) < 90 && _game.World.CanSee(_game.LocalTeam,w.Position))
+                .MinBy(w => w.Position.DistanceSquaredTo(at));
             if (wreck != null && builder != null && _game.World.CanSee(_game.LocalTeam,wreck.Position)) { _game.Network.Reclaim(builder,wreck.Id,append); return; }
         }
         var target = _game.World.TargetAt(_game.LocalTeam,at);

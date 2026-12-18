@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/LevelDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Id = 6
+Title = "Забытый бастион"
+Description = "Автономные турели охраняют узлы за пределами стартовых зон. Уничтожьте охрану, чтобы занять точку. Стражи не возрождаются."
+MapSize = Vector2(6400, 4000)
+PointCount = 7
+StartingResources = 1600
+BaseIncome = 18.0
+PointIncome = 14.0
+BaseHp = 8500.0
+CaptureSeconds = 9.0
+ProductionSpeed = 1.2

@@ -27,7 +27,11 @@ public partial class GameHud : CanvasLayer
     private Minimap _mini = null!;
     private SquadBar _squads = null!;
 
-    private Button _pauseButton = null!;
+    private Button _pauseButton = null!, _slower = null!, _faster = null!;
+    private Label _speed = null!, _voteText = null!;
+    private PanelContainer _vote = null!;
+    private TacticalAlerts _alerts = null!;
+    private Button _agree = null!, _decline = null!;
     private float _noticeTime, _clock;
     public void Initialize(GameManager game)
     {
@@ -46,8 +50,8 @@ public partial class GameHud : CanvasLayer
         var squads = new SquadBar { AnchorRight = 1,AnchorTop = 1,AnchorBottom = 1,OffsetLeft = 16,OffsetTop = -52,OffsetBottom = -12,
             MouseFilter = Control.MouseFilterEnum.Ignore };
         _squads = squads; _battle.AddChild(squads); squads.Initialize(game);
-        var alerts = new TacticalAlerts { Position = new Vector2(16,123),MouseFilter = Control.MouseFilterEnum.Ignore };
-        _battle.AddChild(alerts); alerts.Initialize(game);
+        _alerts = new TacticalAlerts { Position = new Vector2(16,123),MouseFilter = Control.MouseFilterEnum.Ignore };
+        _battle.AddChild(_alerts); _alerts.Initialize(game);
         _notice = UiKit.Label("",14,ModuleCatalog.Blue);
         _notice.Position = new Vector2(17,77); _notice.Size = new Vector2(700,42);
         _notice.AutowrapMode = TextServer.AutowrapMode.WordSmart; _battle.AddChild(_notice);
@@ -66,24 +70,74 @@ public partial class GameHud : CanvasLayer
             OffsetLeft = 16,OffsetTop = 12 };
         _battle.AddChild(_top);
         _top.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","dce5f0",8,8));
-        var row = UiKit.Row(13);
+        var row = UiKit.Row(9);
         row.MouseFilter = Control.MouseFilterEnum.Ignore; _top.AddChild(row);
+        var menu = UiKit.Button(L.T("Меню"),() => _game.Menus.OpenMatchMenu());
+        menu.TooltipText = L.T("Меню матча") + " [Esc]";
+        row.AddChild(menu);
         _resources = UiKit.Label("",18,ModuleCatalog.Blue); row.AddChild(_resources);
         _income = UiKit.Label("",12,UiKit.Muted); row.AddChild(_income);
         _territory = UiKit.Label("",14); row.AddChild(_territory);
         _fleet = UiKit.Label("",12,UiKit.Muted); row.AddChild(_fleet);
         var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,MouseFilter = Control.MouseFilterEnum.Ignore };
         row.AddChild(spacer);
-        _time = UiKit.Label("00:00",15,UiKit.Muted); row.AddChild(_time);
         _fps = UiKit.Label("— FPS",12,UiKit.Muted);
         _fps.Name = "FrameRate";
         _fps.MouseFilter = Control.MouseFilterEnum.Pass;
         _fps.CustomMinimumSize = new Vector2(57,0);
         row.AddChild(_fps);
-        _pauseButton = UiKit.Button(L.T("Пауза"),_game.TogglePause); row.AddChild(_pauseButton);
+        _time = UiKit.Label("00:00",15,UiKit.Muted); row.AddChild(_time);
+        var tempo = UiKit.Row(4); row.AddChild(tempo);
+        _slower = UiKit.Button("−",() => _game.ChangeSpeed(-1));
+        _faster = UiKit.Button("+",() => _game.ChangeSpeed(1));
+        _speed = UiKit.Label("×1",15,ModuleCatalog.Blue);
+        _speed.HorizontalAlignment = HorizontalAlignment.Center;
+        _speed.CustomMinimumSize = new Vector2(54,0);
+        _pauseButton = UiKit.Button(L.T("Пауза"),_game.TogglePause);
+        _pauseButton.CustomMinimumSize = new Vector2(L.Language == "ru" ? 124 : 86,0);
+        tempo.AddChild(_slower); tempo.AddChild(_speed); tempo.AddChild(_faster); tempo.AddChild(_pauseButton);
+        var keys = _game.Settings.Keys;
+        keys.Track(tempo,() =>
+        {
+            _slower.TooltipText = L.T("Замедлить игру") + $" [{keys.Label(ShortcutId.Slower)}]";
+            _faster.TooltipText = L.T("Ускорить игру") + $" [{keys.Label(ShortcutId.Faster)}]";
+            _pauseButton.TooltipText = L.T("Тактическая пауза") + $" [{keys.Label(ShortcutId.Pause)}]";
+        });
         var help = UiKit.Button("",ShowHelp);
         _game.Settings.Keys.Track(help,() => help.Text = _game.Settings.Keys.Label(ShortcutId.Help));
         row.AddChild(help);
+        _vote = new PanelContainer { OffsetLeft = 16,OffsetTop = 78,Visible = false };
+        _vote.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","2875dc",8,7));
+        _battle.AddChild(_vote);
+        var voteRow = UiKit.Row(9); _vote.AddChild(voteRow);
+        _voteText = UiKit.Label("",15); voteRow.AddChild(_voteText);
+        _agree = UiKit.Button(L.T("Согласен"),() => _game.Network.VoteTempo(true),true);
+        _decline = UiKit.Button(L.T("Против"),() => _game.Network.VoteTempo(false));
+        voteRow.AddChild(_agree); voteRow.AddChild(_decline);
+    }
+
+    private void RefreshTempo()
+    {
+        var net = _game.Network;
+        bool pending = net.TempoVoteId != 0 && !_game.Finished;
+        _speed.Text = GameManager.SpeedLabel(_game.SpeedIndex);
+        _pauseButton.Text = _game.ManualPause ? L.T("Продолжить") : L.T("Пауза");
+        _pauseButton.SelfModulate = _game.ManualPause ? new Color("ffd171") : Colors.White;
+        _slower.Disabled = pending || _game.SpeedIndex == 0;
+        _faster.Disabled = pending || _game.SpeedIndex == GameManager.Speeds.Length-1;
+        _pauseButton.Disabled = pending;
+        if (_vote.Visible != pending)
+        {
+            _vote.Visible = pending;
+            _alerts.Position = new Vector2(16,pending ? 144 : 123);
+        }
+        if (!pending) return;
+        string proposal = net.ProposedPause != _game.ManualPause
+            ? net.ProposedPause ? L.T("Поставить на паузу?") : L.T("Продолжить матч?")
+            : L.F("Скорость {0}?",GameManager.SpeedLabel(net.ProposedSpeed));
+        _voteText.Text = L.F("{0}   ·   За {1}/{2}   ·   {3} с",proposal,net.Approvals,net.Voters,net.VoteSeconds);
+        _agree.Visible = !net.ApprovedTempo;
+        _decline.Text = net.ApprovedTempo ? L.T("Отмена") : L.T("Против");
     }
 
     private Button? _headquarters;
@@ -161,7 +215,7 @@ public partial class GameHud : CanvasLayer
         _mapCard.OffsetLeft = compact ? -265 : -327;
         _mapCard.OffsetTop = compact ? -196 : -240;
         _mini.CustomMinimumSize = new Vector2(compact ? 230 : 290,compact ? 126 : 170);
-        _top.OffsetRight = compact ? 640 : _battle.Size.X - 16;
+        _top.OffsetRight = compact ? 790 : _battle.Size.X - 16;
         _squads.OffsetRight = compact ? -281 : -343;
         RefreshContext();
     }
@@ -414,7 +468,8 @@ public partial class GameHud : CanvasLayer
                 : L.F("Строителем возведите шахты на рудных точках. ЛКМ по своей шахте открывает улучшения. Улучшение добычи вызывает взрыв через {0:0} с после уничтожения. Победа за вражескую базу.",Installation.BlastDelay);
             var scrollBox = new ScrollContainer { CustomMinimumSize = new Vector2(0,420),HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
             body.AddChild(scrollBox);
-            var instructions = UiKit.Label(goal +
+        var instructions = UiKit.Label(goal +
+                L.F("\n\n{0} — тактическая пауза. На паузе можно перемещать камеру и отдавать приказы. {1} и {2} меняют скорость от ×0,25 до ×4. Esc — меню матча. В сети паузу и скорость подтверждают все игроки.",K(ShortcutId.Pause),K(ShortcutId.Slower),K(ShortcutId.Faster)) +
                 L.T("\n\nПри прямом приказе атаковать корабли остаются у цели даже без боезапаса. Для пополнения отправьте их к своей базе, верфи или ремонтной станции. При автоматическом выборе цели корабль может вернуться за боезапасом сам.") +
                 L.F("\n\nЛКМ или рамка — выделить. Двойной щелчок по кораблю выбирает видимые корабли того же проекта. ПКМ — приказ, Shift+ПКМ — добавить приказ. {0} и ЛКМ — атака в пути. {1} — удержание, {2} — стоп.",K(ShortcutId.Attack),K(ShortcutId.Hold),K(ShortcutId.Stop)) +
                 L.F("\n\nВыделите несколько кораблей, коротко удержите ЛКМ на свободном месте и потяните в сторону, куда должен смотреть строй. {0} включает эту команду сразу. {1}, затем ЛКМ — патруль между текущей позицией и указанной точкой.",K(ShortcutId.Formation),K(ShortcutId.Patrol)) +
@@ -435,7 +490,7 @@ public partial class GameHud : CanvasLayer
             L.F("Захватывайте точки (+{0:0} спл./с), стройте флот и уничтожьте базу. Доход базы +{1:0}/с. Захват занимает {2:0} с.\n\n",_game.Level.PointIncome,_game.Level.BaseIncome,_game.Level.CaptureSeconds) +
             L.F("ЛКМ или рамка — выбор, Shift — добавить. ПКМ — приказ, Shift+ПКМ — маршрут. {0} — атака в пути, {1} — удержание, {2} — стоп.\n\n",K(ShortcutId.Attack),K(ShortcutId.Hold),K(ShortcutId.Stop)) +
             L.F("{0} или средняя кнопка — камера, колесо — масштаб. {1} — к выделению, {2} — к базе. Ctrl+A — весь флот. Ctrl+1…9 — создать отряд, 1…9 — выбрать.\n\n",_game.Settings.Keys.CameraKeys,K(ShortcutId.Focus),K(ShortcutId.Home)) +
-            L.F("{0} — конструктор, {1} — верфь, {2} — вторая верфь, {3} — ремонт. {4}/Esc — пауза, F11 — полный экран.\n\n",K(ShortcutId.Designer),K(ShortcutId.Build),K(ShortcutId.Yard),K(ShortcutId.Repair),K(ShortcutId.Pause)) +
+            L.F("{0} — конструктор, {1} — верфь, {2} — вторая верфь, {3} — ремонт. {4} — пауза, {5} и {6} — скорость, Esc — меню.\n\n",K(ShortcutId.Designer),K(ShortcutId.Build),K(ShortcutId.Yard),K(ShortcutId.Repair),K(ShortcutId.Pause),K(ShortcutId.Slower),K(ShortcutId.Faster)) +
             L.T("Конструктор. ЛКМ добавляет блок, ПКМ удаляет, R поворачивает. Пушки расходуют боезапас, лазеры и щиты — энергию. Пополняйте запасы у базы и верфей. Ремонт возвращает утраченные блоки за сплав."),15);
         copy.AutowrapMode = TextServer.AutowrapMode.WordSmart; copy.CustomMinimumSize = new Vector2(680,0);
         var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0,400),HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; body.AddChild(scroll); scroll.AddChild(copy);
@@ -469,9 +524,10 @@ public partial class GameHud : CanvasLayer
     public override void _Process(double delta)
     {
         if (_game == null) return;
-        _noticeTime -= (float)delta; _notice.Visible = _noticeTime > 0 && !_game.ModalOpen;
-        _pauseButton.Text = _game.ManualPause ? L.T("Продолжить") : L.T("Пауза");
-        _clock -= (float)delta; if (_clock > 0) return; _clock = .1f;
+        float dt = GameManager.RealDelta(delta);
+        _noticeTime -= dt; _notice.Visible = _noticeTime > 0 && !_game.ModalOpen && _game.Network.TempoVoteId == 0;
+        _clock -= dt; if (_clock > 0) return; _clock = .1f;
+        RefreshTempo();
         RefreshContext();
         var team = _game.LocalTeam;
         _resources.Text = $"{_game.Economy.Resources(team):N0} {L.T(StrategicEconomy.ResourceUnit)}";
@@ -482,7 +538,7 @@ public partial class GameHud : CanvasLayer
             : _game.Rules.Mining ? L.F("Шахт: {0}",_game.Strategy.Installations.Count(s => s.Team == team && s.Kind == InstallationKind.Mine && s.Alive))
             : $"{_game.Economy.PointCount(team)} / {_game.World.Points.Count}";
         _fleet.Text = L.F("Флот {0}",_game.World.Ships.Count(s => s.Team == team));
-        _time.Text = TimeSpan.FromSeconds(_game.Elapsed).ToString(@"mm\:ss");
+        _time.Text = ResultChart.Clock(_game.Elapsed);
         int framesPerSecond = (int)Engine.GetFramesPerSecond();
         var net = _game.Network;
         string ping = net.InMatch && net.PingMs > 0 ? L.F(" · {0} мс",net.PingMs) : "";

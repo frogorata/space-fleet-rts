@@ -74,6 +74,7 @@ public partial class FeatureChecks : Node
             var (calm,pulse) = OrbitalScore.Data;
             Check(calm.Length == pulse.Length && calm.Length > OrbitalScore.Rate*4*80 &&
                 calm.Any(b => b != 0) && pulse.Any(b => b != 0),"two nonempty stereo layers share an 85-second loop");
+            Engine.TimeScale = 1;
             game.Audio._Process(.01);
             game.Audio.Play(SoundCue.Shield,game.Home.Position);
             game.Audio._Process(1);
@@ -82,8 +83,8 @@ public partial class FeatureChecks : Node
             Check(game.Audio.Intensity == 0,"pulse fades away after combat");
             var yard = game.World.YardsFor(Team.Player).First(); Check(yard.Enqueue(BlueprintLibrary.Scout()),"baseline queue still works");
             var ship = game.World.Ships.First(s => s.Team == Team.Player); ship.GiveOrder(OrderKind.Move,ship.Position + new Vector2(500,0)); await Advance(1);
-            game.TogglePause(); await Frames(2);
-            Check(game.ManualPause && game.Menus.PauseMenuVisible,"pause menu opens without blocking the battlefield");
+            await SendKey(Key.Space);
+            Check(game.ManualPause && !game.Menus.PauseMenuVisible && !game.ModalOpen,"space pauses without a menu");
             double money = game.Economy.Resources(Team.Player); float elapsed = game.Elapsed, progress = yard.Queue[0].Progress;
             Vector2 position = ship.Position, camera = game.Camera.Position;
             game.Camera.Focus(camera + new Vector2(450,-160)); await Frames(15);
@@ -107,6 +108,26 @@ public partial class FeatureChecks : Node
             map.Jump(map.Size * .7f); await Frames(10);
             Check(game.Camera.TargetPosition.DistanceTo(game.World.MapSize * .7f) < 1,"interactive minimap moves a paused camera");
             Check(game.Elapsed == elapsed && game.Economy.Resources(Team.Player) == money && ship.Position == position && yard.Queue[0].Progress == progress && !yard.CanProcess(),"pause freezes time, economy, movement, production and assembly");
+            game.InputController.Select(new[]{ship});
+            game.InputController.Command(position + new Vector2(0,350),false);
+            await SendKey(Key.Minus); await SendKey(Key.KpSubtract); await SendKey(Key.Minus);
+            Check(game.SpeedIndex == 0 && game.Elapsed == elapsed && ship.Position == position &&
+                ship.Order == OrderKind.Move && ship.Destination.Y > position.Y+200,"orders and speed selection during tactical pause");
+            await SendKey(Key.Escape);
+            Check(game.ManualPause && game.Menus.PauseMenuVisible && game.ModalOpen,"Esc opens a separate menu during tactical pause");
+            await SendKey(Key.Escape);
+            Check(game.ManualPause && !game.ModalOpen && !game.Menus.PauseMenuVisible,"closing menu keeps tactical pause");
+            await SendKey(Key.Space);
+            Check(Engine.TimeScale == .25 && !GetTree().Paused,"resume at quarter speed");
+            await SendKey(Key.Equal); await SendKey(Key.Plus); await SendKey(Key.KpAdd); await SendKey(Key.Plus); await SendKey(Key.Plus);
+            Check(Engine.TimeScale == 4 && Engine.PhysicsTicksPerSecond == 240 && ship.Position != position,"4x executes paused order with stable physics steps");
+            await SendKey(Key.Escape);
+            Check(GetTree().Paused && !game.ManualPause && game.Menus.PauseMenuVisible,"menu alone suspends offline play");
+            await SendKey(Key.Escape);
+            Check(!GetTree().Paused && Engine.TimeScale == 4,"close menu at previous speed");
+            await SendKey(Key.Minus); await SendKey(Key.Minus); await SendKey(Key.Space);
+            Check(game.SpeedIndex == 2 && Engine.PhysicsTicksPerSecond == 60,"normal physics cadence restored");
+            game.Menus.OpenMatchMenu();
             game.Menus.ShowSettings(); Check(game.ModalOpen && game.Menus.CurrentScreen == "Settings","settings open from the pause menu");
             void Press(string name) => ((Button)game.Menus.FindChild(name,true,false)).EmitSignal(BaseButton.SignalName.Pressed);
             async Task SendKey(Key code)
@@ -116,7 +137,9 @@ public partial class FeatureChecks : Node
                 Input.ParseInputEvent(press); Input.ParseInputEvent(release);
                 Input.FlushBufferedEvents(); await Frames(2);
             }
-            Press("ControlsTab"); Press("ResetKeys"); Press("BindDismantle");
+            Press("ControlsTab"); Press("ResetKeys"); Press("BindFaster"); await SendKey(Key.K);
+            Check(settings.Keys.Find(Key.K)==ShortcutId.Faster && settings.Keys.Find(Key.KpAdd)==null,"speed shortcuts can be reassigned");
+            Press("BindDismantle");
             await SendKey(Key.B);
             Check(settings.Keys[ShortcutId.Dismantle] == Key.R,"duplicate binding rejected");
             await SendKey(Key.Escape);

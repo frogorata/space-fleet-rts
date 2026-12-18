@@ -139,6 +139,7 @@ public partial class MatchNetwork : Node
         _resultData = null;
         _resultParts.Clear();
         ResetStream();
+        ResetTempoVote();
         if (IsClient)
         {
             _lastSnapshot = Time.GetTicksMsec();
@@ -602,12 +603,15 @@ public partial class MatchNetwork : Node
         if (action == StreamRequest)
         {
             _chunkPeers.Add(sender);
+            if (_readyForState) SendTempo(sender);
             return;
         }
         ulong now = Time.GetTicksMsec();
         if (!_commandWindows.TryGetValue(sender,out var window) || now - window.Start >= 1000) window = (now,0);
         if (window.Count >= 30) return;
         _commandWindows[sender] = (window.Start,window.Count + 1);
+        if (action == "tempo") { HandleTempo(sender,value,append); return; }
+        if (action == "tempo-vote") { HandleVote(sender,value,append); return; }
         Apply(team,action,value,at,ids,append,data);
     }
     public void Notice(Team team,string message,SoundCue? sound = null)
@@ -936,7 +940,8 @@ public partial class MatchNetwork : Node
             }
             return;
         }
-        _clock -= (float)delta;
+        CheckTempoVote();
+        _clock -= GameManager.RealDelta(delta);
         if (_clock > 0) return;
         _clock = .18f;
         _sequence++;

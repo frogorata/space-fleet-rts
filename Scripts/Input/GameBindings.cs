@@ -8,7 +8,7 @@ namespace SpaceFleet;
 public enum ShortcutId
 {
     Build, Dismantle, Repair, Salvage, Cancel, Stop, Hold, Patrol, Formation, Attack,
-    Focus, Home, Designer, Yard, Pause, Help, Up, Left, Down, Right
+    Focus, Home, Designer, Yard, Pause, Help, Up, Left, Down, Right, Slower, Faster
 }
 
 public sealed class GameBindings
@@ -29,7 +29,9 @@ public sealed class GameBindings
         (ShortcutId.Home,"Камера к базе",Key.Home),
         (ShortcutId.Designer,"Конструктор кораблей",Key.Tab),
         (ShortcutId.Yard,"Поставить верфь",Key.V),
-        (ShortcutId.Pause,"Пауза",Key.Space),
+        (ShortcutId.Pause,"Тактическая пауза",Key.Space),
+        (ShortcutId.Slower,"Замедлить игру",Key.Minus),
+        (ShortcutId.Faster,"Ускорить игру",Key.Plus),
         (ShortcutId.Help,"Справка",Key.F1),
         (ShortcutId.Up,"Камера вверх",Key.W),
         (ShortcutId.Left,"Камера влево",Key.A),
@@ -40,20 +42,30 @@ public sealed class GameBindings
     private readonly Dictionary<ShortcutId,Key> _keys = Actions.ToDictionary(a => a.Id,a => a.Default);
     public event Action? Changed;
     public Key this[ShortcutId id] => _keys[id];
-    public string Label(ShortcutId id) => OS.GetKeycodeString(_keys[id]);
+    public string Label(ShortcutId id) => _keys[id] switch
+    {
+        Key.Plus => "+", Key.Minus => "−", _ => OS.GetKeycodeString(_keys[id])
+    };
     public string CameraKeys => $"{Label(ShortcutId.Up)} / {Label(ShortcutId.Left)} / {Label(ShortcutId.Down)} / {Label(ShortcutId.Right)}";
-    public static Key Physical(InputEventKey key) => key.PhysicalKeycode == Key.None ? key.Keycode : key.PhysicalKeycode;
+    private static Key Normalize(Key key) => key switch
+    {
+        Key.Equal or Key.KpAdd => Key.Plus, Key.KpSubtract => Key.Minus, _ => key
+    };
+    public static Key Physical(InputEventKey key) => Normalize(key.Keycode is Key.Plus or Key.Minus or Key.KpAdd or Key.KpSubtract
+        || key.PhysicalKeycode == Key.None ? key.Keycode : key.PhysicalKeycode);
     public ShortcutId? Find(Key key)
     {
+        key = Normalize(key);
         foreach (var pair in _keys) if (pair.Value == key) return pair.Key;
         return null;
     }
     private static bool Allowed(Key key) => key is >= Key.A and <= Key.Z or >= Key.F1 and <= Key.F10
         or Key.F12 or Key.Space or Key.Tab or Key.Home or Key.End or Key.Insert or Key.Delete
-        or Key.Up or Key.Down or Key.Left or Key.Right or Key.Pageup or Key.Pagedown or Key.Backspace;
+        or Key.Up or Key.Down or Key.Left or Key.Right or Key.Pageup or Key.Pagedown or Key.Backspace or Key.Plus or Key.Minus;
     public string Bind(ShortcutId id,Key key)
     {
-        if (!Allowed(key)) return L.T("Выберите букву, стрелку, клавишу навигации, Space, Tab или F1–F10, F12.");
+        key = Normalize(key);
+        if (!Allowed(key)) return L.T("Выберите букву, стрелку, клавишу навигации, +, −, Space, Tab или F1–F10, F12.");
         if (Find(key) is { } taken && taken != id)
             return L.F("Эта клавиша занята. Действие «{0}».",L.T(Actions.First(a => a.Id == taken).Name));
         _keys[id] = key;

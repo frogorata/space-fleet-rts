@@ -13,13 +13,16 @@ public partial class CapturePoint : Node2D
     public Team Controller { get; private set; } = Team.Neutral;
     public const float CaptureRadius = 145;
     public bool Contested { get; private set; }
+    private int _guards;
+    public bool Guarded => _guards > 0;
+    internal void ChangeGuards(int delta) { _guards += delta; QueueRedraw(); }
     private GameManager _game = null!;
     private float _tick;
     private Team _capturing = Team.Neutral;
     public void Initialize(GameManager game, Vector2 at, string code) { _game = game; Position = at; Code = code; }
     public override void _PhysicsProcess(double delta)
     {
-        if (_game.Finished || _game.Rules.Mining) return;
+        if (_game.Finished || _game.Rules.Mining || Guarded) return;
         _tick += (float)delta; if (_tick < .2f) return;
         float dt = _tick; _tick = 0;
         var ships = _game.World.Nearby(Position, CaptureRadius).ToArray();
@@ -79,8 +82,9 @@ public partial class CapturePoint : Node2D
         QueueRedraw();
     }
 
-    public void ApplyReplica(Team owner,float control,bool contested,Team controller = Team.Neutral)
+    public void ApplyReplica(Team owner,float control,bool contested,Team controller = Team.Neutral,bool guarded = false)
     {
+        _guards = guarded ? 1 : 0;
         Owner = owner; Control = control; Contested = contested; Controller = controller; QueueRedraw();
     }
     private void SetOwner(Team team)
@@ -91,7 +95,7 @@ public partial class CapturePoint : Node2D
     }
     public override void _Draw()
     {
-        Color color = Owner == Team.Neutral ? VisualStyle.Violet : ModuleCatalog.ColorFor(Owner);
+        Color color = Guarded ? VisualStyle.Amber : Owner == Team.Neutral ? VisualStyle.Violet : ModuleCatalog.ColorFor(Owner);
         DrawCircle(Vector2.Zero, CaptureRadius, new Color(color, .035f));
         DrawArc(Vector2.Zero, CaptureRadius, 0, Mathf.Tau, 80, new Color(color, .23f), 1, true);
         if (_game.Rules.Mining && _game.Strategy.Installations.Any(s => s.Kind == InstallationKind.Mine && s.Position == Position))
@@ -114,6 +118,6 @@ public partial class CapturePoint : Node2D
         var font = ThemeDB.FallbackFont;
         DrawString(font,new Vector2(-13,76),Code,HorizontalAlignment.Left,-1,18,ModuleCatalog.Ink);
         string info = _game.Rules.Mining ? L.T("РУДА") : _game.Rules.Mode == MatchMode.Control ? L.T("1 ОЧКО/С") : L.F("+{0:0} / с",_game.Level.PointIncome);
-        DrawString(font,new Vector2(-24,95),Contested ? L.T("СПОР") : info,HorizontalAlignment.Left,-1,12,color.Darkened(.2f));
+        DrawString(font,new Vector2(-60,95),Guarded ? L.T("ОХРАНА") : Contested ? L.T("СПОР") : info,HorizontalAlignment.Center,120,12,color.Darkened(.2f));
     }
 }

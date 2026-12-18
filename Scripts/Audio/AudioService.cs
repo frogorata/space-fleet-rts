@@ -55,9 +55,9 @@ public partial class AudioService : Node
             _music.Stream = _mix;
             _music.Play();
         }
-        float dt = (float)delta;
+        float dt = GameManager.RealDelta(delta);
         _action = Math.Max(0,_action-dt);
-        bool inBattle = _action > 0 && !_game.MainMenuOpen && !_game.ManualPause && !_game.Finished;
+        bool inBattle = _action > 0 && !GetTree().Paused;
         float gain = Mathf.MoveToward(_intensity,inBattle ? 1 : 0,dt / (inBattle ? 2 : 5));
         if (gain == _intensity) return;
         _intensity = gain;

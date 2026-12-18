@@ -68,6 +68,7 @@ public partial class CombatSystem : Node2D
                 _game.Audio.Play(SoundCue.Missile,at);
             }
             missile.Latest = at;
+            if (_game.ManualPause) missile.Position = at;
             missile.Velocity = new Vector2(shot.DX,shot.DY);
             missile.SampleAge = 0;
         }
@@ -83,13 +84,15 @@ public partial class CombatSystem : Node2D
     {
         if (!_game.Network.IsClient) return;
         float dt = (float)delta;
+        float horizon = .25f * (float)Engine.TimeScale;
+        float smoothing = 1 - Mathf.Exp(-GameManager.RealDelta(delta) * 16);
         foreach (var missile in _replicaMissiles.Values)
         {
             float previous = missile.SampleAge;
             missile.SampleAge += dt;
-            missile.Position += missile.Velocity * (Mathf.Min(.25f,missile.SampleAge) - Mathf.Min(.25f,previous));
-            var predicted = missile.Latest + missile.Velocity * Mathf.Min(.25f,missile.SampleAge);
-            missile.Position = missile.Position.Lerp(predicted,1 - Mathf.Exp(-dt * 16));
+            missile.Position += missile.Velocity * (Mathf.Min(horizon,missile.SampleAge) - Mathf.Min(horizon,previous));
+            var predicted = missile.Latest + missile.Velocity * Mathf.Min(horizon,missile.SampleAge);
+            missile.Position = missile.Position.Lerp(predicted,smoothing);
         }
         TickEffects(dt);
     }
