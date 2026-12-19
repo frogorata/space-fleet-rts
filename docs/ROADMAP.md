@@ -1,18 +1,25 @@
-# Space Fleet RTS · 0.9.9
+# Space Fleet RTS · 0.9.10
 
-0.9.5 → 0.9.6 → 0.9.7 → 0.9.8 → 0.9.9 → 1.0.0
+0.9.9 → 0.9.10 → 0.9.11 → … → 1.0.0
 
 ## Дальнейшие планы · идеи
 
-- Разные модели снарядов и доработка стыков корабельных модулей, особенно брони.
+- Доработка стыков корабельных модулей, особенно брони, и конструктора кораблей.
+- Баланс экономики, оружия и ИИ. Оптимизация крупных боёв.
 - Экспериментальный режим для двоих с общей базой и совместным управлением юнитами.
-- После доработки основных механик — кампания по захвату галактики для одного или двух игроков с исследованиями, открывающими группы модулей. Сюжет обсудим отдельно.
+- 1.0.0 — кампания по захвату галактики для одного или двух игроков с исследованиями, открывающими группы модулей. Сюжет обсудим отдельно.
 
 ## Future plans · ideas
 
-- Distinct projectile models and better connections between ship modules, especially armor.
+- Improve the ship designer and connections between modules, especially armor.
+- Balance the economy, weapons and AI. Optimize large battles.
 - An experimental mode where two players share a base and control the same units.
-- Once the core mechanics are polished, a solo and two-player co-op galactic conquest campaign with research that unlocks groups of modules. Story details are still open.
+- 1.0.0 will feature a solo and two-player co-op galactic conquest campaign with research that unlocks groups of modules. Story details are still open.
+
+## Оружие · Weapon effects
+
+- В 0.9.10 у оружия разные модели снарядов и эффекты попаданий. В песочнице можно измерить DPS на мишени.
+- Version 0.9.10 adds distinct projectiles and impacts. A Sandbox target measures actual DPS.
 
 ## Карты · реализовано в проекте
 

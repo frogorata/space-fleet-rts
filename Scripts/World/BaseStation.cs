@@ -106,6 +106,7 @@ public partial class BaseStation : StaticBody2D, ICombatTarget
         }
         _cooldown -= dt;
         _auxCooldown -= dt;
+        if (_cooldown>.42f-dt || _auxCooldown>.26f-dt) QueueRedraw();
         while (_targets.TryPeek(out var queued) && !InReach(queued)) _targets.Dequeue();
         var target = _targets.TryPeek(out var manual) ? manual : _game.Combat.FindTarget(Team,Position,FireRange);
         if (target != null)
@@ -115,6 +116,7 @@ public partial class BaseStation : StaticBody2D, ICombatTarget
             if (_cooldown <= 0)
             {
                 _cooldown = .58f;
+                QueueRedraw();
                 _game.Combat.Fire(Position + Vector2.Right.Rotated(_aim) * 70, target, target.AimPoint(Position), 38, Team, true);
             }
             if (Tier==2 && _auxCooldown<=0 && target.Alive && Position.DistanceTo(target.GlobalPosition)<=420)
@@ -187,11 +189,11 @@ public partial class BaseStation : StaticBody2D, ICombatTarget
     public override void _Draw()
     {
         Color color = ModuleCatalog.ColorFor(Team);
-        StationPainter.Command(this,color,_aim);
+        StationPainter.Command(this,color,_aim,ProjectileArt.Recoil(.58f-_cooldown,4));
         if (Tier==2)
             for(int side=-1;side<=1;side+=2)
             {
-                var mount=Mount(side);
+                var mount=Mount(side)-Vector2.Right.Rotated(_aim)*ProjectileArt.Recoil(.42f-_auxCooldown,2.5f);
                 ModuleAtlas.Get(color).Head(this,ModuleKind.Turret,mount,ModuleCatalog.CellSize,_aim,Colors.White);
             }
         if (Remaining>0) DrawRect(new Rect2(-75,111,150*(1-Remaining/Duration),5),VisualStyle.Amber);

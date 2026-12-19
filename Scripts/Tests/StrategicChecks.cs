@@ -748,6 +748,8 @@ public partial class StrategicChecks : Node
                     float bearing = (mine.Position - game.Home.Position).Angle();
                     await Wait(3,() => Mathf.Abs(Mathf.AngleDifference(game.Home.Heading,bearing)) < .01f);
                     Check(Mathf.Abs(Mathf.AngleDifference(game.Home.Heading,bearing)) < .01f,"guest sees the command gun aimed at the mine");
+                    await Wait(3,()=>game.Combat.ReplicaBeamsReceived>0);
+                    Check(game.Combat.ReplicaBeamsReceived>0,"guest receives typed weapon effects from the host");
 
                     var site = game.Home.Position + new Vector2(-280,340);
                     network.Build(ship,InstallationKind.Defense,site,true);

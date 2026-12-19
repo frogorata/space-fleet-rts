@@ -72,7 +72,8 @@ public partial class SystemsChecks : Node
             Check(s.Modules.Take(depth).All(m=>(m.Skin.Marks&15)==8),$"{kind} records the entry side on each penetrated plate");
         }
         float armor=s.Modules[0].Hp;
-        s.ReceiveHit(10,from,s.Modules[0].GlobalPosition,ModuleKind.Blaster);
+        s.ReceiveHit(10,from,s.Modules[0].GlobalPosition,ModuleKind.Blaster,out var material);
+        Check(material==ImpactType.Armor,"armor impact uses the actual first plate");
         Check(Mathf.IsEqualApprox(s.Modules[0].Hp,armor-5.5f),"pulse reduction on armor");
         var damaged=s.Modules[0];
         s.Rotation=Mathf.Pi/2;
@@ -169,7 +170,8 @@ public partial class SystemsChecks : Node
             var shield = game.World.SpawnShip(Team.Player,BlueprintLibrary.Frigate(),new Vector2(1500,120));
             Check(shield.TryConsume(ModuleKind.Laser) && shield.Energy == 86,"laser shots consume battery energy");
             float hp = shield.Hp;
-            shield.ReceiveHit(50,shield.Position - Vector2.Right * 300,shield.Position,ModuleKind.Laser);
+            shield.ReceiveHit(50,shield.Position - Vector2.Right * 300,shield.Position,ModuleKind.Laser,out var material);
+            Check(material==ImpactType.Shield,"absorbed laser reports a shield contact");
             Check(shield.Hp == hp && shield.Shield == 130,"shield field absorbs damage before modules");
             await Advance(2); Check(shield.Shield == 130 && shield.Energy > 86,"battery recharges while shield recharge is delayed");
             await Advance(4); Check(shield.Shield > 130,"shield recharges after damage delay");

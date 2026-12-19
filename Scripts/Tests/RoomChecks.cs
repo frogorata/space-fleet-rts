@@ -536,7 +536,7 @@ public partial class RoomChecks : Node
             for (int i=0;i<5;i++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
             using var frame = GetViewport().GetTexture().GetImage();
-            frame.SavePng($"res://TestResults/099-{name}-{L.Language}.png");
+            frame.SavePng($"res://TestResults/0910-{name}-{L.Language}.png");
         }
         await Capture("sandbox");
         var enemy = game.Level.BasePosition(Team.Enemy);
@@ -628,10 +628,59 @@ public partial class RoomChecks : Node
         Check(!world.Bases.Any(b=>b.Alive) && world.Ships.Count==0 && game.Strategy.Installations.Count==0 &&
             game.Strategy.Wrecks.Count==0 && !game.Strategy.ConstructionPlan(Team.Enemy).Any() &&
             economy.Resources(Team.Enemy)==640 && !game.Finished,"clear removes bases, ships, orders, wrecks and resets funds");
+        var spot=game.Level.BasePosition(Team.Player);
+        game.Camera.Focus(spot);
+        game.Camera.Position=spot;
+        Press("Range");
+        Click(spot);
+        var dummy=editor.Target!;
+        var meter=dummy.Meter!;
+        Check(dummy.Team==Team.Neutral && world.TargetAt(game.LocalTeam,spot)==dummy &&
+            game.Combat.FindTarget(Team.Enemy,spot,100)==dummy,"all teams can target the training station");
+        Click(spot);
+        Check(game.LocalTeam==Team.Side3,"clicking the target never switches to a neutral side");
+        var shooter=spot+Vector2.Left*210;
+        game.Combat.Fire(shooter,dummy,spot,65,Team.Enemy,ModuleKind.TwinBlaster);
+        game.Combat.Fire(shooter,dummy,spot,35,Team.Player,ModuleKind.Cannon);
+        Check(meter.Hits==2 && meter.Total==100 && meter.Dps(game.Elapsed)==20 && dummy.Hp==dummy.MaxHp,
+            "two blaster sprites count as one hit, both teams contribute actual damage");
+        game.Combat.LaunchMissile(shooter,dummy,45,Team.Enemy);
+        Check(meter.Hits==2,"missile launch is not damage");
+        game.TogglePause();
+        await Wait(()=>meter.Hits==3);
+        game.TogglePause();
+        Check(meter.Total==145 && meter.Dps(game.Elapsed)==29,"missile damage counted on impact");
+        await Capture("target");
+        Check(meter.Dps(game.Elapsed)==29 && meter.Dps(game.Elapsed+5)==0 && meter.Total==145,
+            "pause freezes DPS, expired damage stays in the cumulative total");
+        Press("ResetDps");
+        Check(meter.Hits==0 && meter.Total==0 && editor.Target==dummy,"reset keeps the target in place");
+        var gunship=world.SpawnShip(game.LocalTeam,FleetCatalogue.Defaults()[1],shooter);
+        input.Select(new[]{gunship});
+        Click(spot,MouseButton.Right);
+        Check(gunship.AttackTarget==dummy,"right-click assigns the dummy as a manual target");
+        game.TogglePause();
+        await Wait(()=>meter.Hits>0);
+        game.TogglePause();
+        Check(meter.Total>0 && gunship.Weapons.Any(w=>w.LastFired>=0),"a real ship salvo registers damage and triggers recoil");
+        Press("Erase");
+        Click(gunship.Position);
+        Check(!gunship.Alive && editor.Target==dummy,"erasing the shooter preserves its readings");
+        Press("Range");
+        Click(enemy);
+        Check(!dummy.Alive && editor.Target?.Position.DistanceTo(enemy)<.01f && game.Strategy.Installations.Count==1,
+            "move replaces the target at the clicked location");
+        Press("EndRange");
+        Check(editor.Target==null && game.Strategy.Installations.Count==0 && game.Strategy.Wrecks.Count==0,"closing weapon test leaves no wrecks");
+        Press("Range");
+        Click(spot);
+        Press("Erase");
+        Click(spot);
+        Check(editor.Target==null,"eraser also closes the weapon test");
         Press("Side0");
         catalogue.Select(0);
         Press("Place");
-        Click(game.Level.BasePosition(Team.Player));
+        Click(spot);
         Check(world.Bases[0].Alive && world.Bases[0].Production!.Enqueue(FleetCatalogue.Builder()) &&
             economy.Resources(Team.Player)<640,"a restored HQ can start ordinary paid production");
         Press("Side3");

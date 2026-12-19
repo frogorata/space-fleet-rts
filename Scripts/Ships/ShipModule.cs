@@ -10,6 +10,7 @@ public sealed class ShipModule
     public float Hp { get; private set; }
     public bool Alive => Hp > 0;
     public float Cooldown { get; set; }
+    internal float LastFired = -1;
     public float AimAngle { get; set; }
     internal float ReplicaAngle { get; set; }
     public Vector2 Position => Offset;

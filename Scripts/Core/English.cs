@@ -6,6 +6,15 @@ internal static class English
 {
     internal static readonly Dictionary<string,string> Text = new()
     {
+        ["Испытание оружия"] = "Weapon test",
+        ["Мишень установлена. Выберите корабль или турель и нажмите ПКМ по мишени."] = "Target placed. Select a ship or turret and right-click the target.",
+        ["Сброс DPS"] = "Reset DPS",
+        ["Убрать"] = "Remove",
+        ["Перенести"] = "Move",
+        ["ЛКМ — поставить неразрушимую мишень. ПКМ — отмена."] = "Left-click to place an indestructible target. Right-click to cancel.",
+        ["DPS — урон всех команд за последние 5 игровых секунд, делённый на 5."] = "DPS is damage from all teams in the last 5 game seconds divided by 5.",
+        ["МИШЕНЬ  ·  {0:0.0} DPS"] = "TARGET  ·  {0:0.0} DPS",
+        ["Урон {0:0.#}  ·  Попадания {1}"] = "Damage {0:0.#}  ·  Hits {1}",
         ["История матчей"] = "Match history",
         ["Завершённые матчи появятся здесь."] = "Completed matches will appear here.",
         ["Последние 20 матчей на этом устройстве. Выберите матч, чтобы открыть графики."] = "Last 20 matches on this device. Select a match to view its charts.",

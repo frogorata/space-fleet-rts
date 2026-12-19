@@ -18,6 +18,7 @@ internal partial class SandboxPanel : Control
     private Blueprint[] _designs = Array.Empty<Blueprint>();
     private Button _toggle = null!, _bot = null!, _control = null!, _clear = null!, _kill = null!;
     private Label _balance = null!, _hint = null!;
+    private Button _range = null!, _resetDamage = null!, _endRange = null!;
     private OptionButton _ships = null!, _buildings = null!, _difficulty = null!;
     private ulong _confirmUntil;
     private bool _killPending;
@@ -55,7 +56,7 @@ internal partial class SandboxPanel : Control
         _panel.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","dce5f0",10,10));
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         _panel.AddChild(scroll);
-        var column = UiKit.Column(4);
+        var column = UiKit.Column(3);
         column.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         scroll.AddChild(column);
         HBoxContainer Row()
@@ -140,6 +141,18 @@ internal partial class SandboxPanel : Control
         _difficulty.ItemSelected += _ => session.Cancel();
         _bot = ButtonIn(ai,"",ToggleBot);
         _bot.Name = "SandboxBot";
+        var range = Row();
+        _range = ButtonIn(range,L.T("Испытание оружия"),()=>Begin(new Tool(Mode.Target,Team.Neutral)));
+        _range.Name = "SandboxRange";
+        _resetDamage = ButtonIn(range,L.T("Сброс DPS"),()=>session.Target?.Meter?.Reset());
+        _resetDamage.Name = "SandboxResetDps";
+        _endRange = ButtonIn(range,L.T("Убрать"),()=>{ session.CloseRange(); Refresh(); });
+        _endRange.Name = "SandboxEndRange";
+        _resetDamage.Hide();
+        _endRange.Hide();
+        _range.ClipText = true;
+        foreach (var button in new[] { _range,_resetDamage,_endRange })
+            button.AddThemeFontSizeOverride("font_size",13);
         column.AddChild(new HSeparator());
         var tools = Row();
         ButtonIn(tools,L.T("Ластик"),() => Begin(new Tool(Mode.Erase,_side))).Name = "SandboxErase";
@@ -256,6 +269,9 @@ internal partial class SandboxPanel : Control
         _control.Text = _control.Disabled ? L.T(difficulty>=0 ? "Игрок и ИИ" : "Под управлением игрока") : L.T("Взять управление");
         _bot.Text = L.T(difficulty>=0 ? "Отключить ИИ" : hasBase ? "Включить ИИ" : "Создать ИИ");
         _difficulty.Disabled = difficulty>=0;
+        bool testing = _session.Target != null;
+        _range.Text = L.T(testing ? "Перенести" : "Испытание оружия");
+        _resetDamage.Visible = _endRange.Visible = testing;
         if (difficulty>=0) _difficulty.Select(difficulty);
         bool confirm = _confirmUntil>Time.GetTicksMsec();
         _kill.Text = L.T(confirm && _killPending ? "Подтвердить" : "Уничтожить всех");
@@ -264,10 +280,12 @@ internal partial class SandboxPanel : Control
             "Удалить все штабы, флот, постройки и обломки? ИИ отключится, запасы сбросятся.") :
             _session.Active?.Mode switch
             {
+                Mode.Target => "ЛКМ — поставить неразрушимую мишень. ПКМ — отмена.",
                 Mode.Bot => "Укажите место для штаба ИИ. Сборщик появится рядом.",
                 Mode.Erase => "ЛКМ удаляет объект любой команды. Shift — повтор, ПКМ — отмена.",
                 Mode.Ship => "Протяните ЛКМ для выбора направления. Shift — повтор, ПКМ — отмена.",
                 Mode.Building or Mode.Headquarters => "ЛКМ — разместить бесплатно. Shift — повтор, ПКМ — отмена.",
+                _ when testing => "DPS — урон всех команд за последние 5 игровых секунд, делённый на 5.",
                 _ => "ЛКМ по кораблю переключает команду. ИИ продолжает играть до ручного отключения."
             });
     }

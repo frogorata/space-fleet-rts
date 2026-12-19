@@ -22,6 +22,7 @@ public partial class Installation : Node2D, ICombatTarget
     internal string TitleKey => UpgradeInfo?.Name ?? StrategicEconomy.NameOf(Kind);
     public InstallationUpgrades.Option? UpgradeInfo => Array.Find(InstallationUpgrades.For(Kind),option => option.Id == Upgrade);
     public float Hp { get; set; } = 450;
+    internal DamageMeter? Meter { get; set; }
     internal Plating Skin;
     private void UpdatePlating(Plating skin,bool known=true)
     {
@@ -298,8 +299,9 @@ public partial class Installation : Node2D, ICombatTarget
         if (Upgrade is InstallationUpgrade.Missile or InstallationUpgrade.Missile2)
             System.Game.Combat.LaunchMissile(Position,target,damage,Team);
         else if (Upgrade is InstallationUpgrade.Artillery or InstallationUpgrade.Artillery2)
-            System.Game.Combat.Fire(Position,target,aim,damage,Team,ModuleKind.Artillery);
-        else System.Game.Combat.Fire(Position,target,aim,damage,Team,Upgrade is InstallationUpgrade.Laser or InstallationUpgrade.Laser2);
+            System.Game.Combat.Fire(Position,target,aim,damage,Team,ModuleKind.Artillery,43);
+        else System.Game.Combat.Fire(Position,target,aim,damage,Team,
+            Upgrade is InstallationUpgrade.Laser or InstallationUpgrade.Laser2 ? ModuleKind.Laser : ModuleKind.Turret,34);
     }
 
     internal float ImpactRadius => Yard != null ? Yard.DockScale*19 : Kind==InstallationKind.Interceptor ? 24 : 36;
@@ -307,6 +309,11 @@ public partial class Installation : Node2D, ICombatTarget
     public Vector2 ReceiveHit(float damage,Vector2 origin,Vector2 aim)
     {
         if (!Alive) return Position;
+        if (Meter != null)
+        {
+            Meter.Record(System.Game.Elapsed,damage);
+            return Position + (origin-Position).Normalized()*(ImpactRadius*Scale.X);
+        }
         if (Kind == InstallationKind.Mine)
             System.Game.Network.Alert(Team,TacticalEvent.MineAttack,Position,"Шахта под атакой");
         if (damage > 0) LastDamaged = System.Game.Elapsed;
@@ -349,6 +356,7 @@ public partial class Installation : Node2D, ICombatTarget
     public override void _Ready() => TextureFilter = TextureFilterEnum.Nearest;
     public override void _Draw()
     {
+        if (Meter != null) { DamageMeter.DrawTarget(this); return; }
         if (Countdown >= 0)
         {
             float opacity = ((int)(Countdown * 8) % 2 == 0) ? .32f : .15f;
@@ -376,7 +384,9 @@ public partial class Installation : Node2D, ICombatTarget
         if (Yard == null && Dock == null)
         {
             var color = Team == Team.Neutral ? VisualStyle.Amber : ModuleCatalog.ColorFor(Team);
-            StationPainter.Building(this,Kind,Upgrade,color,TurretAngle,ShieldCapacity > 0 ? Shield / ShieldCapacity : 0);
+            float kick=HasGun && _cooldown>0 && System.Game.Camera.Zoom.X>=.48f
+                ? ProjectileArt.Recoil(Weapon.Reload-_cooldown,Weapon.Range>=1300 ? 6 : 3) : 0;
+            StationPainter.Building(this,Kind,Upgrade,color,TurretAngle,ShieldCapacity > 0 ? Shield / ShieldCapacity : 0,kick);
             DrawString(ThemeDB.FallbackFont,new Vector2(-120,-68),(Team == Team.Neutral ? L.T("Страж") : Title).ToUpperInvariant(),HorizontalAlignment.Center,240,15,ModuleCatalog.Ink);
         }
         float barY = Yard == null ? 80 : Yard.LabelY+12;

@@ -679,18 +679,18 @@ public partial class MatchNetwork : Node
     {
         if (_readyForState && IsClient) _game.Combat.ShowBurst(at,color,size);
     }
-    public void Shot(Vector2 from,Vector2 to,Team team,float duration,float width)
+    internal void Shot(Vector2 from,Vector2 to,Team team,ModuleKind kind,ImpactType impact)
     {
         if (!IsHosting || !InMatch) return;
         foreach (var seat in _seats.Where(p => p.Key != 1 && Multiplayer.GetPeers().Contains(p.Key)))
             if (_game.World.CanSee(seat.Value,to) && _game.World.CanSee(seat.Value,from))
-                RpcId(seat.Key,MethodName.ShowShot,from,to,(int)team,duration,width);
+                RpcId(seat.Key,MethodName.ShowShot,from,to,(int)team,(int)kind,(int)impact);
     }
 
     [Rpc(TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
-    private void ShowShot(Vector2 from,Vector2 to,int team,float duration,float width)
+    private void ShowShot(Vector2 from,Vector2 to,int team,int kind,int impact)
     {
-        if (_readyForState && IsClient) _game.Combat.ShowBeam(from,to,(Team)team,duration,width);
+        if (_readyForState && IsClient) _game.Combat.ShowBeam(from,to,(Team)team,(ModuleKind)kind,(ImpactType)impact);
     }
     private void Apply(Team team,string action,int value,Vector2 at,int[] ids,bool append,string data)
     {

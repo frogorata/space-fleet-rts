@@ -58,7 +58,7 @@ public static class VisualStyle
     }
     public static void ReleaseResources()
     {
-        BattleArt.Release(); Plating.Release(); ModuleAtlas.Release(); StationPainter.Release(); BlueprintIcons.Release();
+        BattleArt.Release(); ProjectileArt.Release(); Plating.Release(); ModuleAtlas.Release(); StationPainter.Release(); BlueprintIcons.Release();
         foreach (var texture in Glows.Values) texture.Dispose(); Glows.Clear(); _background?.Dispose(); _background = null; _knob?.Dispose(); _knob = null;
     }
 }

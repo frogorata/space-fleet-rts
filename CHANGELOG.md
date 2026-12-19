@@ -1,5 +1,14 @@
 # История версий
 
+## 0.9.10 · 19 декабря 2026
+
+- Пулемёты оставляют короткие трассеры. Пушки стреляют металлическими снарядами, артиллерия — тяжёлыми снарядами с длинным следом. У ракет появились стабилизаторы и сопло, у бластеров — светящиеся заряды. Лазер подсвечивает точку контакта, импульс рельсотрона оставляет затухающий след.
+- Добавлены дульные вспышки и отдача поворотных орудий. Броня высекает светлые искры, корпус вспыхивает, щит расходится голубой волной. Вдали эффекты упрощаются. Характеристики оружия и момент нанесения урона сохранены.
+- В песочнице откройте **F2 → Испытание оружия**. Мишень показывает общий урон и число попаданий всех команд с начала замера. DPS рассчитывается за последние 5 игровых секунд. Счётчики можно сбросить, мишень — перенести или убрать.
+- Machine guns fire short tracers, cannons fire metal shells and artillery leaves a longer trail. Missiles have fins and engine nozzles, blasters fire glowing bolts, lasers light up their contact point and railguns leave a fading wake.
+- Added muzzle flashes and rotating gun recoil. Armor throws bright sparks, hulls flash orange and shields ripple blue. Effects simplify at a distance. Weapon stats and damage timing are unchanged.
+- In Sandbox, open **F2 → Weapon test**. The target shows total damage, hit count and rolling DPS across all teams over 5 game seconds. Reset the counters, move the target or remove it.
+
 ## 0.9.9 · 19 декабря 2026
 
 - В песочнице доступно восемь команд. До старта можно добавить до семи ИИ. Ручные приказы больше не отключают ИИ. При размещении флота задайте направление, протянув мышь с зажатой ЛКМ.

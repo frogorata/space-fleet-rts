@@ -56,7 +56,7 @@ public static class StationPainter
         foreach (var sheet in Sheets.Values) sheet.Dispose();
         Sheets.Clear();
     }
-    private static void Draw(CanvasItem canvas,Color team,Sprite id,float angle=0,StrategicEconomy.Wreck? wreck=null)
+    private static void Draw(CanvasItem canvas,Color team,Sprite id,float angle=0,StrategicEconomy.Wreck? wreck=null,float kick=0)
     {
         var src=Region(id);
         var size=src.Size*Pixel;
@@ -79,7 +79,7 @@ public static class StationPainter
         // The hull is stationary. Its marks must not jump as the gun changes heading.
         var tint = wreck!=null ? skin.WreckTint(radius,angle) :
             id is Sprite.CommandGun or Sprite.CommandGun2 ? Colors.White : skin.Tint(radius,angle);
-        canvas.DrawTextureRectRegion(Sheet(team),new Rect2(-size/2,size),src,tint);
+        canvas.DrawTextureRectRegion(Sheet(team),new Rect2(-size/2-Vector2.Right*kick,size),src,tint);
         if (wreck!=null || angle!=0) canvas.DrawSetTransform(Vector2.Zero);
     }
 
@@ -93,12 +93,12 @@ public static class StationPainter
         if (head.HasValue) Draw(canvas,steel,head.Value,wreck.Rotation,wreck);
         return hull;
     }
-    public static void Command(CanvasItem c,Color team,float heading)
+    public static void Command(CanvasItem c,Color team,float heading,float kick=0)
     {
         VisualStyle.Glow(c,Vector2.Zero,151,team,.26f);
         bool advanced = c is BaseStation { Tier:2 };
         Draw(c,team,advanced ? Sprite.Command2 : Sprite.Command);
-        Draw(c,team,advanced ? Sprite.CommandGun2 : Sprite.CommandGun,heading);
+        Draw(c,team,advanced ? Sprite.CommandGun2 : Sprite.CommandGun,heading,kick:kick);
     }
     // Physical dimensions of the slipway, independent of the sprite resolution.
     public static float YardScale(int tier) => tier switch { 3 => 2.9f, 2 => 2.4f, _ => 2f };
@@ -140,12 +140,12 @@ public static class StationPainter
             _ => kind==InstallationKind.Mine ? Sprite.Mine : Sprite.Station
         },null);
     }
-    public static void Building(CanvasItem c,InstallationKind kind,InstallationUpgrade upgrade,Color team,float heading,float charge)
+    public static void Building(CanvasItem c,InstallationKind kind,InstallationUpgrade upgrade,Color team,float heading,float charge,float kick=0)
     {
         VisualStyle.Glow(c,Vector2.Zero,80,team,.18f);
         var (hull,head) = Parts(kind,upgrade);
         Draw(c,team,hull);
-        if (head is { } gun) Draw(c,team,gun,heading);
+        if (head is { } gun) Draw(c,team,gun,heading,kick:kick);
         if (charge>0) VisualStyle.Glow(c,Vector2.Zero,40,VisualStyle.Cyan,.58f*charge);
         if (upgrade is InstallationUpgrade.MineOutput or InstallationUpgrade.MineOutput3)
             VisualStyle.Glow(c,Vector2.Zero,34,new Color("ff9440"),.4f);

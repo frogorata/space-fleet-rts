@@ -13,6 +13,8 @@ public partial class ScreenOverlay : Control
         var input = Game.InputController;
         var canvas = Game.World.GetCanvasTransform();
         float scale = Game.Camera.Zoom.X;
+        if (Game.Sandbox?.Target is { Meter:{ } meter } dummy)
+            meter.DrawReadout(this,canvas*dummy.Position,scale,Game.Elapsed);
         if (Game.Sandbox is { Active:{ } tool } session && (session.ShipOrigin.HasValue || GetViewport().GuiGetHoveredControl() == null))
         {
             var at = session.ShipOrigin ?? canvas.AffineInverse() * GetLocalMousePosition();
@@ -21,6 +23,8 @@ public partial class ScreenOverlay : Control
             var color = valid && !erase ? ModuleCatalog.ColorFor(tool.Side) : ModuleCatalog.Red;
             var center = canvas*at;
             float radius = Mathf.Max(12,(tool.Design?.Radius ?? (tool.Mode is SandboxSession.Action.Bot or SandboxSession.Action.Headquarters ? 100 : 62))*scale);
+            if (tool.Mode==SandboxSession.Action.Target)
+                DrawCircle(center,Mathf.Max(4,radius*.32f),valid ? VisualStyle.Amber : color);
             if (tool.Mode==SandboxSession.Action.Building)
                 StrategicEconomy.DrawBlueprint(this,tool.Kind,center,Mathf.Max(.22f,scale),color);
             DrawCircle(center,radius,new Color(color,.14f));

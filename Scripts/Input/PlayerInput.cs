@@ -507,7 +507,7 @@ public partial class PlayerInput : Node
             if (!append && _game.Sandbox is { } sandbox)
             {
                 var side = sandbox.ShipAt(at)?.Team ?? sandbox.BuildingAt(at)?.Team ?? sandbox.BaseAt(at)?.Team;
-                if (side is { } owner && owner != _game.LocalTeam)
+                if (side is { } owner && owner != Team.Neutral && owner != _game.LocalTeam)
                     sandbox.Control(owner);
             }
             if (append || _doubleClick)

@@ -30,6 +30,8 @@ Open **Play → Sandbox**. Press **F2** or click the button below the resource b
 - Click another team's ship or select a team and press **Take control**. The AI keeps playing alongside you. Press **Disable AI** for full manual control.
 - Each team starts with 640 alloy. An HQ generates 5 alloy per second and mines increase income. Ordinary orders and construction cost alloy. Panel placement is free. **+1 000** grants alloy to the selected team.
 - **Statistics** shows charts for all eight teams in the current match.
+- **Weapon test** places one indestructible target. Click an open spot, select a ship or turret and right-click the target. All teams can fire at it. To compare ships, test them one at a time away from other weapons.
+- The target shows total damage, hits and DPS. DPS is damage in the last 5 game seconds divided by 5. Allow 5 seconds of fire for a full window. Pausing freezes the timer. **Reset DPS** clears all readings, **Move** starts a fresh test elsewhere and **Remove** ends the test.
 - **Eraser** removes one object without leaving debris. **Destroy all → Confirm** destroys all ships, structures and HQs, preserving existing ruins and leaving new wrecks. **Clear map → Confirm** also removes all plans and wrecks, disables AI and resets resources. Asteroids and ore deposits remain.
 
 | Action | Default control |

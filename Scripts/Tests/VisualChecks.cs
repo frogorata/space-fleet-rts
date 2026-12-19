@@ -64,6 +64,44 @@ public partial class VisualChecks : Node
     public async void RunStrategy(GameManager game)
     {
         game.AI.Enabled = false;
+        if (OS.GetCmdlineUserArgs().Contains("--weapons-preview"))
+        {
+            DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
+            UiKit.ApplyTheme(GetTree().Root,true);
+            game.Hud.Hide();
+            var origin=game.Home.Position+Vector2.Right*850;
+            game.Camera.Focus(origin);
+            game.Camera.Position=origin;
+            using var closer=new InputEventMouseButton { ButtonIndex=MouseButton.WheelUp,Pressed=true };
+            for(int i=0;i<7;i++) game.Camera._UnhandledInput(closer);
+            game.Camera.Focus(origin);
+            await Frames(45);
+            game.TogglePause();
+            var weaponKinds=new[]{ModuleKind.Turret,ModuleKind.Cannon,ModuleKind.Artillery,ModuleKind.Blaster,
+                ModuleKind.TwinBlaster,ModuleKind.Railgun,ModuleKind.Laser,ModuleKind.Missile};
+            var legend=new CanvasLayer { Layer=20 };
+            AddChild(legend);
+            var layout=game.World.GetCanvasTransform();
+            for(int i=0;i<weaponKinds.Length;i++)
+            {
+                var at=origin+new Vector2(262,(i-3.5f)*48);
+                var target=game.Strategy.Spawn(InstallationKind.Station,Team.Enemy,at);
+                target.Meter=new DamageMeter();
+                target.Scale=Vector2.One*.45f;
+                var start=at-Vector2.Right*450;
+                var label=UiKit.Label(L.T(ModuleCatalog.Get(weaponKinds[i]).DisplayName),21,Colors.White);
+                label.Position=layout*start-new Vector2(275,16);
+                legend.AddChild(label);
+                if (weaponKinds[i]==ModuleKind.Missile) game.Combat.LaunchMissile(start+Vector2.Right*160,target,20,Team.Player);
+                else game.Combat.Fire(start,target,at,15,Team.Player,weaponKinds[i]);
+            }
+            game.Combat._PhysicsProcess(.055);
+            await Capture("weapons-flight");
+            game.Combat._PhysicsProcess(.11);
+            await Capture("weapons-impact");
+            game.QuitGame();
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--map-preview"))
         {
             DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
@@ -471,12 +509,12 @@ public partial class VisualChecks : Node
                 var side=Vector2.Right.Rotated(-.39f+.1f*Mathf.Sin(step));
                 var origin=yard.Position+side*185;
                 var contact=yard.ReceiveHit(yard.MaxHp*fraction,origin,yard.Position);
-                game.Combat.ShowBeam(origin,contact,Team.Enemy,.16f,2.1f);
+                game.Combat.ShowBeam(origin,contact,Team.Enemy,ModuleKind.Laser);
                 int row=step/10%3-1;
                 foreach (var m in ship.Modules.Where(m=>m.Offset.X>=0 && Mathf.Clamp(m.Placement.Y,-1,1)==row))
                     m.Damage(m.Definition.HitPoints*fraction*3,new Vector2(1,m.Offset.Y*.016f));
                 var hit=ship.Position+new Vector2(48,row*30);
-                game.Combat.ShowBeam(hit+new Vector2(144,58),hit,Team.Enemy,.16f,2.1f);
+                game.Combat.ShowBeam(hit+new Vector2(144,58),hit,Team.Enemy,ModuleKind.Laser);
             }
             await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);

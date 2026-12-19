@@ -610,8 +610,11 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         return ToGlobal(point);
     }
     public Vector2 ReceiveHit(float damage,Vector2 origin,Vector2 aim) => ReceiveHit(damage,origin,aim,ModuleKind.Turret);
-    internal Vector2 ReceiveHit(float damage,Vector2 origin,Vector2 aim,ModuleKind kind)
+    internal Vector2 ReceiveHit(float damage,Vector2 origin,Vector2 aim,ModuleKind kind) =>
+        ReceiveHit(damage,origin,aim,kind,out _);
+    internal Vector2 ReceiveHit(float damage,Vector2 origin,Vector2 aim,ModuleKind kind,out ImpactType surfaceType)
     {
+        surfaceType = ImpactType.Hull;
         bool pulse = kind is ModuleKind.Blaster or ModuleKind.TwinBlaster;
         if (!Alive || Modules.Count == 0) return aim;
         LastDamaged = _game.Elapsed;
@@ -622,7 +625,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
             float absorbed = Mathf.Min(Shield,damage * multiplier); Shield -= absorbed; damage -= absorbed / multiplier;
             var surface = GlobalPosition + (origin - GlobalPosition).Normalized() * ShieldRadius;
             _game.Combat.AddBurst(surface,VisualStyle.Cyan,18);
-            if (damage <= 0) return surface;
+            if (damage <= 0) { surfaceType=ImpactType.Shield; return surface; }
         }
         int depth = kind switch { ModuleKind.Cannon => 2, ModuleKind.Artillery => 4, ModuleKind.Railgun => 6, _ => 1 };
         var start = ToLocal(origin); var end = ToLocal(aim);
@@ -650,6 +653,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         }
         // Destruction can detach other modules synchronously.
         var first = Modules[indices[0]];
+        if (ModuleCatalog.IsArmor(first.Definition.Kind)) surfaceType=ImpactType.Armor;
         if (count == 1)
         {
             var entry = start.Lerp(end,entries[0]);

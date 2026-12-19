@@ -84,7 +84,13 @@ public partial class ShipVisual : Node2D
             {
                 float angle=Mathf.Round(m.AimAngle*32/Mathf.Tau)*Mathf.Tau/32;
                 var metal=m.Wear==2 ? new Color(.53f,.43f,.39f) : Colors.White;
-                atlas.Head(_heads,kind,m.Offset,ModuleCatalog.CellSize,angle,metal,m.Placement.Mirrored);
+                var mount=m.Offset;
+                if (Detail==2 && t-m.LastFired<.16f)
+                {
+                    float kick=kind is ModuleKind.Cannon or ModuleKind.Artillery ? 5 : 2.5f;
+                    mount-=Vector2.Right.Rotated(angle)*ProjectileArt.Recoil(t-m.LastFired,kick);
+                }
+                atlas.Head(_heads,kind,mount,ModuleCatalog.CellSize,angle,metal,m.Placement.Mirrored);
                 if (kind == ModuleKind.Flak && Detail == 2 && (_ship.Selected || m.Cooldown > 0))
                 {
                     float ready = 1-Mathf.Clamp(m.Cooldown*_ship.Stats.ReloadBonus/m.Definition.Reload,0,1);

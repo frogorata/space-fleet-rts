@@ -14,7 +14,13 @@ internal sealed class SandboxSession
         ? _initial.StartAt(_game.Level,side) : _game.Level.BasePosition(Team.Enemy);
     internal Vector2? ShipOrigin { get; private set; }
     private Vector2 _press;
-    internal enum Action { Ship, Building, Headquarters, Bot, Erase }
+    internal enum Action { Ship, Building, Headquarters, Bot, Erase, Target }
+    internal Installation? Target { get; private set; }
+    internal void CloseRange()
+    {
+        Cancel();
+        if (Target != null) RemoveBuilding(Target);
+    }
     internal sealed record Tool(Action Mode,Team Side,Blueprint? Design = null,int Count = 1,
         InstallationKind Kind = InstallationKind.Station,InstallationUpgrade Upgrade = InstallationUpgrade.None,
         int Tier = 1,int Difficulty = 1);
@@ -62,6 +68,13 @@ internal sealed class SandboxSession
         var world = _game.World;
         if (at != world.ClampPosition(at,0)) return "За пределами карты.";
         if (tool.Mode == Action.Erase) return "";
+        if (tool.Mode == Action.Target)
+        {
+            if (_game.Strategy.PlannedAt(at)) return "На площадке уже началось строительство.";
+            foreach (var ship in world.Ships)
+                if (ship.Position.DistanceTo(at)<ship.Radius+60) return "Площадка занята.";
+            return _game.Strategy.ValidateSite(InstallationKind.Station,at);
+        }
         if (tool.Mode == Action.Ship)
         {
             float radius = tool.Design!.Radius + 16;
@@ -99,6 +112,14 @@ internal sealed class SandboxSession
                     if (facing.HasValue) ship.Rotation = facing.Value;
                     reserved.Add((ship.Position,ship.Radius));
                 }
+                break;
+            case Action.Target:
+                if (Target != null) RemoveBuilding(Target);
+                Target = _game.Strategy.Spawn(InstallationKind.Station,Team.Neutral,at);
+                Target.Meter = new DamageMeter();
+                Target.QueueRedraw();
+                _game.Hud.Notify(L.T("Мишень установлена. Выберите корабль или турель и нажмите ПКМ по мишени."));
+                repeat = false;
                 break;
             case Action.Building:
                 var building = _game.Strategy.Spawn(tool.Kind,side,at);
@@ -160,6 +181,7 @@ internal sealed class SandboxSession
 
     private void RemoveBuilding(Installation building)
     {
+        if (building == Target) Target = null;
         building.Hp = 0;
         building.Countdown = -1;
         _game.Strategy.Remove(building);
@@ -175,6 +197,7 @@ internal sealed class SandboxSession
 
     private void DestroyFleetsAndBuildings()
     {
+        CloseRange();
         _game.InputController.ResetSandboxSelection(clearGroups:true);
         _game.Strategy.ClearSandboxPlans(keepWrecks:true);
         var world = _game.World;

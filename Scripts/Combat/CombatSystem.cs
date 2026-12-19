@@ -6,9 +6,19 @@ using System.Runtime.InteropServices;
 
 namespace SpaceFleet;
 
+internal enum ImpactType { Hull, Armor, Shield, Intercept }
+
 public partial class CombatSystem : Node2D
 {
-    private sealed class Beam { public Vector2 A, B; public Color Color; public float Life, Duration, Width; }
+    private struct Beam
+    {
+        public Vector2 A, B;
+        public Color Color;
+        public float Life, Duration;
+        public ModuleKind Kind;
+        public ImpactType Impact;
+        public readonly bool Instant => Kind is ModuleKind.Railgun or ModuleKind.Laser or ModuleKind.Interceptor;
+    }
     private struct Debris { public Vector2 Position, Velocity; public Color Color; public float Life, Angle, PlateSize; }
     private struct Burst { public Vector2 At; public Color Color; public float Size,Life,Duration,Phase; }
     private sealed class Trail
@@ -35,6 +45,8 @@ public partial class CombatSystem : Node2D
     }
     private readonly Dictionary<int,Trail> _trails = new();
     private readonly List<Beam> _beams = new();
+    private const int BeamLimit=512;
+    private int _replacement;
     private readonly List<Debris> _debris = new();
     private readonly List<Burst> _bursts = new();
     private readonly RandomNumberGenerator _rng = new() { Seed = 404 };
@@ -100,14 +112,10 @@ public partial class CombatSystem : Node2D
 
     private void TickEffects(float dt)
     {
-        foreach (var beam in _beams)
+        foreach (ref var beam in CollectionsMarshal.AsSpan(_beams))
         {
             beam.Life -= dt;
-            if (beam.Life <= 0 && beam.Width < 2)
-            {
-                ShowBurst(beam.B,VisualStyle.Amber,beam.Width < 1.5f ? 8 : 14);
-                AddDebris(beam.B,beam.Color,2);
-            }
+            if (beam.Life <= 0 && !beam.Instant) ShowImpact(beam);
         }
         _beams.RemoveAll(b => b.Life <= 0);
         float drag = Mathf.Exp(-dt * 2.2f);
@@ -128,6 +136,7 @@ public partial class CombatSystem : Node2D
     internal void ClearSandboxEffects()
     {
         Missiles.Clear();
+        _trails.Clear();
         _debris.Clear();
         _beams.Clear();
         _bursts.Clear();
@@ -243,70 +252,122 @@ public partial class CombatSystem : Node2D
                 if (module.Cooldown > 0) continue;
                 if (!Navigation.Clear(_game.World,origin,aim,0) || !ship.TryConsume(def.Kind)) continue;
                 module.Cooldown = def.Reload / ship.Stats.ReloadBonus;
+                module.LastFired = _game.Elapsed;
                 if (def.Kind == ModuleKind.Missile) LaunchMissile(origin,target,def.Damage,ship.Team);
-                else Fire(origin,target,aim,def.Damage,ship.Team,def.Kind);
+                else Fire(origin,target,aim,def.Damage,ship.Team,def.Kind,MuzzleLength(def.Kind));
             }
         }
         foreach (var station in _game.World.Bases) station.TickDefense(dt);
         TickMissiles(dt);
         TickEffects(dt);
     }
+    private static float MuzzleLength(ModuleKind kind) => kind switch
+    {
+        ModuleKind.Artillery or ModuleKind.Railgun => 23,
+        ModuleKind.Cannon or ModuleKind.TwinBlaster => 16,
+        _ => 10
+    };
     public void Fire(Vector2 from, ICombatTarget target, Vector2 aim, float damage, Team team, bool laser) =>
         Fire(from,target,aim,damage,team,laser ? ModuleKind.Laser : ModuleKind.Turret);
-    internal void Fire(Vector2 from,ICombatTarget target,Vector2 aim,float damage,Team team,ModuleKind kind)
+    internal void Fire(Vector2 from,ICombatTarget target,Vector2 aim,float damage,Team team,ModuleKind kind,float muzzle=0)
     {
         if (!target.Alive) return;
         Vector2 hit = aim;
         bool hitRock = TryAsteroidHit(from,aim,out hit);
+        var impact = hitRock ? ImpactType.Intercept : ImpactType.Hull;
         bool pulse = kind is ModuleKind.Blaster or ModuleKind.TwinBlaster;
         float multiplier = pulse ? 1.6f : 1;
         if (!hitRock && ModuleCatalog.Family(kind) == WeaponFamily.Energy)
+        {
             damage = InterceptShield(team,target,from,ref hit,damage * multiplier) / multiplier;
+            if (damage<=0) impact=ImpactType.Shield;
+        }
         if (!hitRock && ModuleCatalog.Family(kind) == WeaponFamily.Kinetic)
         {
             var contact = aim.MoveToward(from,Mathf.Min(65,aim.DistanceTo(from) * .4f));
-            if (PointDefense(target.Team,contact)) { hit = contact; damage = 0; }
+            if (PointDefense(target.Team,contact)) { hit = contact; damage = 0; impact=ImpactType.Intercept; }
         }
         if (!hitRock && damage > 0)
         {
             ReportContact(target,team);
-            hit = target is ShipController ship ? ship.ReceiveHit(damage,from,aim,kind) : target.ReceiveHit(damage,from,aim);
+            hit = target is ShipController ship ? ship.ReceiveHit(damage,from,aim,kind,out impact) : target.ReceiveHit(damage,from,aim);
         }
         ShotsFired++;
-        if (pulse)
+        // The muzzle offset is visual only. Keep the original trace and damage timing.
+        var start=from.MoveToward(hit,Mathf.Min(muzzle,from.DistanceTo(hit)*.5f));
+        if (kind==ModuleKind.TwinBlaster)
         {
-            var side = (hit - from).Normalized().Orthogonal() * (kind == ModuleKind.TwinBlaster ? 5 : 0);
-            AddBeam(from+side,hit+side,team,.15f,1.5f);
-            if (kind == ModuleKind.TwinBlaster) AddBeam(from-side,hit-side,team,.15f,1.5f);
+            var side = (hit - from).Normalized().Orthogonal()*5;
+            AddBeam(start+side,hit+side,team,kind,impact);
+            AddBeam(start-side,hit-side,team,kind,impact);
         }
-        else if (kind == ModuleKind.Railgun) AddBeam(from,hit,team,.32f,5);
-        else if (kind == ModuleKind.Laser) AddBeam(from,hit,team,.22f,3);
-        else if (kind == ModuleKind.Artillery) AddBeam(from,hit,team,.32f,1.95f);
-        else if (kind == ModuleKind.Cannon) AddBeam(from,hit,team,.19f,1.85f);
-        else AddBeam(from,hit,team,.12f,1.7f);
+        else AddBeam(start,hit,team,kind,impact);
     }
-    private void AddBeam(Vector2 from,Vector2 to,Team team,float life,float width)
+    private void AddBeam(Vector2 from,Vector2 to,Team team,ModuleKind kind,ImpactType impact)
     {
-        ShowBeam(from,to,team,life,width);
-        _game.Network.Shot(from,to,team,life,width);
+        ShowBeam(from,to,team,kind,impact);
+        _game.Network.Shot(from,to,team,kind,impact);
     }
 
-    public void ShowBeam(Vector2 from,Vector2 to,Team team,float life,float width)
+    internal void ShowBeam(Vector2 from,Vector2 to,Team team,ModuleKind kind,ImpactType impact=ImpactType.Hull)
     {
-        if (_game.Network.IsClient) ReplicaBeamsReceived++;
-        _game.Audio.Play(width >= 2 ? SoundCue.Laser : SoundCue.Turret,from);
-        if (_beams.Count >= 512) _beams.RemoveAt(0);
-        _beams.Add(new Beam { A = from,B = to,Color = width == 2.4f ? new Color("58f7ae") : width is 1.5f or 5 ? VisualStyle.Cyan : ModuleCatalog.ColorFor(team),Life = life,Duration = life,Width = width });
-        if (width >= 2)
+        if (_game.Network.IsClient)
         {
-            ShowBurst(to,VisualStyle.Amber,20);
-            AddDebris(to,VisualStyle.Amber,3);
+            ReplicaBeamsReceived++;
+            if (ModuleCatalog.Rotating(kind) && _game.Camera.Zoom.X>=.7f && _game.Settings.EffectsQuality>0)
+                RecoilReplica(from,to,team,kind);
         }
+        float life=kind switch
+        {
+            ModuleKind.Cannon=>.19f, ModuleKind.Artillery or ModuleKind.Railgun=>.32f,
+            ModuleKind.Laser=>.22f, ModuleKind.Blaster or ModuleKind.TwinBlaster=>.15f,
+            ModuleKind.Flak=>.08f, _=>.12f
+        };
+        var color = kind==ModuleKind.Interceptor ? new Color("58f7ae") : ModuleCatalog.ColorFor(team);
+        var beam = new Beam { A=from, B=to, Color=color, Kind=kind, Impact=impact, Life=life, Duration=life };
+        _game.Audio.Play(beam.Instant ? SoundCue.Laser : SoundCue.Turret,from);
+        if (_game.Network.Dedicated) return;
+        if (_beams.Count<BeamLimit) _beams.Add(beam);
+        else
+        {
+            _beams[_replacement]=beam;
+            _replacement=(_replacement+1)%BeamLimit;
+        }
+        if (beam.Instant) ShowImpact(beam);
         QueueRedraw();
+    }
+    // Shot events carry world coordinates. Recoil is cosmetic, never set the replica's weapon timer.
+    private void RecoilReplica(Vector2 from,Vector2 to,Team team,ModuleKind kind)
+    {
+        var mount=from+(from-to).Normalized()*MuzzleLength(kind);
+        float best=24*24;
+        ShipModule? nearest=null;
+        foreach (var ship in _game.World.Nearby(mount,_game.World.MaxShipRadius+24))
+        {
+            if (ship.Team!=team || !ship.Visible) continue;
+            foreach (var part in ship.Weapons)
+            {
+                if (part.Definition.Kind!=kind) continue;
+                float d=part.GlobalPosition.DistanceSquaredTo(mount);
+                if (d>=best) continue;
+                nearest=part; best=d;
+            }
+        }
+        if (nearest!=null) nearest.LastFired=_game.Elapsed;
+    }
+    private static readonly Color ArmorSpark=new("b5ddff");
+    private void ShowImpact(in Beam beam)
+    {
+        // Shield interception already emits its ripple at the actual contact point.
+        if (beam.Impact==ImpactType.Shield) return;
+        bool armor=beam.Impact==ImpactType.Armor;
+        var color=armor ? ArmorSpark : VisualStyle.Amber;
+        ShowBurst(beam.B,color,beam.Impact==ImpactType.Intercept ? 9 : beam.Kind==ModuleKind.Artillery ? 28 : beam.Instant ? 20 : 14);
+        AddDebris(beam.B,armor ? ArmorSpark : beam.Instant ? color : beam.Color,beam.Instant ? 3 : 2);
     }
     private void ReportContact(ICombatTarget target,Team attacker)
     {
-        if (_game.Rules.Allied(target.Team,attacker)) return;
+        if (target is Installation { Meter:not null } || _game.Rules.Allied(target.Team,attacker)) return;
         var at = target.GlobalPosition;
         _game.Network.Alert(target.Team,TacticalEvent.Battle,at,"Стычка с противником");
         _game.Network.Alert(attacker,TacticalEvent.Battle,at,"Стычка с противником");
@@ -335,7 +396,8 @@ public partial class CombatSystem : Node2D
         missile.Hp -= 1.5f;
         module.AimAngle = (missile.Position - module.GlobalPosition).Angle() - ship.Rotation;
         module.Cooldown = module.Definition.Reload / ship.Stats.ReloadBonus;
-        AddBeam(module.GlobalPosition,missile.Position,ship.Team,.08f,1);
+        module.LastFired = _game.Elapsed;
+        AddBeam(module.GlobalPosition,missile.Position,ship.Team,ModuleKind.Flak,ImpactType.Intercept);
         if (missile.Hp <= 0) { MissilesIntercepted++; AddBurst(missile.Position,VisualStyle.Amber,14); }
         return true;
     }
@@ -345,7 +407,7 @@ public partial class CombatSystem : Node2D
         {
             if (!_game.Rules.Allied(station.Team,protectedTeam) ||
                 !station.TryIntercept(contact)) continue;
-            AddBeam(station.Position,contact,station.Team,.12f,2.4f);
+            AddBeam(station.Position,contact,station.Team,ModuleKind.Interceptor,ImpactType.Intercept);
             return true;
         }
         var world = _game.World;
@@ -362,7 +424,8 @@ public partial class CombatSystem : Node2D
                     !Navigation.Clear(world,origin,contact,0) || !ship.TryConsume(ModuleKind.Interceptor)) continue;
                 part.AimAngle = (contact-origin).Angle() - ship.Rotation;
                 part.Cooldown = part.Definition.Reload;
-                AddBeam(origin,contact,ship.Team,.12f,2.4f);
+                part.LastFired = _game.Elapsed;
+                AddBeam(origin,contact,ship.Team,ModuleKind.Interceptor,ImpactType.Intercept);
                 return true;
             }
         }
@@ -403,10 +466,12 @@ public partial class CombatSystem : Node2D
             {
                 ReportContact(missile.Target,missile.Team);
                 var aim = missile.Target.AimPoint(from);
+                var impact=ImpactType.Hull;
                 var hit = missile.Target is ShipController ship
-                    ? ship.ReceiveHit(missile.Damage,from,aim,ModuleKind.Missile)
+                    ? ship.ReceiveHit(missile.Damage,from,aim,ModuleKind.Missile,out impact)
                     : missile.Target.ReceiveHit(missile.Damage,from,aim);
-                AddBurst(hit,VisualStyle.Amber,35); AddDebris(hit,ModuleCatalog.ColorFor(missile.Team),6); missile.Hp = 0;
+                AddBurst(hit,impact==ImpactType.Armor ? ArmorSpark : VisualStyle.Amber,35);
+                AddDebris(hit,ModuleCatalog.ColorFor(missile.Team),6); missile.Hp = 0;
             }
             missile.Position = next;
         }
@@ -523,41 +588,21 @@ public partial class CombatSystem : Node2D
     public override void _Draw()
     {
         int quality = _game.Settings.EffectsQuality;
-        var viewport = GetViewportRect().Size / _game.Camera.Zoom;
+        var zoom = _game.Camera.Zoom;
+        var viewport = GetViewportRect().Size / zoom;
         var visible = new Rect2(_game.Camera.Position - viewport / 2,viewport).Grow(145);
-        bool distant = _game.Camera.Zoom.X<.25f;
+        bool distant = zoom.X<.25f;
         bool detailed = quality > 0 && !distant;
-        if (detailed && _game.Camera.Zoom.X>.45f) DrawVents(visible);
+        bool closeEffects = detailed && zoom.X>=.48f;
+        if (closeEffects) DrawVents(visible);
         foreach (var (id,missile) in _replicaMissiles)
-            if (visible.HasPoint(missile.Position)) DrawMissile(id,missile.Position,missile.Velocity,missile.Team);
+            if (visible.HasPoint(missile.Position)) DrawMissile(id,missile.Position,missile.Velocity,missile.Team,closeEffects,distant);
         foreach (var missile in Missiles)
-            if (visible.HasPoint(missile.Position)) DrawMissile(missile.Id,missile.Position,missile.Velocity,missile.Team);
+            if (visible.HasPoint(missile.Position)) DrawMissile(missile.Id,missile.Position,missile.Velocity,missile.Team,closeEffects,distant);
         foreach (var beam in _beams)
         {
             if (!visible.HasPoint(beam.A) && !visible.HasPoint(beam.B) && !visible.Intersects(new Rect2(beam.A,beam.B - beam.A).Abs())) continue;
-            float fade = beam.Life / beam.Duration;
-            if (detailed && fade > .55f)
-            {
-                VisualStyle.Glow(this,beam.A,20 * fade,VisualStyle.Amber,.86f);
-                DrawCircle(beam.A,3.8f * fade,Colors.White);
-            }
-            if (beam.Width < 2)
-            {
-                var head = beam.A.Lerp(beam.B,1 - fade);
-                var tail = head.MoveToward(beam.A,beam.Width < 1.5f ? 18 : 42);
-                if (detailed) DrawLine(tail,head,new Color(beam.Color,.27f),6,true);
-                DrawLine(tail,head,beam.Color,beam.Width > 1.8f ? 5 : 2.7f,true);
-                if (!distant) DrawLine(head.Lerp(tail,.38f),head,Colors.White,1.3f,true);
-                if (detailed) VisualStyle.Glow(this,head,10,beam.Color,.66f);
-                continue;
-            }
-            if (detailed) DrawLine(beam.A,beam.B,new Color(beam.Color,fade * .19f),beam.Width * 5,true);
-            if (!distant) DrawLine(beam.A, beam.B, new Color(beam.Color, fade * .33f), beam.Width * 2.5f, true);
-            DrawLine(beam.A, beam.B, new Color(beam.Color, beam.Life / beam.Duration), beam.Width, true);
-            if (distant) continue;
-            DrawLine(beam.A,beam.B,new Color(Colors.White,fade),beam.Width * .47f,true);
-            if (detailed) VisualStyle.Glow(this,beam.B,25,beam.Color,fade);
-            DrawCircle(beam.B, 4 * beam.Life / beam.Duration, beam.Color);
+            DrawShot(beam,closeEffects,distant);
         }
         if (!distant) foreach (var d in _debris)
         {
@@ -583,10 +628,28 @@ public partial class CombatSystem : Node2D
             float fade = b.Life / b.Duration, progress = 1 - fade;
             float size = Mathf.Min(b.Size,118);
             bool shield = b.Color == VisualStyle.Cyan;
-            var hot = shield ? VisualStyle.Cyan : VisualStyle.Amber;
+            bool armor = b.Color == ArmorSpark;
+            var hot = shield || armor ? b.Color : VisualStyle.Amber;
             float wave = b.Size * (1 - .92f * fade * fade);
             if (distant && b.Size<16) continue;
             if (detailed) VisualStyle.Glow(this,b.At,size * (1 + progress),hot,fade * .76f);
+            if (shield && detailed)
+            {
+                DrawArc(b.At,wave*.68f,0,Mathf.Tau,6,new Color(Colors.White,fade*.8f),1.6f,true);
+                DrawArc(b.At,wave,0,Mathf.Tau,24,new Color(hot,fade),2,true);
+                continue;
+            }
+            if (armor && detailed)
+            {
+                for(int i=0;i<7;i++)
+                {
+                    var ray=Vector2.Right.Rotated(b.Phase+i*2.4f);
+                    var tip=b.At+ray*wave*(i%2==0 ? 1.8f : 1);
+                    DrawLine(tip-ray*(3+7*fade),tip,new Color(i%2==0 ? ArmorSpark : Colors.White,fade),1.5f);
+                }
+                DrawCircle(b.At,4*fade,Colors.White);
+                continue;
+            }
             if (shield || b.Size >= 22)
                 DrawArc(b.At,wave,0,Mathf.Tau,distant ? 16 : 44,new Color(shield ? hot : b.Color,fade * .9f),2 * fade + .6f,true);
             if (!shield && b.Size>=55)
@@ -615,12 +678,91 @@ public partial class CombatSystem : Node2D
             DrawCircle(b.At,size * .15f * fade,new Color(Colors.White,fade));
         }
     }
-    private void DrawMissile(int id,Vector2 at,Vector2 velocity,Team team)
+    private void DrawShot(in Beam beam,bool detailed,bool distant)
+    {
+        float fade=beam.Life/beam.Duration;
+        var a=beam.A;
+        var b=beam.B;
+        var dir=(b-a).Normalized();
+        var kind=beam.Kind;
+        bool plasma=kind is ModuleKind.Blaster or ModuleKind.TwinBlaster;
+        bool rail=kind==ModuleKind.Railgun;
+        var color=plasma ? beam.Color.Lerp(VisualStyle.Cyan,.4f) : rail ? beam.Color.Lerp(new Color("bccaff"),.65f) : beam.Color;
+        bool heavy=kind is ModuleKind.Artillery or ModuleKind.Cannon;
+        if (detailed && beam.Duration-beam.Life<.068f)
+        {
+            float power=1-(beam.Duration-beam.Life)/.068f;
+            var flash=beam.Instant || plasma ? color : VisualStyle.Amber;
+            VisualStyle.Glow(this,a,heavy ? 34 : 21,flash,power*.9f);
+            ProjectileArt.Draw(this,ProjectileArt.Sprite.Flash,a+dir*6,dir.Angle(),new Color(flash,power),heavy ? 1.45f : .85f);
+            DrawCircle(a,3*power,Colors.White);
+        }
+        if (beam.Instant)
+        {
+            float width=rail ? 5 : kind==ModuleKind.Interceptor ? 2.4f : 3;
+            float heat=rail ? fade*fade*fade : fade;
+            if (detailed)
+            {
+                DrawLine(a,b,new Color(color,.18f*fade),width*(rail ? 6 : 4),true);
+                if (rail)
+                {
+                    var offset=dir.Orthogonal()*(2+6*(1-fade));
+                    DrawLine(a-offset,b-offset,new Color(color,.65f*fade),1.3f,true);
+                    DrawLine(a+offset,b+offset,new Color(color,.65f*fade),1.3f,true);
+                }
+                VisualStyle.Glow(this,b,rail ? 38 : 24,color,fade);
+            }
+            DrawLine(a,b,new Color(color,fade),width*(.4f+.9f*heat),true);
+            if (distant) return;
+            DrawLine(a,b,new Color(Colors.White,heat),width*.48f,true);
+            DrawCircle(b,4*fade,Colors.White);
+            return;
+        }
+        var head=a.Lerp(b,1-fade);
+        bool siege=kind==ModuleKind.Artillery;
+        var tail=head.MoveToward(a,siege ? 94 : heavy ? 49 : plasma ? 26 : 17);
+        if (distant)
+        {
+            DrawLine(tail,head,color,heavy ? 5 : 3);
+            return;
+        }
+        if (detailed)
+        {
+            DrawLine(tail,head,new Color(color,.35f),siege ? 8 : 4,true);
+            if (siege)
+            {
+                var span=head-tail;
+                for(int i=1;i<=4;i++)
+                {
+                    var at=head-span*(.2f*i);
+                    DrawRect(new Rect2(at-Vector2.One*i,Vector2.One*i*2),new Color(.66f,.74f,.85f,.37f-.07f*i));
+                }
+            }
+            VisualStyle.Glow(this,head,heavy ? 19 : plasma ? 14 : 8,plasma ? color : VisualStyle.Amber,.68f);
+        }
+        DrawLine(tail.Lerp(head,.22f),head,color,heavy ? 3 : 1.8f);
+        var sprite=kind switch
+        {
+            ModuleKind.Artillery=>ProjectileArt.Sprite.Siege,
+            ModuleKind.Cannon=>ProjectileArt.Sprite.Shell,
+            ModuleKind.Blaster or ModuleKind.TwinBlaster=>ProjectileArt.Sprite.Plasma,
+            _=>ProjectileArt.Sprite.Tracer
+        };
+        ProjectileArt.Draw(this,sprite,head,dir.Angle(),Colors.White,kind==ModuleKind.Flak ? .7f : 1);
+    }
+
+    private void DrawMissile(int id,Vector2 at,Vector2 velocity,Team team,bool closeEffects,bool distant)
     {
         var direction = velocity.Normalized();
         var color = ModuleCatalog.ColorFor(team);
-        var exhaust = at - direction * 6;
-        if (_game.Settings.EffectsQuality > 0 && _game.Camera.Zoom.X>.24f)
+        if (distant)
+        {
+            DrawLine(at-direction*24,at,VisualStyle.Amber,4);
+            DrawLine(at,at+direction*9,color,6);
+            return;
+        }
+        var exhaust = at - direction * 11;
+        if (closeEffects)
         {
             if (!_trails.TryGetValue(id,out var trail)) _trails[id] = trail = new Trail();
             trail.Sample(exhaust);
@@ -639,8 +781,10 @@ public partial class CombatSystem : Node2D
         DrawLine(exhaust-direction*length,exhaust,new Color("fa6327"),3.4f);
         DrawLine(exhaust-direction*(length*.68f),exhaust,VisualStyle.Amber,2.4f);
         DrawLine(exhaust-direction*6,exhaust,Colors.White,1.3f);
-        DrawLine(exhaust,at + direction * 6,VisualStyle.Navy,5,true);
-        DrawLine(exhaust,at + direction * 5,color,3.5f,true);
-        DrawLine(at + direction,at + direction * 6,Colors.White,2.5f,true);
+        ProjectileArt.Draw(this,ProjectileArt.Sprite.Rocket,at,direction.Angle(),Colors.White);
+        DrawSetTransform(at,direction.Angle());
+        DrawRect(new Rect2(2,-3,3,6),color);
+        DrawRect(new Rect2(2,-3,3,1),Colors.White);
+        DrawSetTransform(Vector2.Zero);
     }
 }
