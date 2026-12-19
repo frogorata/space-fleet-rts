@@ -24,7 +24,11 @@ public partial class ResultChart : Control
     private float _ceiling;
     private Rect2 Plot => new(74,27,Size.X-302,Size.Y-63);
 
-    public static string Clock(float seconds) => $"{(int)seconds/60:00}:{(int)seconds%60:00}";
+    public static string Clock(float seconds)
+    {
+        int time = (int)seconds;
+        return time < 3600 ? $"{time/60:00}:{time%60:00}" : $"{time/3600}:{time/60%60:00}:{time%60:00}";
+    }
     public static void Populate(VBoxContainer body,GameManager game)
         => Populate(body,MatchArchive.Capture(game));
 
@@ -118,7 +122,7 @@ public partial class ResultChart : Control
             float x = plot.Position.X + plot.Size.X*i/5;
             DrawLine(new(x,plot.Position.Y),new(x,plot.End.Y),grid);
             if (duration >= 5 || i == 0 || i == 5)
-                Text(x-32,plot.End.Y+23,Clock(duration*i/5),UiKit.Muted,64,HorizontalAlignment.Center);
+                Text(x-46,plot.End.Y+23,Clock(duration*i/5),UiKit.Muted,92,HorizontalAlignment.Center);
         }
         var current = _hover < 0 ? _report.Final : _report.History[_hover];
         Vector2 At(MatchReport.Sample sample,int side) => new(plot.Position.X+plot.Size.X*sample.Time/duration,

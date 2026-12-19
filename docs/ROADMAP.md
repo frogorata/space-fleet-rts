@@ -1,14 +1,18 @@
-# Space Fleet RTS · 0.9.4
+# Space Fleet RTS · 0.9.9
+
+0.9.5 → 0.9.6 → 0.9.7 → 0.9.8 → 0.9.9 → 1.0.0
 
 ## Дальнейшие планы · идеи
 
-- Кампания по захвату галактики с исследованиями, открывающими группы модулей.
-- Позже — проработать разрушение каркаса под обшивкой при сильных попаданиях.
+- Разные модели снарядов и доработка стыков корабельных модулей, особенно брони.
+- Экспериментальный режим для двоих с общей базой и совместным управлением юнитами.
+- После доработки основных механик — кампания по захвату галактики для одного или двух игроков с исследованиями, открывающими группы модулей. Сюжет обсудим отдельно.
 
 ## Future plans · ideas
 
-- A galactic conquest campaign with research that unlocks groups of modules.
-- Later — show structural damage beneath torn plating after heavy hits.
+- Distinct projectile models and better connections between ship modules, especially armor.
+- An experimental mode where two players share a base and control the same units.
+- Once the core mechanics are polished, a solo and two-player co-op galactic conquest campaign with research that unlocks groups of modules. Story details are still open.
 
 ## Карты · реализовано в проекте
 
@@ -29,10 +33,12 @@
 ## Повреждения · реализовано в проекте
 
 - Корабли и постройки используют единую пиксельную сетку. Разрывы обшивки видны со стороны попадания, ремонт закрывает пробоины.
+- В 0.9.5 сильные попадания разрывают рёбра каркаса. Кромки пробоин остывают, а крупные корабли и станции взрываются в несколько этапов.
 
 ## Battle damage · implemented in source
 
 - Ships and structures share a pixel scale. Plating tears on the side that took the hit and repairs close the breaches.
+- In 0.9.5, heavy hits break exposed ribs. Breach edges cool down, and large ships and stations explode in stages.
 
 ## Верфи · реализовано в проекте
 

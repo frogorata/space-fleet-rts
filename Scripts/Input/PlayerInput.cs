@@ -33,6 +33,7 @@ public partial class PlayerInput : Node
     private readonly List<Installation> _structures = new();
     public IReadOnlyList<Installation> Structures => _structures;
     public bool SalvageMode { get; private set; }
+    public bool AssistMode { get; private set; }
     public Vector2? SalvageCenter { get; private set; }
     public bool DismantleMode { get; private set; }
     private InstallationKind? _placing;
@@ -69,6 +70,13 @@ public partial class PlayerInput : Node
         DismantleMode = true;
         _game.Hud.Notify(L.T("ЛКМ по своей постройке или чертежу — разобрать. Shift добавит разбор в очередь."));
     }
+    public void StartAssist()
+    {
+        if (!HasBuilderSelected) return;
+        CancelMode();
+        AssistMode = true;
+        _game.Hud.Notify(L.T("ЛКМ по другому сборщику — помочь со всем планом строительства. Shift — добавить в очередь."));
+    }
     public void StartSalvage()
     {
         if (!Selected.Any(s => s.CanBuild)) return;
@@ -81,7 +89,16 @@ public partial class PlayerInput : Node
     public float LastOrderTime { get; private set; } = -100;
     public bool LastOrderAttack { get; private set; }
     private GameManager _game = null!;
-    private readonly Dictionary<Key, List<ShipController>> _groups = new();
+    private readonly Dictionary<Team,Dictionary<Key,List<ShipController>>> _sideGroups = new();
+    private Dictionary<Key,List<ShipController>> _groups
+    {
+        get
+        {
+            if (!_sideGroups.TryGetValue(_game.LocalTeam,out var groups))
+                _sideGroups[_game.LocalTeam] = groups = new();
+            return groups;
+        }
+    }
     private int _lastGroup;
     private ulong _lastGroupTime;
     public int GroupSize(int number) => _groups.TryGetValue((Key)((int)Key.Key0 + number),out var group) ? group.Count(s => GodotObject.IsInstanceValid(s) && s.Alive) : 0;
@@ -156,13 +173,23 @@ public partial class PlayerInput : Node
     }
     public void CancelMode()
     {
+        _game.Sandbox?.Cancel();
         AttackMode = RallyMode = BuildYardMode = Dragging = FormationMode = FormationDragging = PatrolMode = false;
         _placing = null;
         DismantleMode = false;
+        AssistMode = false;
         SalvageMode = false;
         SalvageCenter = null;
         PlacementDragging = false;
         _formationHoldStart = null;
+    }
+    internal void ResetSandboxSelection(bool clearGroups = false)
+    {
+        CancelMode();
+        Select(Array.Empty<ShipController>());
+        SelectedYard = null!;
+        if (clearGroups) _sideGroups.Clear();
+        _lastGroup = 0;
     }
     public void StartFormation()
     {
@@ -231,14 +258,22 @@ public partial class PlayerInput : Node
             }
             if (key.Keycode == Key.Escape)
             {
+                if (!_game.ModalOpen && !_game.MainMenuOpen && _game.Hud.Admin?.Dismiss() == true)
+                { GetViewport().SetInputAsHandled(); return; }
                 if (_game.Menus.HandleEscape()) { GetViewport().SetInputAsHandled(); return; }
                 if (_game.ModalOpen) _game.Hud.CloseModal();
-                else if (AttackMode || RallyMode || BuildYardMode || _placing != null || FormationMode || PatrolMode || DismantleMode || SalvageMode) CancelMode();
+                else if (AttackMode || RallyMode || BuildYardMode || _placing != null || FormationMode || PatrolMode || DismantleMode || SalvageMode || AssistMode) CancelMode();
                 else _game.Menus.OpenMatchMenu();
                 GetViewport().SetInputAsHandled(); return;
             }
             if (_game.ModalOpen || _game.MainMenuOpen || GetViewport().GuiGetFocusOwner() is LineEdit) return;
             var physical = GameBindings.Physical(key);
+            if (key.Keycode == Key.F2 && _game.Hud.Admin is { } admin)
+            {
+                admin.Toggle();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
             if (key.CtrlPressed && physical == Key.A) { SelectAll(); GetViewport().SetInputAsHandled(); return; }
             if (_game.Settings.Keys.Find(physical) is { } action)
             {
@@ -274,6 +309,13 @@ public partial class PlayerInput : Node
                 else RecallGroup(number);
                 GetViewport().SetInputAsHandled(); return;
             }
+        }
+        if (_game.Sandbox is { ShipOrigin:not null } sandbox &&
+            @event is InputEventMouseButton { ButtonIndex:MouseButton.Left,Pressed:false } releaseShip)
+        {
+            sandbox.FinishShip(releaseShip.Position,releaseShip.ShiftPressed);
+            GetViewport().SetInputAsHandled();
+            return;
         }
         if (SalvageCenter is { } center && @event is InputEventMouseButton { ButtonIndex: MouseButton.Left,Pressed: false } releaseArea)
         {
@@ -349,8 +391,27 @@ public partial class PlayerInput : Node
         if (_game.Network.Reconnecting || _game.ModalOpen || _game.Finished || _game.MainMenuOpen) return;
         if (@event is not InputEventMouseButton { Pressed: true } b) return;
         Vector2 world = _game.World.GetCanvasTransform().AffineInverse() * b.Position;
+        if (_game.Sandbox is { Active:not null } sandbox && b.ButtonIndex is MouseButton.Left or MouseButton.Right)
+        {
+            if (b.ButtonIndex == MouseButton.Right) sandbox.Cancel();
+            else if (sandbox.Active.Mode==SandboxSession.Action.Ship) sandbox.StartShip(world,b.Position);
+            else sandbox.Apply(world,b.ShiftPressed);
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (b.ButtonIndex == MouseButton.Left)
         {
+            if (AssistMode)
+            {
+                if (ShipAt(world) is { CanBuild: true } lead)
+                {
+                    _game.Network.AssistBuilder(Selected,lead.Serial,b.ShiftPressed);
+                    CancelMode();
+                }
+                else _game.Hud.Notify(L.T("Выберите другого сборщика."));
+                GetViewport().SetInputAsHandled();
+                return;
+            }
             if (SalvageMode)
             {
                 SalvageCenter = world;
@@ -400,10 +461,10 @@ public partial class PlayerInput : Node
         }
         if (b.ButtonIndex == MouseButton.Right)
         {
-            if (_placing != null || DismantleMode || SalvageMode) CancelMode();
-            else if (_structures.Any(s=>s.Kind==InstallationKind.Defense) &&
+            if (_placing != null || DismantleMode || SalvageMode || AssistMode) CancelMode();
+            else if ((SelectedBase!=null || _structures.Any(s=>s.HasGun)) &&
                 _game.World.TargetAt(_game.LocalTeam,world) is { } hostile)
-                _game.Network.TurretOrder(_structures,hostile,b.ShiftPressed);
+                _game.Network.TurretOrder(_structures,hostile,b.ShiftPressed,SelectedBase!=null);
             else if (_structures.Any(s => s.Dock != null) && DamagedBuildingAt(world) is { } building)
             {
                 var repair = _structures.Where(s => s.Dock != null && s != building)
@@ -416,8 +477,8 @@ public partial class PlayerInput : Node
                 _game.Network.PrioritizeRepair(repair,target);
             }
             else if (YardFocused && GodotObject.IsInstanceValid(SelectedYard)) SetRallyPoint(world);
-            else if (!b.ShiftPressed && _structures.Any(s=>s.Kind==InstallationKind.Defense))
-                _game.Network.TurretOrder(_structures,null,false);
+            else if (!b.ShiftPressed && (SelectedBase!=null || _structures.Any(s=>s.HasGun)))
+                _game.Network.TurretOrder(_structures,null,false,SelectedBase!=null);
             else { CancelMode(); Command(world,false,b.ShiftPressed); }
             GetViewport().SetInputAsHandled();
         }
@@ -443,7 +504,57 @@ public partial class PlayerInput : Node
         if (DragStart.DistanceTo(DragCurrent) < DragThreshold)
         {
             Vector2 at = _game.World.GetCanvasTransform().AffineInverse() * DragCurrent;
-            if (append && StructureAt(at) is Shipyard yard) { SelectYard(yard,true); return; }
+            if (!append && _game.Sandbox is { } sandbox)
+            {
+                var side = sandbox.ShipAt(at)?.Team ?? sandbox.BuildingAt(at)?.Team ?? sandbox.BaseAt(at)?.Team;
+                if (side is { } owner && owner != _game.LocalTeam)
+                    sandbox.Control(owner);
+            }
+            if (append || _doubleClick)
+            {
+                var hit = StructureAt(at);
+                var canvas = _game.World.GetCanvasTransform();
+                bool InView(Node2D node) => GetViewport().GetVisibleRect().HasPoint(canvas * node.GlobalPosition);
+                if (hit is Shipyard yard)
+                {
+                    if (append) SelectYard(yard,true);
+                    else
+                    {
+                        Select(Array.Empty<ShipController>());
+                        foreach (var other in _game.World.YardsFor(_game.LocalTeam))
+                            if (other.Tier == yard.Tier && InView(other) && !_selectedYards.Contains(other))
+                                SelectYard(other,true);
+                    }
+                    return;
+                }
+                var station = hit is RepairDock dock ? dock.Structure : hit as Installation;
+                if (station != null)
+                {
+                    if (!append || Selected.Count > 0) Select(Array.Empty<ShipController>());
+                    if (_doubleClick && !append)
+                    {
+                        foreach (var other in _game.Strategy.Installations)
+                            if (other.Alive && other.Team == _game.LocalTeam && other.Kind == station.Kind &&
+                                other.Upgrade == station.Upgrade && InView(other) && !_structures.Contains(other))
+                                _structures.Add(other);
+                    }
+                    else if (!_structures.Remove(station)) _structures.Add(station);
+                    if (SelectedRepairDock != null && !_structures.Contains(SelectedRepairDock.Structure!))
+                    {
+                        SelectedRepairDock.Selected = false;
+                        SelectedRepairDock.QueueRedraw();
+                        SelectedRepairDock = null;
+                    }
+                    SelectedInstallation = _structures.FirstOrDefault();
+                    return;
+                }
+                if (hit is BaseStation home && append)
+                {
+                    if (Selected.Count > 0) Select(Array.Empty<ShipController>());
+                    SelectedBase = SelectedBase == home ? null : home;
+                    return;
+                }
+            }
             if (!append && TrySelectStructure(at)) return;
             var ship = ShipAt(at);
             if (ship != null && _doubleClick)
@@ -454,6 +565,13 @@ public partial class PlayerInput : Node
         }
         var rect = new Rect2(DragStart,DragCurrent - DragStart).Abs();
         var transform = _game.World.GetCanvasTransform();
+        if (!append && _game.Sandbox is { } editor)
+        {
+            var within = _game.World.Ships.Where(s => s.Alive && rect.HasPoint(transform*s.GlobalPosition))
+                .OrderByDescending(s => s.Team == _game.LocalTeam).FirstOrDefault();
+            if (within != null && within.Team != _game.LocalTeam)
+                editor.Control(within.Team);
+        }
         var ships = _game.World.Ships.Where(s => s.Team == _game.LocalTeam && s.Alive && rect.HasPoint(transform * s.GlobalPosition)).ToArray();
         if (ships.Length == 0)
         {
@@ -480,7 +598,8 @@ public partial class PlayerInput : Node
         .Where(s => s.Team == _game.LocalTeam && s.Alive && s.Position.DistanceTo(at) < Mathf.Max(s.Radius + 15,14 / _game.Camera.Zoom.X))
         .OrderBy(s => s.Position.DistanceSquaredTo(at)).FirstOrDefault();
 
-    private bool HasSelectableAt(Vector2 at) => StructureAt(at) != null || ShipAt(at) != null;
+    private bool HasSelectableAt(Vector2 at) => StructureAt(at) != null || ShipAt(at) != null ||
+        (_game.Sandbox is { } sandbox && (sandbox.ShipAt(at) != null || sandbox.BuildingAt(at) != null || sandbox.BaseAt(at) != null));
 
     private Node2D? StructureAt(Vector2 at)
     {
@@ -545,7 +664,7 @@ public partial class PlayerInput : Node
             }
             var wreck = _game.Strategy.Wrecks.Where(w => w.Position.DistanceTo(at) < 90 && _game.World.CanSee(_game.LocalTeam,w.Position))
                 .MinBy(w => w.Position.DistanceSquaredTo(at));
-            if (wreck != null && builder != null && _game.World.CanSee(_game.LocalTeam,wreck.Position)) { _game.Network.Reclaim(builder,wreck.Id,append); return; }
+            if (wreck != null && builder != null) { _game.Network.Reclaim(Selected,wreck.Id,append); return; }
         }
         var target = _game.World.TargetAt(_game.LocalTeam,at);
         _game.Network.Order(Selected,attackMove ? OrderKind.AttackMove : OrderKind.Move,at,append);

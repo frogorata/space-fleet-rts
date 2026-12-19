@@ -31,6 +31,7 @@ public partial class GameHud : CanvasLayer
     private Label _speed = null!, _voteText = null!;
     private PanelContainer _vote = null!;
     private TacticalAlerts _alerts = null!;
+    internal SandboxPanel? Admin { get; private set; }
     private Button _agree = null!, _decline = null!;
     private float _noticeTime, _clock;
     public void Initialize(GameManager game)
@@ -55,6 +56,13 @@ public partial class GameHud : CanvasLayer
         _notice = UiKit.Label("",14,ModuleCatalog.Blue);
         _notice.Position = new Vector2(17,77); _notice.Size = new Vector2(700,42);
         _notice.AutowrapMode = TextServer.AutowrapMode.WordSmart; _battle.AddChild(_notice);
+        if (game.Sandbox is { } sandbox)
+        {
+            Admin = new SandboxPanel { Name = "SandboxPanel",Position = new Vector2(16,76) };
+            _battle.AddChild(Admin);
+            Admin.Initialize(game,sandbox);
+            _notice.Position = new Vector2(332,78);
+        }
         _modal = new Control { MouseFilter = Control.MouseFilterEnum.Stop };
         _root.AddChild(_modal); UiKit.Fill(_modal); _modal.Hide();
         Designer = new ShipDesigner();
@@ -210,6 +218,8 @@ public partial class GameHud : CanvasLayer
         float scale = _game.Settings.HudScale;
         _battle.Scale = Vector2.One * scale;
         _battle.Size = _root.Size / scale;
+        Admin?.Fit(_battle.Size);
+        if (Admin != null) _notice.Size = new Vector2(Mathf.Clamp(_battle.Size.X-720,210,700),56);
         bool compact = _game.Settings.CompactHud;
         _context.OffsetLeft = compact ? -320 : -372;
         _mapCard.OffsetLeft = compact ? -265 : -327;
@@ -240,7 +250,8 @@ public partial class GameHud : CanvasLayer
                     .Where(s => s.Yard != null && input.SelectedYards.Contains(s.Yard)).ToArray()
                 : Array.Empty<Installation>();
             if (targets.Length != count || targets.Any(s => !GodotObject.IsInstanceValid(s) || !s.Alive ||
-                s.Kind != targets[0].Kind || s.Upgrade != targets[0].Upgrade || s.Pending != targets[0].Pending))
+                s.Kind != targets[0].Kind || (s.Kind != InstallationKind.Yard1 &&
+                    (s.Upgrade != targets[0].Upgrade || s.Pending != targets[0].Pending))))
                 targets = Array.Empty<Installation>();
         }
         bool mixed = group && targets.Length == 0;
@@ -304,12 +315,16 @@ public partial class GameHud : CanvasLayer
             _headquarters.Visible=station is { Alive:true } && !group;
             if (station!=null)
             {
+                _headquarters.Disabled = station.Remaining <= 0 && station.Tier == 1 &&
+                    _game.Economy.Resources(station.Team) < BaseStation.UpgradeCost;
                 _headquarters.Text=station.Remaining>0
                     ? L.F("Отменить · {0} с",Mathf.CeilToInt(station.Remaining))
                     : station.Tier==1 ? L.F("Штаб T2 · {0} спл.",BaseStation.UpgradeCost)
                     : L.F("Откатить{0} · +{1} спл.","",BaseStation.UpgradeCost/2);
                 _headquarters.TooltipText=station.Tier==1 ? L.T("18 с · +50% прочности и два дополнительных орудия.")
                     : L.F("Откат займёт {0} с. Половина цены вернётся после завершения.",station.Duration);
+                if (_headquarters.Disabled)
+                    _headquarters.TooltipText += "\n" + L.F("Не хватает сплава. Нужно {0} спл.",BaseStation.UpgradeCost);
             }
         }
         if (_yardCards != null) { _yardCards.Visible = production != null; _yardCards.SelectYard(production); }
@@ -334,8 +349,15 @@ public partial class GameHud : CanvasLayer
                 : L.F("\n{0} · радиус {1:0}",dock.Status,RepairDock.ServiceRadius);
         if (group) _contextInfo.Text = targets.Length > 1 ? $"{targets[0].Title} ×{count} · {targets.Sum(s => s.Hp):0} HP"
             : L.T("Выберите постройку для управления");
-        if (targets.FirstOrDefault() is { Kind:InstallationKind.Defense } gun)
+        if (station != null && !group)
+            _contextInfo.Text+=L.F("\nДальность {0} · ПКМ — цель, Shift — очередь",BaseStation.FireRange);
+        if (targets.FirstOrDefault() is { HasGun:true } gun)
             _contextInfo.Text+=L.F("\nДальность {0} · ПКМ — цель, Shift — очередь",gun.FireRange);
+        if (targets.Length == 1 && (targets[0].HasGun || targets[0].Kind == InstallationKind.Interceptor))
+        {
+            float left = targets[0].ReloadRemaining;
+            _contextInfo.Text += "\n" + (left > 0 ? L.F("Перезарядка · {0:0.0} с",Mathf.Ceil(left*10)/10) : L.T("Орудие заряжено"));
+        }
         if (targets.FirstOrDefault()?.Dock is { } supply)
             _contextInfo.Text += L.F("\nБоезапас +{0:0}/с · бесплатно",supply.AmmoRate);
         if (ships.Length > 0 && !_game.Settings.CompactHud)
@@ -352,9 +374,11 @@ public partial class GameHud : CanvasLayer
         int improvementActions = common == null ? 0 : common.Pending != null ? 2
             : InstallationUpgrades.For(common.Kind).Count(o => o.Parent == common.Upgrade) + (common.UpgradeInfo == null ? 0 : 1);
         if (mixed) improvementActions += _stacks.Length;
+        if (input.SelectedYards.Count > 1) improvementActions = Math.Max(2,improvementActions);
         if (station!=null) improvementActions++;
-        if (common?.Kind == InstallationKind.Defense) improvementActions++;
+        if (common?.HasGun == true) improvementActions++;
         if (installation?.Kind == InstallationKind.Interceptor) improvementActions++;
+        if (targets.Length == 1 && (targets[0].HasGun || targets[0].Kind == InstallationKind.Interceptor)) improvementActions++;
         if (common?.Dock != null) improvementActions += 2;
         float desired = production != null ? YardPanelHeight(production) + 47 * improvementActions
             : hasBuilder ? 490 : _shipActions.Visible ? 250
@@ -454,6 +478,40 @@ public partial class GameHud : CanvasLayer
         var panel = new PanelContainer { CustomMinimumSize = size }; panel.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","d3deed",16,28)); center.AddChild(panel);
         var column = UiKit.Column(16); panel.AddChild(column); column.AddChild(UiKit.Label(title,30)); return column;
     }
+    internal void ConfirmSpeed(int index,bool pause)
+    {
+        var body = Modal(L.F("Ускорить до {0}?",GameManager.SpeedLabel(index)),new Vector2(510,230));
+        var note = UiKit.Label(L.T("Высокая скорость увеличивает нагрузку на процессор. В крупных боях возможны задержки и падение FPS."));
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        body.AddChild(note);
+        var skip = new CheckBox { Text=L.T("Больше не предупреждать"),FocusMode=Control.FocusModeEnum.None };
+        body.AddChild(skip);
+        var row = UiKit.Row();
+        body.AddChild(row);
+        row.AddChild(UiKit.Button(L.T("Отмена"),CloseModal));
+        var confirm = UiKit.Button(L.T("Ускорить"),() =>
+        {
+            if (skip.ButtonPressed)
+            {
+                _game.Settings.WarnFastSpeed = false;
+                _game.Settings.Save();
+            }
+            CloseModal();
+            _game.SetRequestedTempo(index,pause);
+        },true);
+        confirm.Name = "ConfirmSpeed";
+        row.AddChild(confirm);
+    }
+
+    internal void ShowSandboxStats()
+    {
+        if (_game.Sandbox == null) return;
+        _game.Report.Record(_game,true);
+        var body = Modal(L.T("Статистика матча")+"  ·  "+ResultChart.Clock(_game.Elapsed),new Vector2(960,570));
+        ResultChart.Populate(body,_game);
+        body.AddChild(UiKit.Button(L.T("Назад"),CloseModal));
+    }
+
     public void ShowHelp()
     {
         if (_game.Finished) return;
@@ -462,14 +520,14 @@ public partial class GameHud : CanvasLayer
         if (_game.Rules.Strategic)
         {
             string goal = _game.Rules.Mode == MatchMode.Sandbox
-                ? L.T("В песочнице можно строить и испытывать корабли без противника и цели на победу.")
+                ? L.T("F2 — панель песочницы. Протяните ЛКМ для выбора курса. Щелчок по чужому кораблю переключает команду, ИИ остаётся включённым. Условия победы нет.")
                 : _game.Rules.Mode == MatchMode.Control
                 ? L.T("Удерживайте точки до 500 очков. Каждая даёт 1 очко в секунду и не приносит ресурсы.")
                 : L.F("Строителем возведите шахты на рудных точках. ЛКМ по своей шахте открывает улучшения. Улучшение добычи вызывает взрыв через {0:0} с после уничтожения. Победа за вражескую базу.",Installation.BlastDelay);
             var scrollBox = new ScrollContainer { CustomMinimumSize = new Vector2(0,420),HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
             body.AddChild(scrollBox);
         var instructions = UiKit.Label(goal +
-                L.F("\n\n{0} — тактическая пауза. На паузе можно перемещать камеру и отдавать приказы. {1} и {2} меняют скорость от ×0,25 до ×4. Esc — меню матча. В сети паузу и скорость подтверждают все игроки.",K(ShortcutId.Pause),K(ShortcutId.Slower),K(ShortcutId.Faster)) +
+                L.F("\n\n{0} — тактическая пауза. На паузе можно перемещать камеру и отдавать приказы. {1} и {2} меняют скорость от ×0,25 до ×16. Esc — меню матча. В сети паузу и скорость подтверждают все игроки.",K(ShortcutId.Pause),K(ShortcutId.Slower),K(ShortcutId.Faster)) +
                 L.T("\n\nПри прямом приказе атаковать корабли остаются у цели даже без боезапаса. Для пополнения отправьте их к своей базе, верфи или ремонтной станции. При автоматическом выборе цели корабль может вернуться за боезапасом сам.") +
                 L.F("\n\nЛКМ или рамка — выделить. Двойной щелчок по кораблю выбирает видимые корабли того же проекта. ПКМ — приказ, Shift+ПКМ — добавить приказ. {0} и ЛКМ — атака в пути. {1} — удержание, {2} — стоп.",K(ShortcutId.Attack),K(ShortcutId.Hold),K(ShortcutId.Stop)) +
                 L.F("\n\nВыделите несколько кораблей, коротко удержите ЛКМ на свободном месте и потяните в сторону, куда должен смотреть строй. {0} включает эту команду сразу. {1}, затем ЛКМ — патруль между текущей позицией и указанной точкой.",K(ShortcutId.Formation),K(ShortcutId.Patrol)) +

@@ -41,6 +41,15 @@ public partial class HudChecks : Node
             Check(!cards.Visible,"ship selection hides production");
             Check(input.TrySelectStructure(game.Home.Position),"main base is selectable");
             await Wait(2,() => cards.Visible);
+            var hq = (Button)game.Hud.FindChild("UpgradeHQ",true,false);
+            double startingAlloy = game.Economy.Resources(game.LocalTeam);
+            game.Economy.ApplySideResources(game.LocalTeam,0);
+            await Wait(2,() => hq.Disabled);
+            game.Economy.ApplySideResources(game.LocalTeam,BaseStation.UpgradeCost);
+            await Wait(2,() => !hq.Disabled);
+            game.Economy.ApplySideResources(game.LocalTeam,startingAlloy);
+            Check(ResultChart.Clock(3599.9f) == "59:59" && ResultChart.Clock(3600) == "1:00:00" &&
+                ResultChart.Clock(3765) == "1:02:45" && ResultChart.Clock(90000) == "25:00:00","match clocks show full hours");
             var baseButtons = cards.FindChildren("*","Button",true,false).OfType<Button>().Where(b => b.Text.StartsWith(L.F("Заказать · {0}",""))).ToArray();
             Check(baseButtons.Length == 1 && !baseProduction.Enqueue(FleetCatalogue.Defaults()[1]),"base only offers the stock builder");
             game.Economy.Refund(game.LocalTeam,2500);
@@ -384,14 +393,24 @@ public partial class HudChecks : Node
         var plans = game.Strategy.ConstructionPlan(game.LocalTeam);
         Check(plans.Select(p => p.SiteId).Distinct().Count() == 2 && plans.Count(p => p.Number == 1) == 2,
             "drag places a row shared by both builders");
+        game.Strategy.Cancel(helper);
+        input.Select(new[] { helper });
+        ((Button)game.Hud.FindChild("AssistBuilder",true,false)).EmitSignal(Button.SignalName.Pressed);
+        Check(input.AssistMode,"assist waits for the lead builder");
+        Click(game,builder.Position,MouseButton.Left);
+        var shared = game.Strategy.ConstructionPlan(game.LocalTeam);
+        Check(!input.AssistMode && shared.Length == 4 && shared.Where(p => p.BuilderId == helper.Serial).Select(p => p.SiteId)
+            .SequenceEqual(shared.Where(p => p.BuilderId == builder.Serial).Select(p => p.SiteId)),
+            "helper joins the full row in order without duplicating sites");
+        input.Select(new[] { builder,helper });
         game.Strategy.SetPhysicsProcess(false);
         game.Strategy.AdvanceConstruction(1);
         var work = game.Strategy.ConstructionPlan(game.LocalTeam).Where(p => p.Number == 1).ToArray();
-        Check(work.All(p => p.Working && Mathf.IsEqualApprox(p.Progress,60f / StrategicEconomy.Price(InstallationKind.Defense))),
+        Check(work.All(p => p.Working && Mathf.IsEqualApprox(p.Progress,30f / StrategicEconomy.Price(InstallationKind.Defense))),
             "two fabricators combine their build power on the same blueprint");
         game.Strategy.AdvanceConstruction(1);
         Check(game.Strategy.ConstructionPlan(game.LocalTeam).Where(p => p.Number == 1)
-            .All(p => p.Working && Mathf.IsEqualApprox(p.Progress,120f / StrategicEconomy.Price(InstallationKind.Defense))),
+            .All(p => p.Working && Mathf.IsEqualApprox(p.Progress,60f / StrategicEconomy.Price(InstallationKind.Defense))),
             "working builders contribute on consecutive ticks");
         game.Strategy.Cancel(builder); game.Strategy.Cancel(helper);
         double beforeReclaim = game.Economy.Resources(game.LocalTeam);
@@ -415,7 +434,7 @@ public partial class HudChecks : Node
         game.Strategy.AdvanceConstruction(3);
         game.Strategy.AdvanceConstruction(3);
         Check(game.Strategy.ConstructionPlan(game.LocalTeam).Length == 0 &&
-            game.Economy.Resources(game.LocalTeam) == beforeReclaim + 67,"active site refunds 45 percent of the 150 alloy invested once");
+            game.Economy.Resources(game.LocalTeam) == beforeReclaim + 33,"active site refunds 45 percent of the 75 alloy invested once");
         input.StartDismantle();
         using (var cancel = new InputEventKey { Keycode = Key.C,Pressed = true }) input._Input(cancel);
         Check(!input.DismantleMode,"C cancels the mode");
@@ -450,6 +469,18 @@ public partial class HudChecks : Node
         Check(input.SelectedYards.All(y => y.RepeatPlan != null),"repeat button applies to all selected yards of matching tier");
         loop.EmitSignal(BaseButton.SignalName.Pressed);
         Check(input.SelectedYards.All(y => y.RepeatPlan == null),"second click stops production repeat");
+        game.Economy.Refund(game.LocalTeam,2500);
+        var upgrading = firstYard.Structure!;
+        Check(upgrading.Improve(InstallationUpgrade.Yard2),"first yard starts upgrading");
+        string toT2 = L.T("Верфь T2")+" ×1 · 650";
+        await Wait(2,() => ActionButton(toT2) is { Disabled:false });
+        upgrading.AdvanceUpgrade(upgrading.UpgradeRemaining);
+        await Wait(2,() => ActionButton(toT2) is { Disabled:false } &&
+            ActionButton(L.T("Верфь T3")+" ×1 · 1150") != null);
+        ActionButton(toT2)!.EmitSignal(BaseButton.SignalName.Pressed);
+        Check(secondYard.Structure!.Pending?.Id == InstallationUpgrade.Yard2 && upgrading.Pending == null &&
+            upgrading.Upgrade == InstallationUpgrade.Yard2,"mixed yard selection upgrades only eligible T1 yards");
+        secondYard.Structure.CancelUpgrade(InstallationUpgrade.Yard2);
 
         var wrecks = new[] { helper.Position + Vector2.Left * 110,helper.Position + Vector2.Right * 110 }
             .Select(at =>
@@ -462,8 +493,16 @@ public partial class HudChecks : Node
         input.Command(wrecks[0].Position,false);
         input.Command(wrecks[1].Position,false,true);
         Check(game.Strategy.ConstructionPlan(game.LocalTeam).Count(p => p.Kind == null) == 2,"Shift right-click queues salvage orders");
-        await Wait(12,() => wrecks.All(w => !game.Strategy.Wrecks.Contains(w)));
+        Check(game.Strategy.SalvageTargets(helper.Serial).Select(t => t.Number).SequenceEqual(new[] { 1,2 }),
+            "salvage markers follow the order of the clicks");
+        var afterSalvage = helper.Position + Vector2.Up * 420;
+        game.Network.Order(new[] { helper },OrderKind.Move,afterSalvage,true);
+        Check(helper.PendingOrderCount == 1,"waypoint waits until salvage ends");
+        await Wait(26,() => wrecks.All(w => !game.Strategy.Wrecks.Contains(w)));
         Check(!game.Strategy.Busy(helper),"builder collects both wrecks and finishes its queue");
+        Check(helper.Order == OrderKind.Move && helper.PendingOrderCount == 0 &&
+            !game.Strategy.SalvageTargets(helper.Serial).Any(),"final salvage releases the queued flight");
+        input.Stop();
 
         void Drag(Vector2 from,Vector2 to)
         {
@@ -483,7 +522,7 @@ public partial class HudChecks : Node
         Drag(center,center + Vector2.Up * 190);
         Check(!input.SalvageMode && game.Strategy.ConstructionPlan(game.LocalTeam).Count(p => p.Kind == null) == 2,
             "circle drag queues only the two wrecks inside");
-        await Wait(12,() => !game.Strategy.Busy(helper));
+        await Wait(26,() => !game.Strategy.Busy(helper));
         Check(scrapShips.Count(w => game.Strategy.Wrecks.Contains(w)) == 1 && game.Strategy.Wrecks.Contains(scrapShips[2]),
             "area salvage finishes without collecting outside the circle");
         // Start with a clear corridor so other fixtures cannot obstruct the turret gap.
@@ -493,6 +532,15 @@ public partial class HudChecks : Node
         var bottom = game.Strategy.Spawn(InstallationKind.Defense,game.LocalTeam,gap + Vector2.Down * 95);
         Drag(top.Position - Vector2.One * 50,top.Position + Vector2.One * 50);
         Check(input.SelectedInstallation == top && input.Structures.Count == 1,"box selects a single building");
+        Click(game,bottom.Position,MouseButton.Left,true);
+        Check(input.Structures.SequenceEqual(new[] { top,bottom }),"Shift click adds a second turret");
+        Click(game,bottom.Position,MouseButton.Left,true,true);
+        Check(input.Structures.SequenceEqual(new[] { top }),"Shift click removes an already selected target");
+        game.Camera.Focus(gap);
+        await Wait(2,() => game.GetViewport().GetVisibleRect().HasPoint(world.GetCanvasTransform()*bottom.Position));
+        Click(game,top.Position,MouseButton.Left,doubleClick:true);
+        Check(input.Structures.Contains(top) && input.Structures.Contains(bottom) &&
+            input.Structures.All(s => s.Kind==top.Kind && s.Upgrade==top.Upgrade),"double-click selects matching visible turrets");
         Drag(top.Position - Vector2.One * 50,bottom.Position + Vector2.One * 50);
         Check(input.Structures.Count == 2 && input.Structures.Contains(bottom),"box selects multiple installations");
         Button? ActionButton(string text) => game.Hud.FindChildren("*","Button",true,false).OfType<Button>()
@@ -532,7 +580,8 @@ public partial class HudChecks : Node
         Check(top.Pending == null && bottom.Pending == null,"group cancel stops both timers");
         await Wait(2,() => ActionButton(cannon) != null);
         ActionButton(cannon)!.EmitSignal(BaseButton.SignalName.Pressed);
-        await Wait(5,() => ActionButton(L.T("Пулемётная турель T2")+" ×2 · 760") != null);
+        await Wait(Math.Max(top.UpgradeRemaining,bottom.UpgradeRemaining)+2,
+            () => ActionButton(L.T("Пулемётная турель T2")+" ×2 · 760") != null);
         Check(top.Upgrade == InstallationUpgrade.Cannon && bottom.Upgrade == top.Upgrade,"completed group offers the next common tier");
         top.Rollback();
         await Wait(2,() => ActionButton(L.T("Пулемётная турель T2")+" ×2 · 760") == null);
@@ -548,12 +597,12 @@ public partial class HudChecks : Node
         Check(input.Selected.Contains(helper) && input.Structures.Count == 0,"ships take precedence in a mixed selection box");
     }
 
-    private static void Click(GameManager game,Vector2 at,MouseButton button,bool shift = false)
+    private static void Click(GameManager game,Vector2 at,MouseButton button,bool shift = false,bool doubleClick = false)
     {
         var transform = game.World.GetCanvasTransform();
-        using var e = new InputEventMouseButton { ButtonIndex = button,Pressed = true,Position = transform * at,ShiftPressed = shift };
+        using var e = new InputEventMouseButton { ButtonIndex = button,Pressed = true,Position = transform * at,ShiftPressed = shift,DoubleClick = doubleClick };
         game.InputController._UnhandledInput(e);
-        if (button == MouseButton.Left && game.InputController.PlacementDragging)
+        if (button == MouseButton.Left && (game.InputController.PlacementDragging || game.InputController.Dragging))
         {
             using var up = new InputEventMouseButton { ButtonIndex = button,Pressed = false,Position = transform * at,ShiftPressed = shift };
             game.InputController._Input(up);
@@ -587,12 +636,12 @@ public partial class HudChecks : Node
         Check(MatchSnapshot.Read(game,game.LocalTeam).Construction?.Length == 2,"snapshot keeps the construction queue");
         input.CancelMode();
         game.Economy.Refund(game.LocalTeam,105);
-        await Wait(12,() => game.Strategy.ConstructionPlan(game.LocalTeam).Any(p => p.Waiting && p.Kind == InstallationKind.Defense));
+        await Wait(22,() => game.Strategy.ConstructionPlan(game.LocalTeam).Any(p => p.Waiting && p.Kind == InstallationKind.Defense));
         Check(game.Strategy.Installations.Count(s => s.Kind == InstallationKind.Mine) == 1 &&
             game.Strategy.Installations.All(s => s.Kind != InstallationKind.Defense),"first structure completes while the second waits");
         Check(game.Economy.Resources(game.LocalTeam) < .001,"planned work does not charge resources before it can start");
         game.Economy.Refund(game.LocalTeam,StrategicEconomy.Price(InstallationKind.Defense));
-        await Wait(8,() => game.Strategy.Installations.Any(s => s.Kind == InstallationKind.Defense));
+        await Wait(26,() => game.Strategy.Installations.Any(s => s.Kind == InstallationKind.Defense));
         Check(!game.Strategy.Busy(builder) && game.Economy.Resources(game.LocalTeam) < .001,"builder resumes automatically and spends once");
     }
 }

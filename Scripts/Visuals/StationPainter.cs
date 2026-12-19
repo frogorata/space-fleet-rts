@@ -13,13 +13,14 @@ public static class StationPainter
         Command, CommandGun, Mine, Refinery, Bunker, Yard1, Yard2, Yard3,
         Station, Repair, Hospital, Shield, ShieldArray, Mount, HeavyMount,
         Gun, Cannon, Cannon2, Missile, Missile2, Laser, Laser2,
-        Interceptor, Emitter, Artillery, Artillery2, TurretIcon, InterceptorIcon, Command2
+        Interceptor, Emitter, Artillery, Artillery2, TurretIcon, InterceptorIcon, Command2, CommandGun2,
+        IndustrialMine, FortressMine, LightGun
     }
     internal const float Pixel = ModuleCatalog.CellSize/16f;
     private const int Slot=176, Columns=6;
     private static int Half(Sprite id) => id switch
     {
-        Sprite.Command or Sprite.CommandGun => 86, Sprite.Command2 => 88,
+        Sprite.Command or Sprite.CommandGun => 86, Sprite.Command2 or Sprite.CommandGun2 => 88,
         Sprite.Yard3 => 80, Sprite.Yard2 => 66,
         Sprite.Interceptor or Sprite.Emitter or Sprite.InterceptorIcon => 36,
         _ => 56
@@ -51,39 +52,53 @@ public static class StationPainter
     }
     public static void Release()
     {
+        RuinPainter.Release();
         foreach (var sheet in Sheets.Values) sheet.Dispose();
         Sheets.Clear();
     }
-    private static void Draw(CanvasItem canvas,Color team,Sprite id,float angle=0)
+    private static void Draw(CanvasItem canvas,Color team,Sprite id,float angle=0,StrategicEconomy.Wreck? wreck=null)
     {
         var src=Region(id);
         var size=src.Size*Pixel;
-        var skin=canvas switch
+        var skin=wreck?.Structure is { } source ? new Plating(source.Marks) : canvas switch
         {
             Installation i=>i.Skin, BaseStation b=>b.Skin,
             RepairDock { Structure: { } i }=>i.Skin,
             Shipyard { Structure: { } i }=>i.Skin,
             _=>default
         };
-        var material=skin.Marks!=0 ? Plating.Material : null;
+        var material=skin.Marks!=0 || wreck!=null ? Plating.Material : null;
         if (canvas.Material!=material) canvas.Material=material;
         int radius=id switch
         {
-            Sprite.Command or Sprite.CommandGun=>76, Sprite.Command2=>87,
+            Sprite.Command or Sprite.CommandGun=>76, Sprite.Command2 or Sprite.CommandGun2=>87,
             Sprite.Yard1=>43, Sprite.Yard2=>52, Sprite.Yard3=>63,
             Sprite.Interceptor or Sprite.Emitter=>28, Sprite.Mount=>35, _=>44
         };
-        if (angle!=0) canvas.DrawSetTransform(Vector2.Zero,angle);
+        if (wreck!=null || angle!=0) canvas.DrawSetTransform(wreck?.Position ?? Vector2.Zero,angle);
         // The hull is stationary. Its marks must not jump as the gun changes heading.
-        var tint = id == Sprite.CommandGun ? Colors.White : skin.Tint(radius,angle);
+        var tint = wreck!=null ? skin.WreckTint(radius,angle) :
+            id is Sprite.CommandGun or Sprite.CommandGun2 ? Colors.White : skin.Tint(radius,angle);
         canvas.DrawTextureRectRegion(Sheet(team),new Rect2(-size/2,size),src,tint);
-        if (angle!=0) canvas.DrawSetTransform(Vector2.Zero);
+        if (wreck!=null || angle!=0) canvas.DrawSetTransform(Vector2.Zero);
+    }
+
+    internal static Sprite DrawWreck(Node2D canvas,StrategicEconomy.Wreck wreck,StrategicEconomy.Ruin source)
+    {
+        // Use the same layers and UVs as the living building. Only the head rotates.
+        (Sprite hull,Sprite? head) = source.Kind is { } kind ? Parts(kind,source.Upgrade) :
+            source.HeadquartersTier == 2 ? (Sprite.Command2,Sprite.CommandGun2) : (Sprite.Command,Sprite.CommandGun);
+        var steel = new Color("667893");
+        Draw(canvas,steel,hull,0,wreck);
+        if (head.HasValue) Draw(canvas,steel,head.Value,wreck.Rotation,wreck);
+        return hull;
     }
     public static void Command(CanvasItem c,Color team,float heading)
     {
         VisualStyle.Glow(c,Vector2.Zero,151,team,.26f);
-        Draw(c,team,c is BaseStation { Tier:2 } ? Sprite.Command2 : Sprite.Command);
-        Draw(c,team,Sprite.CommandGun,heading);
+        bool advanced = c is BaseStation { Tier:2 };
+        Draw(c,team,advanced ? Sprite.Command2 : Sprite.Command);
+        Draw(c,team,advanced ? Sprite.CommandGun2 : Sprite.CommandGun,heading);
     }
     // Physical dimensions of the slipway, independent of the sprite resolution.
     public static float YardScale(int tier) => tier switch { 3 => 2.9f, 2 => 2.4f, _ => 2f };
@@ -98,37 +113,42 @@ public static class StationPainter
         Draw(c,team,tier==2 ? Sprite.Hospital : Sprite.Repair);
         VisualStyle.Glow(c,Vector2.Zero,33,new Color("53ffc1"),.32f);
     }
-    public static void Building(CanvasItem c,InstallationKind kind,InstallationUpgrade upgrade,Color team,float heading,float charge)
+    internal static (Sprite Hull,Sprite? Head) Parts(InstallationKind kind,InstallationUpgrade upgrade)
     {
-        VisualStyle.Glow(c,Vector2.Zero,80,team,.18f);
-        if (kind==InstallationKind.Interceptor)
-        {
-            Draw(c,team,Sprite.Interceptor);
-            Draw(c,team,Sprite.Emitter,heading);
-            return;
-        }
+        if (kind==InstallationKind.Interceptor) return (Sprite.Interceptor,Sprite.Emitter);
+        if (upgrade==InstallationUpgrade.MineFortress) return (Sprite.FortressMine,Sprite.LightGun);
         if (kind==InstallationKind.Defense)
         {
             bool heavy=upgrade is InstallationUpgrade.Cannon2 or InstallationUpgrade.Laser2 or InstallationUpgrade.Missile2 or InstallationUpgrade.Artillery2;
-            Draw(c,team,heavy ? Sprite.HeavyMount : Sprite.Mount);
-            Draw(c,team,upgrade switch
+            return (heavy ? Sprite.HeavyMount : Sprite.Mount,upgrade switch
             {
                 InstallationUpgrade.Artillery => Sprite.Artillery, InstallationUpgrade.Artillery2 => Sprite.Artillery2,
                 InstallationUpgrade.Cannon => Sprite.Cannon, InstallationUpgrade.Cannon2 => Sprite.Cannon2,
                 InstallationUpgrade.Missile => Sprite.Missile, InstallationUpgrade.Missile2 => Sprite.Missile2,
                 InstallationUpgrade.Laser => Sprite.Laser, InstallationUpgrade.Laser2 => Sprite.Laser2,
                 _ => Sprite.Gun
-            },heading);
-            return;
+            });
         }
-        Draw(c,team,upgrade switch
+        return (upgrade switch
         {
+            InstallationUpgrade.Yard2 => Sprite.Yard2, InstallationUpgrade.Yard3 => Sprite.Yard3,
+            InstallationUpgrade.Repair => Sprite.Repair, InstallationUpgrade.Repair2 => Sprite.Hospital,
             InstallationUpgrade.MineOutput => Sprite.Refinery, InstallationUpgrade.MineArmor => Sprite.Bunker,
+            InstallationUpgrade.MineOutput3 => Sprite.IndustrialMine,
             InstallationUpgrade.Shield => Sprite.Shield, InstallationUpgrade.Shield2 => Sprite.ShieldArray,
+            _ when kind==InstallationKind.Yard1 => Sprite.Yard1,
             _ => kind==InstallationKind.Mine ? Sprite.Mine : Sprite.Station
-        });
+        },null);
+    }
+    public static void Building(CanvasItem c,InstallationKind kind,InstallationUpgrade upgrade,Color team,float heading,float charge)
+    {
+        VisualStyle.Glow(c,Vector2.Zero,80,team,.18f);
+        var (hull,head) = Parts(kind,upgrade);
+        Draw(c,team,hull);
+        if (head is { } gun) Draw(c,team,gun,heading);
         if (charge>0) VisualStyle.Glow(c,Vector2.Zero,40,VisualStyle.Cyan,.58f*charge);
-        if (upgrade==InstallationUpgrade.MineOutput) VisualStyle.Glow(c,Vector2.Zero,34,new Color("ff9440"),.4f);
+        if (upgrade is InstallationUpgrade.MineOutput or InstallationUpgrade.MineOutput3)
+            VisualStyle.Glow(c,Vector2.Zero,34,new Color("ff9440"),.4f);
     }
 }
 
@@ -388,12 +408,95 @@ internal sealed partial class ModulePainter
         PlateBox(4,-4,2,8,laser ? Ice : Gold);
     }
 
+    private void Citadel()
+    {
+        // Octagonal armour, paired reactor banks and independent gun wells.
+        Panel(-75,-75,150,150,_dark,46);
+        Panel(-71,-71,142,142,Steel,43);
+        Panel(-67,-67,134,134,Night,40);
+        Hub(64,_trim);
+        for (int i=0;i<32;i++)
+        {
+            var p=Vector2.Right.Rotated(Mathf.Tau*i/32)*55;
+            int x=Mathf.RoundToInt(p.X),y=Mathf.RoundToInt(p.Y);
+            Panel(x-4,y-4,9,9,Shadow,2);
+            PlateBox(x-2,y-1,5,2,i%4==0 ? Gold : _trim);
+        }
+        for (int s=-1;s<=1;s+=2)
+        {
+            int y=s*68;
+            Panel(-24,y-18,48,36,_base,9);
+            Panel(-17,y-13,34,26,Steel,5);
+            PlateBox(-13,y-9,26,18,Ink);
+            for (int k=-2;k<=2;k++)
+            {
+                PlateBox(k*5-1,y-7,3,14,Jade);
+                PlateBox(k*5-1,y-6,3,10,Ice);
+                PlateBox(k*5-1,y-6,3,3,Light);
+            }
+            int x=s*70;
+            Panel(x-16,-32,32,64,_base,9);
+            Panel(x-12,-23,24,46,Shadow,5);
+            for (int k=-3;k<=3;k++)
+            {
+                PlateBox(x-8,k*5-2,16,4,Ink);
+                PlateBox(x-7,k*5-2,14,2,k==0 ? Gold : Rim);
+            }
+            for (int side=-1;side<=1;side+=2)
+            {
+                Panel(x-9,side*33-7,18,14,Steel,4);
+                PlateBox(x-5,side*33-2,10,4,Ink);
+                PlateBox(x-4,side*33-1,8,2,Gold);
+            }
+            Panel(27,s*45-17,31,34,_base,8);
+            Panel(32,s*45-12,21,24,Shadow,4);
+            for (int k=-1;k<=1;k++)
+            {
+                PlateBox(36,s*45+5*k-2,13,4,Ink);
+                PlateBox(37,s*45+5*k-1,11,2,Ice);
+            }
+            var mount=BaseStation.Mount(s)/StationPainter.Pixel;
+            x=Mathf.RoundToInt(mount.X);
+            y=Mathf.RoundToInt(mount.Y);
+            Panel(x-19,y-18,38,36,_base,9);
+            Ring(x,y,15,Ink); Ring(x,y,14,Rim); Ring(x,y,12,Shadow);
+            PlateBox(x-17,y-5,2,10,Gold);
+            PlateBox(x+15,y-5,2,10,Gold);
+        }
+        Hub(45,_base);
+        Ring(0,0,38,Shadow); Ring(0,0,36,Ink);
+        Ring(0,0,33,Jade); Ring(0,0,31,Ice); Ring(0,0,28,Night);
+        for (int i=0;i<12;i++)
+        {
+            var p=Vector2.Right.Rotated(Mathf.Tau*i/12)*34;
+            Panel(Mathf.RoundToInt(p.X)-4,Mathf.RoundToInt(p.Y)-4,9,9,Steel,2);
+        }
+    }
+
+    private void CitadelGun()
+    {
+        Panel(0,-11,64,22,Steel,4);
+        PlateBox(0,-6,63,12,Ink); PlateBox(0,-3,64,6,Ice); PlateBox(0,-1,64,2,Light);
+        for (int s=-1;s<=1;s+=2)
+        {
+            Panel(12,s*10-4,47,8,_base);
+            for (int i=0;i<5;i++) PlateBox(27+i*6,s*10-2,3,4,Gold);
+        }
+        Panel(55,-9,10,18,Shadow);
+        PlateBox(59,-6,3,12,Ice);
+        Panel(-25,-22,46,44,_base,10);
+        Panel(-20,-17,35,34,Steel,8);
+        Panel(-16,-13,27,26,Night,6);
+        Diamond(9,Jade,Ice);
+        PlateBox(-3,-3,6,6,Light);
+    }
+
     public void Structure(Sprite id,Vector2I center)
     {
         (_x,_y)=(center.X,center.Y);
         _grid = id switch
         {
-            Sprite.Yard1 or Sprite.Yard2 or Sprite.Yard3 or Sprite.Command2 => 1,
+            Sprite.Yard1 or Sprite.Yard2 or Sprite.Yard3 or Sprite.Command2 or Sprite.CommandGun2 => 1,
             Sprite.Command or Sprite.CommandGun => 3/StationPainter.Pixel,
             Sprite.Interceptor or Sprite.Emitter or Sprite.InterceptorIcon => 1.55f/StationPainter.Pixel,
             _ => 2/StationPainter.Pixel
@@ -426,30 +529,8 @@ internal sealed partial class ModulePainter
                 Panel(-18,-7,13,14,_base,3);
                 PlateBox(-15,-4,6,8,Night); PlateBox(-14,-3,2,6,siege ? Gold : Ice);
                 break;
-            case Sprite.Command2:
-                // Reinforced segmented rim and recessed auxiliary gun mounts.
-                Hub(87,_trim);
-                for(int i=0;i<32;i++)
-                {
-                    var p=Vector2.Right.Rotated(Mathf.Tau*i/32)*81;
-                    int x=Mathf.RoundToInt(p.X),y=Mathf.RoundToInt(p.Y);
-                    Panel(x-5,y-5,10,10,i%2==0 ? _base : Steel,3);
-                    PlateBox(x-2,y-1,4,2,i%4==0 ? Ice : Night);
-                }
-                Structure(Sprite.Command,center);
-                _grid=1;
-                for(int side=-1;side<=1;side+=2)
-                {
-                    var mount=BaseStation.Mount(side)/StationPainter.Pixel;
-                    int x=Mathf.RoundToInt(mount.X),y=Mathf.RoundToInt(mount.Y);
-                    Panel(x-17,y-15,34,30,_base,7);
-                    Ring(x,y,13,Ink);
-                    Ring(x,y,12,Rim);
-                    Ring(x,y,10,Shadow);
-                    PlateBox(x-15,y-4,2,8,Gold);
-                    PlateBox(x+13,y-4,2,8,Gold);
-                }
-                break;
+            case Sprite.Command2: Citadel(); break;
+            case Sprite.CommandGun2: CitadelGun(); break;
             case Sprite.Command:
                 Hub(28,_trim);
                 Corners(18,Gold);
@@ -457,6 +538,40 @@ internal sealed partial class ModulePainter
                 Hub(20,_base);
                 Ring(0,0,13,Steel);
                 Ring(0,0,11,Ice);
+                break;
+            case Sprite.IndustrialMine:
+                Extractor(true,false);
+                for (int side=-1;side<=1;side+=2)
+                {
+                    Panel(side*21-7,-19,14,38,Steel,4);
+                    Panel(side*21-5,-15,10,30,_dark,3);
+                    for (int row=-2;row<=2;row++)
+                    {
+                        PlateBox(side*21-3,row*5-1,6,3,Amber);
+                        PlateBox(side*21-3,row*5-1,6,1,Gold);
+                    }
+                }
+                Ring(0,0,10,Ink); Ring(0,0,9,Amber); Diamond(8,Gold,Light);
+                break;
+            case Sprite.FortressMine:
+                Extractor(false,true);
+                for (int sx=-1;sx<=1;sx+=2)
+                for (int sy=-1;sy<=1;sy+=2)
+                {
+                    Panel(sx*18-9,sy*18-9,18,18,Steel,5);
+                    Panel(sx*18-6,sy*18-6,12,12,_base,3);
+                    PlateBox(sx*18-4,sy*18-2,8,4,Ink);
+                    PlateBox(sx*18-3,sy*18-1,6,2,Gold);
+                }
+                Hub(12,Gold);
+                break;
+            case Sprite.LightGun:
+                Panel(-8,-7,15,14,_base,3);
+                Panel(1,-3,19,6,Steel,1);
+                PlateBox(6,-1,12,2,Shadow);
+                Panel(16,-4,5,8,Shadow,1);
+                PlateBox(19,-2,1,4,Gold);
+                Diamond(5,Amber,Gold);
                 break;
             case Sprite.Mine: case Sprite.Bunker: case Sprite.Refinery:
                 Extractor(id==Sprite.Refinery,id==Sprite.Bunker);

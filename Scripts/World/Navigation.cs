@@ -25,8 +25,15 @@ public static class Navigation
 
     public static bool Clear(WorldManager world,Vector2 from,Vector2 to,float margin)
     {
+        var min=from.Min(to)-Vector2.One*margin;
+        var max=from.Max(to)+Vector2.One*margin;
         foreach (var rock in world.Asteroids)
-            if (Blocks(rock.Center,rock.Radius,from,to,margin)) return false;
+        {
+            var center=rock.Center;
+            float r=rock.Radius;
+            if (center.X+r<min.X || center.X-r>max.X || center.Y+r<min.Y || center.Y-r>max.Y) continue;
+            if (Blocks(center,r,from,to,margin)) return false;
+        }
         if (margin > 0)
         {
             foreach (var station in world.Bases)
@@ -40,7 +47,7 @@ public static class Navigation
     }
     public static bool ClearTraffic(WorldManager world,Vector2 from,Vector2 to,float radius,ShipController? actor)
     {
-        foreach (var ship in world.Ships)
+        foreach (var ship in world.TrafficCandidates)
         {
             if (BlocksTraffic(ship,actor) && Blocks(ship.Position,ship.Radius,from,to,radius + 8)) return false;
         }
@@ -48,7 +55,7 @@ public static class Navigation
     }
 
     private static bool BlocksTraffic(ShipController ship,ShipController? actor) => ship != actor && ship.Alive &&
-        ship.Order is (OrderKind.Idle or OrderKind.Hold or OrderKind.Repair) && ship.Velocity.LengthSquared() <= 225;
+        ship.CanBlockTraffic && ship.Velocity.LengthSquared() <= 225;
 
     private static bool InCluster(WorldManager world,Vector2 from,float radius)
     {

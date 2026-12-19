@@ -19,7 +19,7 @@ public partial class EconomySystem : Node
     public void Initialize(GameManager game)
     {
         _game = game;
-        System.Array.Fill(_resources,game.Rules.Mode == MatchMode.Sandbox ? 50000 : game.Rules.Strategic ? 640 : game.Level.StartingResources);
+        System.Array.Fill(_resources,game.Rules.Strategic ? 640 : game.Level.StartingResources);
     }
     public double Resources(Team team) => _resources[(int)team];
     public int PointCount(Team team) => _game.World.Points.Count(p => p.Owner == team);
@@ -27,7 +27,9 @@ public partial class EconomySystem : Node
     {
         if (!_game.Rules.Strategic) return _game.Level.BaseIncome + PointCount(team) * _game.Level.PointIncome;
         float mining = _game.Strategy.Installations.Where(s => s.Team == team).Sum(s => s.Income);
-        float income = (_game.Rules.Mode == MatchMode.Sandbox ? 1000 : _game.Rules.Mode == MatchMode.Control ? 12 : 5) + mining;
+        float baseline = _game.Rules.Mode == MatchMode.Control ? 12 :
+            _game.Sandbox != null && !_game.World.Bases[(int)team].Alive ? 0 : 5;
+        float income = baseline + mining;
         return income * (_game.Network.BotDifficulty(team) == 3 ? 1.65f : 1);
     }
     public void ApplyReplica(double player,double opponent) { _resources[0] = player; _resources[1] = opponent; }

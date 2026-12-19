@@ -40,12 +40,14 @@ public partial class EnemyAI : Node
         Develop(home,ships,structures,difficulty);
         var repairDock = world.RepairDocks.FirstOrDefault(d => d.Team == _side);
         if (repairDock != null)
-            foreach (var ship in ships.Where(s => !s.CanBuild && s.Order != OrderKind.Repair && s.Hp < s.InitialHp * .55f))
+            foreach (var ship in ships.Where(s => !s.CanBuild && s.Order != OrderKind.Repair && s.Hp < s.InitialHp * .55f &&
+                (_game.Sandbox == null || (!s.Selected && s.Order == OrderKind.Idle))))
             {
                 ship.RepairStation = repairDock;
                 ship.GiveOrder(OrderKind.Repair,repairDock.Staging);
             }
-        var fleet = ships.Where(s => !s.CanBuild && s.HasWeapons && s.Order == OrderKind.Idle).ToList();
+        var fleet = ships.Where(s => !s.CanBuild && s.HasWeapons && s.Order == OrderKind.Idle &&
+            (_game.Sandbox == null || !s.Selected)).ToList();
         var threat = world.Nearby(home.Position,1400).FirstOrDefault(s => !world.Allied(s.Team,_side));
         if (threat != null) { FleetOrders.Issue(fleet,OrderKind.Attack,threat.Position,threat); return; }
         foreach (var mine in structures.Where(s => s.Kind == InstallationKind.Mine).OrderByDescending(s => s.UnderFire))
@@ -108,14 +110,15 @@ public partial class EnemyAI : Node
         var world = _game.World;
         var strategy = _game.Strategy;
         var builders = ships.Where(s => s.CanBuild).ToArray();
-        var idle = builders.Where(b => !strategy.Busy(b)).ToList();
+        var idle = builders.Where(b => !strategy.Busy(b) &&
+            (_game.Sandbox == null || (!b.Selected && b.Order == OrderKind.Idle))).ToList();
         var sites = strategy.AlliedSites(_side).ToArray();
         var ours = sites.Where(p => p.Owner == _side).ToArray();
         var mines = structures.Where(s => s.Kind == InstallationKind.Mine).ToArray();
         var yard = structures.FirstOrDefault(s => s.Yard != null);
         var guns = structures.Where(s => s.Kind == InstallationKind.Defense).ToArray();
         var inward = world.Inward(home.Position);
-        bool mining = _game.Rules.Mode == MatchMode.Attrition;
+        bool mining = _game.Rules.Mining;
         double reserved = ours.Where(p => p.Active).Sum(p => p.Remaining);
         double Available() => _game.Economy.Resources(_side) - reserved;
 
@@ -168,6 +171,14 @@ public partial class EnemyAI : Node
                 if (world.Installations.Any(s => s.Kind == InstallationKind.Mine && s.Position.DistanceTo(point.Position)<80)) continue;
                 if (world.CanSee(_side,point.Position) && world.Nearby(point.Position,600)
                     .Any(s => s.Alive && !world.Allied(_side,s.Team) && s.HasWeapons)) continue;
+                if (strategy.MineRuins(point.Position) is { } ruins && world.CanSee(_side,point.Position))
+                {
+                    if (builders.Any(b => strategy.SalvageTargets(b.Serial).Any(t => t.At == point.Position))) continue;
+                    var collector = idle.MinBy(b => b.Position.DistanceSquaredTo(point.Position))!;
+                    strategy.Salvage(collector,ruins);
+                    idle.Remove(collector);
+                    return true;
+                }
                 if (Place(InstallationKind.Mine,point.Position)) return true;
             }
             return false;
@@ -256,6 +267,13 @@ public partial class EnemyAI : Node
                 difficulty >= 2 ? InstallationUpgrade.Missile : InstallationUpgrade.Cannon,180);
             if (_built >= 2 && factory.Queue.Count == 0 && factory.Tier < 3)
                 Upgrade(yard,factory.Tier == 1 ? InstallationUpgrade.Yard2 : InstallationUpgrade.Yard3,400);
+            if (factory.Tier >= 2 && mines.Length >= 2)
+            {
+                var mature = mines.FirstOrDefault(m => m.Pending == null && !m.UnderFire &&
+                    m.Upgrade is InstallationUpgrade.MineOutput or InstallationUpgrade.MineArmor);
+                if (mature != null) Upgrade(mature,mature.Upgrade == InstallationUpgrade.MineArmor
+                    ? InstallationUpgrade.MineFortress : InstallationUpgrade.MineOutput3,650);
+            }
         }
         int fleetTarget = _game.Elapsed < 110 ? 2 : 5 + difficulty * 3 + (int)(_game.Elapsed / 160);
         if (factory.Queue.Count != 0 || ships.Length-builders.Length >= fleetTarget) return;

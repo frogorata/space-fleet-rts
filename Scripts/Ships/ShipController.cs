@@ -38,8 +38,10 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     public IEnumerable<RouteMarker> RouteMarkers()
     {
         if (_replicaRouteMarkers != null) return _replicaRouteMarkers;
-        if (Order is OrderKind.Idle or OrderKind.Hold) return Array.Empty<RouteMarker>();
-        var commands = _orders.Prepend(new ShipCommand(Order,Destination,AttackTarget));
+        IEnumerable<ShipCommand> commands = _orders;
+        if (Order is not (OrderKind.Idle or OrderKind.Hold))
+            commands = commands.Prepend(new ShipCommand(Order,Destination,AttackTarget));
+        else if (_orders.Count == 0) return Array.Empty<RouteMarker>();
         if (_resupplying) commands = commands.Prepend(new ShipCommand(OrderKind.Move,_supplyPoint));
         return commands.Select(command =>
         {
@@ -67,18 +69,31 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
                 data[index++] = (byte)(Mathf.RoundToInt((_partsBySlot[i]?.AimAngle ?? 0) * (256 / Mathf.Tau)) & 255);
         return data;
     }
-    // Omit undamaged hulls entirely. Index + two bytes for each scarred tile.
+    // Omit intact tiles. Each entry holds the slot, two breach bytes and the scorch sector.
     internal byte[]? DamageMarks()
     {
         List<byte>? data = null;
         for (int i=0;i<_partsBySlot.Length;i++)
         {
             int marks = _partsBySlot[i]?.Skin.Marks ?? 0;
-            if (marks == 0) continue;
+            byte scorch = _partsBySlot[i]?.Scorch ?? 0;
+            if (marks == 0 && scorch == 0) continue;
             data ??= new();
-            data.Add((byte)i); data.Add((byte)marks); data.Add((byte)(marks>>8));
+            data.Add((byte)i); data.Add((byte)marks); data.Add((byte)(marks>>8)); data.Add(scorch);
         }
         return data?.ToArray();
+    }
+    internal byte[]? FlakTimers()
+    {
+        List<byte>? timers = null;
+        for (int slot = 0;slot < _partsBySlot.Length;slot++)
+        {
+            if (_partsBySlot[slot] is not { Definition.Kind:ModuleKind.Flak,Cooldown:>0 } gun) continue;
+            timers ??= new();
+            timers.Add((byte)slot);
+            timers.Add((byte)Mathf.Clamp(Mathf.CeilToInt(gun.Cooldown*100),1,255));
+        }
+        return timers?.ToArray();
     }
     public float[] ModuleHealth()
     {
@@ -99,7 +114,19 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     private readonly List<Vector2> _route = new();
     private Vector2 _routeGoal = new(-10000,-10000);
     public bool Selected { get; set; }
-    public OrderKind Order { get; private set; }
+    private OrderKind _order;
+    public OrderKind Order
+    {
+        get => _order;
+        private set
+        {
+            if (_order==value) return;
+            _order=value;
+            if (CanBlockTraffic && Alive) World.TrafficCandidates.Add(this);
+            else World.TrafficCandidates.Remove(this);
+        }
+    }
+    internal bool CanBlockTraffic => Order is OrderKind.Idle or OrderKind.Hold or OrderKind.Repair;
     public Vector2 Destination { get; private set; }
     public ICombatTarget? AttackTarget { get; private set; }
     public ICombatTarget? AutoTarget { get; set; }
@@ -171,6 +198,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     private void Recalculate()
     {
         // Mounts only change when modules are added, detached or destroyed.
+        Visual.RebuildMasks();
         Visual.RefreshHull();
         Weapons.Clear();
         Interceptors.Clear();
@@ -203,14 +231,21 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     public void GiveOrder(OrderKind kind, Vector2 destination, ICombatTarget? target = null,bool append = false,bool playerAttack = false)
     {
         if (!Alive) return;
-        if (append && Order is not (OrderKind.Idle or OrderKind.Hold))
+        if (append && (Order is not (OrderKind.Idle or OrderKind.Hold) || _game.Strategy.Busy(this)))
         {
             if (_orders.Count < 64) _orders.Enqueue(new ShipCommand(kind,destination,target,playerAttack));
             return;
         }
+        StartOrder(kind,destination,target,playerAttack,!append);
+    }
+    // Moving between work sites must preserve waypoints queued after the job.
+    internal void ApproachSite(Vector2 destination) => StartOrder(OrderKind.Move,destination,null,false,false);
+
+    private void StartOrder(OrderKind kind,Vector2 destination,ICombatTarget? target,bool playerAttack,bool replace)
+    {
         var resolved = _game.World.NavigablePosition(destination, Radius + 5);
-        if (!playerAttack && !append && _orders.Count == 0 && kind == Order && resolved.DistanceTo(Destination) < 20 && ReferenceEquals(target,AttackTarget)) return;
-        if (!append) _orders.Clear();
+        if (!playerAttack && replace && _orders.Count == 0 && kind == Order && resolved.DistanceTo(Destination) < 20 && ReferenceEquals(target,AttackTarget)) return;
+        if (replace) _orders.Clear();
         _playerAttack = playerAttack;
         _routeRetry = 0;
         _resupplying = false;
@@ -224,7 +259,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         GiveOrder(OrderKind.Move,destination);
         _arrivalFacing = facing;
     }
-    public void ApplyReplica(MatchSnapshot.ShipState state)
+    public void ApplyReplica(MatchSnapshot.ShipState state,bool known=true)
     {
         _replicaPosition = new Vector2(state.X,state.Y); _replicaAngle = state.Angle;
         if (_game.ManualPause)
@@ -239,11 +274,12 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         for (int i = 0; i < state.Route.Length; i += 2)
             _orders.Enqueue(new ShipCommand(OrderKind.Move,new Vector2(state.Route[i],state.Route[i + 1])));
         bool changed = false;
-        int heading = 0, scar = 0;
+        int heading = 0, scar = 0, flak = 0;
         for (int i = 0; i < Design.Modules.Count; i++)
         {
             var placement = Design.Modules[i];
             var part = _partsBySlot[i];
+            bool existing = known && part!=null;
             int head = ModuleCatalog.Rotating(placement.Kind) ? heading++ : -1;
             float hp = state.Health[i];
             if (hp <= 0)
@@ -262,12 +298,24 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
                 if (_game.ManualPause) part.AimAngle = part.ReplicaAngle;
             }
             ushort marks=0;
-            if (state.Scars is { } data && scar+2<data.Length && data[scar]==i)
+            byte scorch=0;
+            if (state.Scars is { } data && scar+3<data.Length && data[scar]==i)
             {
                 marks=(ushort)(data[scar+1] | data[scar+2]<<8);
-                scar+=3;
+                scorch=data[scar+3];
+                scar+=4;
             }
-            part.ApplyReplica(hp,marks);
+            part.SetScorch(scorch);
+            if (placement.Kind == ModuleKind.Flak)
+            {
+                part.Cooldown = 0;
+                if (state.Flak is { } timers && flak+1<timers.Length && timers[flak]==i)
+                {
+                    part.Cooldown = timers[flak+1]*.01f;
+                    flak+=2;
+                }
+            }
+            part.ApplyReplica(hp,marks,existing);
         }
         if (changed) Recalculate();
         if (state.Shield < Shield) _lastShieldHit = _game.Elapsed;
@@ -291,7 +339,8 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     {
         Order = OrderKind.Idle; AttackTarget = null; AutoTarget = null;
         _playerAttack = _resupplying = false;
-        if (_orders.TryDequeue(out var next)) GiveOrder(next.Kind,next.Destination,next.Target,true,next.PlayerAttack);
+        if (_orders.Count > 0 && !_game.Strategy.Busy(this) && _orders.TryDequeue(out var next))
+            StartOrder(next.Kind,next.Destination,next.Target,next.PlayerAttack,false);
     }
     public void SetRepairDestination(Vector2 destination)
     {
@@ -318,7 +367,11 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
             part = new ShipModule(); part.Initialize(this,missing!,0); Modules.Add(part);
             _partsBySlot[Design.Modules.IndexOf(missing!)] = part;
         }
-        part.Repair(restore); if (missing != null) Recalculate(); QueueRedraw(); return restore;
+        part.Repair(restore);
+        if (missing != null) Recalculate();
+        if (!NeedsRepair) foreach (var m in Modules) m.SetScorch(0);
+        QueueRedraw();
+        return restore;
     }
     public bool TryConsume(ModuleKind weapon)
     {
@@ -472,28 +525,29 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         Vector2 avoid = Vector2.Zero;
         if (moving && Stats.Speed > 0)
         {
-            foreach (var other in _game.World.Nearby(GlobalPosition, Radius + World.MaxShipRadius + 100))
+            var currentPosition = GlobalPosition;
+            foreach (var other in _game.World.Nearby(currentPosition, Radius + World.MaxShipRadius + 100))
             {
                 if (other == this || !other.Alive) continue;
-                var diff = GlobalPosition - other.GlobalPosition;
+                var diff = currentPosition - other.GlobalPosition;
                 float clearance = Radius + other.Radius + 55;
                 if (diff.LengthSquared() < clearance * clearance)
                 {
                     var normal = diff.LengthSquared() < 1 ? Vector2.Right.Rotated(Serial) : diff.Normalized();
                     avoid += normal * (1 - diff.Length() / clearance) * 2.2f;
                     var forward = offset.Normalized();
-                    if (other.Velocity.Dot(forward) < 0 && (other.Position - Position).Dot(forward) > 0 && diff.Length() < Radius + other.Radius + 50)
+                    if (other.Velocity.Dot(forward) < 0 && diff.Dot(forward) < 0 && diff.Length() < Radius + other.Radius + 50)
                         avoid += forward.Orthogonal() * .45f;
                 }
             }
             foreach (var station in _game.World.Bases)
             {
-                var diff = GlobalPosition - station.GlobalPosition;
+                if (!station.Alive) continue;
+                var diff = currentPosition - station.GlobalPosition;
                 float clearance = Radius + station.Radius + 65;
                 if (diff.LengthSquared() < clearance * clearance)
                     avoid += diff.Normalized() * (1 - diff.Length() / clearance) * 2.5f;
             }
-            var currentPosition = GlobalPosition;
             foreach (var rock in _game.World.Asteroids)
             {
                 var diff = currentPosition - rock.Center; float clearance = Radius + rock.Radius + 45;
@@ -507,21 +561,24 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         float desiredSpeed = moving ? Mathf.Min(topSpeed, Mathf.Sqrt(2 * Math.Max(Stats.Acceleration, 25) * Mathf.Max(0,distance - stopDistance))) : 0;
         var wantedVelocity = direction * desiredSpeed;
         float acceleration = moving ? Mathf.Max(Stats.Acceleration,Order == OrderKind.Repair ? 25 : 0) : Mathf.Max(65, Stats.Acceleration * 1.6f);
-        Velocity = Velocity.MoveToward(wantedVelocity, acceleration * dt);
+        var velocity = Velocity.MoveToward(wantedVelocity, acceleration * dt);
+        var start=Position;
         // Braking and a swept terrain check prevent corner cutting at high inertia/time scales.
-        if (Velocity != Vector2.Zero && !Navigation.Clear(World,Position,Position + Velocity * dt,Radius + 3))
+        if (velocity != Vector2.Zero && !Navigation.Clear(World,start,start + velocity * dt,Radius + 3))
         {
-            Velocity = direction * Mathf.Min(desiredSpeed,45);
-            if (!Navigation.Clear(World,Position,Position + Velocity * dt,Radius + 3)) { Velocity = Vector2.Zero; _route.Clear(); _routeRetry = 0; }
+            velocity = direction * Mathf.Min(desiredSpeed,45);
+            if (!Navigation.Clear(World,start,start + velocity * dt,Radius + 3)) { velocity = Vector2.Zero; _route.Clear(); _routeRetry = 0; }
         }
+        Velocity=velocity;
         var face = !moving && _arrivalFacing is { } facing ? Vector2.Right.Rotated(facing) * 10
-            : target != null && Order != OrderKind.Move && !_resupplying ? target.GlobalPosition - GlobalPosition : Velocity;
+            : target != null && Order != OrderKind.Move && !_resupplying ? target.GlobalPosition - GlobalPosition : velocity;
         if (face.LengthSquared() > 25)
         {
-            float turn = Mathf.Clamp(Mathf.AngleDifference(Rotation, face.Angle()), -dt * TurnRate(), dt * TurnRate());
-            Rotation += turn;
+            float rotation=Rotation, limit=dt*TurnRate();
+            float turn = Mathf.Clamp(Mathf.AngleDifference(rotation, face.Angle()), -limit,limit);
+            if (turn!=0) Rotation=rotation+turn;
         }
-        if (Velocity != Vector2.Zero) MoveAndSlide();
+        if (velocity != Vector2.Zero) MoveAndSlide();
         var current = Position;
         var resolved = World.ResolvePenetration(current,Radius);
         if (resolved != current) Position = resolved;
@@ -597,6 +654,15 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         {
             var entry = start.Lerp(end,entries[0]);
             var hit = ToGlobal(entry);
+            // Stain neighbours before a lethal hit can detach them or create a wreck.
+            if (kind == ModuleKind.Missile && damage > 0)
+            {
+                foreach (var neighbour in Modules)
+                {
+                    if (neighbour == first || !neighbour.Placement.Touches(first.Placement)) continue;
+                    neighbour.SetScorch((byte)(16 + Plating.Sector(entry-neighbour.Offset)));
+                }
+            }
             first.Damage(pulse && ModuleCatalog.IsArmor(first.Definition.Kind) ? damage * .55f : damage,entry-first.Offset);
             return hit;
         }
@@ -662,6 +728,14 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         if (slot >= 0) _partsBySlot[slot] = null;
         Modules.Remove(module);
     }
+    internal void EraseFromSandbox()
+    {
+        if (!Alive || _game.Sandbox == null) return;
+        Alive = false;
+        _game.World.RemoveShip(this,loss:false);
+        Hide();
+        QueueFree();
+    }
     public void DestroyShip()
     {
         if (!Alive) return;
@@ -676,8 +750,9 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         if (ShieldCapacity > 0 && Shield > .1f)
         {
             float hit = _game.Elapsed - _lastShieldHit < .35f ? 1 : 0;
-            DrawCircle(Vector2.Zero,ShieldRadius,new Color(VisualStyle.Cyan,.025f + hit * .06f));
-            DrawArc(Vector2.Zero,ShieldRadius,0,Mathf.Tau,60,new Color(VisualStyle.Cyan,.16f + .25f * Shield / ShieldCapacity + hit * .3f),1.4f,true);
+            bool far = _game.Camera.Zoom.X<.25f;
+            if (!far || hit>0) DrawCircle(Vector2.Zero,ShieldRadius,new Color(VisualStyle.Cyan,.025f + hit * .06f));
+            DrawArc(Vector2.Zero,ShieldRadius,0,Mathf.Tau,far ? 20 : 60,new Color(VisualStyle.Cyan,.16f + .25f * Shield / ShieldCapacity + hit * .3f),1.4f,true);
         }
         bool low = AmmoCapacity > 0 && Ammo <= AmmoCapacity * .2f || AmmoCapacity == 0 && OutOfAmmo;
         if (low && Team == _game.LocalTeam)

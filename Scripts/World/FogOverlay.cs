@@ -46,7 +46,7 @@ public partial class FogOverlay : Node2D
             int i = y * 192 + x;
             bool visible = current[i];
             if (visible) _explored[i] = 1;
-            pixels[i * 4] = 8; pixels[i * 4 + 1] = 13; pixels[i * 4 + 2] = 22;
+            pixels[i * 4] = pixels[i * 4 + 1] = pixels[i * 4 + 2] = 255;
             pixels[i * 4 + 3] = visible ? (byte)0 : _explored[i] == 1 ? (byte)125 : (byte)225;
         }
         using var image = Image.CreateFromData(192,120,false,Image.Format.Rgba8,pixels);
@@ -56,6 +56,7 @@ public partial class FogOverlay : Node2D
 
     public override void _Draw()
     {
-        if (_mask != null) DrawTextureRect(_mask,new Rect2(Vector2.Zero,Game.World.MapSize),false);
+        if (_mask != null) DrawTextureRect(_mask,new Rect2(Vector2.Zero,Game.World.MapSize),false,
+            VisualStyle.Dark ? new Color("080d16") : new Color("98abc2"));
     }
 }

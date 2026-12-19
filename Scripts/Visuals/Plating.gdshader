@@ -1,7 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-uniform float battle_time;
 varying flat vec4 paint;
 
 void vertex() {
@@ -30,25 +29,45 @@ vec2 cut(vec2 p, vec2 half_size, float mark, bool building, float rough) {
     return vec2(min(dist,building ? split : max(split,0.64-loss*0.32-along))+rough,loss);
 }
 
+float break_distance(vec2 wound) {
+    return wound.y>0.52 ? wound.x + 0.39 - 0.45*(wound.y-0.52) : 1.0;
+}
+
 void fragment() {
     // Only plate draws carry the marker byte. Text, glows and bars use regular tint.
-    if (paint.a==254.0 && paint.b>0.0 && paint.b<96.0 && paint.r>=16.0) {
-        bool building = paint.b>=16.0;
+    bool module_sheet = abs(TEXTURE_PIXEL_SIZE.x*512.0-1.0)<0.001;
+    bool atlas = module_sheet || abs(TEXTURE_PIXEL_SIZE.x*1056.0-1.0)<0.001;
+    // On scorched tiles blue contains the local direction and dimensions.
+    bool scorched = module_sheet && (paint.a==250.0 || paint.a==251.0);
+    bool wreck = paint.a==249.0 || (scorched && paint.a==251.0);
+    if (scorched || (atlas && paint.b>=133.0 && paint.b<=216.0 &&
+            (wreck || (paint.a>=128.0 && paint.a<=248.0 && paint.r>=16.0)))) {
+        float geometry = scorched ? mod(paint.b,16.0) : paint.b-128.0;
+        bool building = geometry>=16.0;
         vec4 plate = texture(TEXTURE,UV);
+        if (plate.a==0.0) discard;
         vec2 texel = floor(UV/TEXTURE_PIXEL_SIZE)+0.5;
-        vec2 half_size = building ? vec2(paint.b) : 8.0*vec2(mod(paint.b,4.0),floor(paint.b/4.0));
+        vec2 half_size = building ? vec2(geometry) : 8.0*vec2(mod(geometry,4.0),floor(geometry/4.0));
         vec2 p = building ? mod(texel,176.0)-88.0 : mod(texel,48.0)-half_size;
         float noise = grain(p);
         float rough = (noise-0.5)*0.09 + (grain(floor(p/(building?5.0:2.0)))-0.5)*0.24;
         if (building) rough += (grain(floor(p/vec2(13.0,9.0)))-0.5)*0.38;
-        vec2 wound = cut(p,half_size,paint.r,building,rough);
+        vec2 wound = paint.r>=16.0 ? cut(p,half_size,paint.r,building,rough) : vec2(10.0,0.0);
+        float broken = break_distance(wound);
+        float temperature = mod(paint.a-128.0,11.0)*0.1;
         if (paint.g>=16.0) {
             vec2 second = cut(p,half_size,paint.g,building,rough);
-            if (second.x<wound.x) wound = second;
+            // A shallower overlapping hit may own the colour here, but it
+            // cannot replace a section already lost to the deeper breach.
+            if (building) broken = min(broken,break_distance(second));
+            if (second.x<wound.x) {
+                wound = second;
+                temperature = floor((paint.a-128.0)/11.0)*0.1;
+            }
         }
         float dist = wound.x;
         float loss = wound.y;
-        float heat = smoothstep(0.20,0.78,loss);
+        float heat = (wreck || scorched) ? 0.0 : smoothstep(0.08,0.65,loss)*temperature;
         vec3 col = plate.rgb * mix(0.40+noise*0.2,1.0,smoothstep(-0.02,0.22,dist));
         if (dist<0.0) {
             // Riveted lattice and conduit layer under the torn skin.
@@ -67,17 +86,45 @@ void fragment() {
                 if (mod(grid.y,3.0)==1.0 && grid.y>5.0 && grid.x<12.0) frame*=0.25;
             }
             if (building && panel<0.22 && crossbar<3.0 && grid.x>5.0)
-                frame = vec3(0.97,0.31,0.05)*(0.6+0.4*sin(battle_time*5.0+panel*60.0));
+                frame = mix(vec3(0.25,0.13,0.08),vec3(1.0,0.39,0.04),heat);
             col = mix(col*0.6,frame,smoothstep(0.11,0.48,loss));
-            if (building && loss>0.72 && panel<0.63 && dist < -0.37 && grid.x>3.0 && (!rib || panel<0.16)) plate.a=0.0;
+            // Fracture the exposed lattice in fixed, contiguous chunks. Missing sections
+            // widen with damage, never with time. Keep a few long girders across each hole.
+            if (building ? broken<1.0 : loss>0.52) {
+                float chunk = grain(floor((p+3.0)/(building ? 7.0 : 3.0)));
+                float fracture = (building ? broken : break_distance(wound)) + (chunk-0.5)*0.29;
+                fracture += rib ? 0.12 + 0.24*panel : 0.0;
+                if (fracture<0.0) plate.a=0.0;
+                else if (fracture<(building ? 0.046 : 0.095)) {
+                    col = mix(rib ? vec3(0.51,0.54,0.57) : vec3(0.10,0.08,0.08),
+                        vec3(1.0,0.22+noise*0.51,0.045),heat);
+                }
+            }
         }
         float edge = building ? 0.036 : 0.10;
         if (abs(dist)<edge) {
-            float flicker = 0.55+0.15*sin(battle_time*2.0+floor(p.y/3.0)+p.x*0.3);
-            vec3 hot = mix(vec3(0.85,0.12,0.015),vec3(1.0,0.87,0.38),noise*0.7+flicker*0.3);
-            col = mix(vec3(0.16,0.10,0.09),hot,heat*(0.75+0.25*flicker));
+            vec3 hot = mix(vec3(0.82,0.09,0.01),vec3(1.0,0.89,0.42),heat*noise);
+            col = mix(vec3(0.21,0.14,0.12)*(0.8+noise*0.5),hot,heat);
         } else if (dist>edge && dist<edge*1.8) {
             col += vec3(0.57,0.14,0.025)*heat;
+        }
+        if (scorched) {
+            float angle = floor(paint.b/16.0)*0.39269908;
+            vec2 side = vec2(cos(angle),sin(angle));
+            float distance_to_blast = length(p/half_size - side*0.94) + rough + noise*0.18;
+            float soot = 1.0-smoothstep(0.25,1.63,distance_to_blast);
+            col *= mix(vec3(1.0),vec3(0.31,0.18,0.12),soot);
+            col += vec3(0.26,0.075,0.012)*soot*step(0.86,noise);
+        }
+        // Keep the original cuts and broken ribs. Obsolete panels can fall away,
+        // but the wreck pass must never make a transparent fragment opaque.
+        if (wreck) {
+            if (plate.a==0.0) discard;
+            float seam = abs(dist + 0.04) + (noise-0.5)*0.07;
+            if (seam<0.042 && noise<0.82) discard;
+            float brightness = dot(col,vec3(0.30,0.50,0.20));
+            col = vec3(0.58,0.72,0.90)*brightness*(0.78+0.22*noise);
+            if (seam<0.09 && noise>0.72) col=vec3(0.58,0.30,0.14);
         }
         COLOR = vec4(col,plate.a);
     }

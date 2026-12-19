@@ -17,6 +17,14 @@ public sealed class ShipModule
     public Rect2 HitBox { get; private set; }
     internal int Wear => Hp < Definition.HitPoints * .45f ? 2 : Hp < Definition.HitPoints * .85f ? 1 : 0;
     internal Plating Skin;
+    internal byte Scorch { get; private set; }
+    internal void SetScorch(byte side)
+    {
+        if (Scorch == side) return;
+        Scorch = side;
+        Ship.Visual.RefreshHull();
+    }
+    internal int HullMask;
     internal Vector2 Offset { get; private set; }
     public void Initialize(ShipController ship, ModulePlacement placement,float healthFraction = 1)
     {
@@ -44,16 +52,17 @@ public sealed class ShipModule
         skin.Restore(hp/Definition.HitPoints);
         SetHealth(hp,skin);
     }
-    public void ApplyReplica(float hp,ushort marks=0)
+    public void ApplyReplica(float hp,ushort marks=0,bool known=true)
     {
-        if (hp != Hp || marks != Skin.Marks) SetHealth(hp,new Plating(marks));
+        if (hp != Hp || marks != Skin.Marks) SetHealth(hp,new Plating(marks),known);
     }
-    private void SetHealth(float value,Plating skin)
+    private void SetHealth(float value,Plating skin,bool known=true)
     {
         int wear = Wear;
-        if (value>0 && value<Hp && skin.Fracture>Skin.Fracture) Ship.ShedPlate(this,skin);
+        skin.UpdateHeat(Skin,known && value < Hp);
+        if (known && value>0 && value<Hp && skin.Fracture>Skin.Fracture) Ship.ShedPlate(this,skin);
         Hp = value;
-        if (Wear != wear || Skin.Marks != skin.Marks) Ship.Visual.RefreshHull();
+        if (Wear != wear || Ship.Visual.Detail==2 && Skin.Marks != skin.Marks) Ship.Visual.RefreshHull();
         Skin = skin;
     }
 }

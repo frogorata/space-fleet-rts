@@ -20,6 +20,7 @@ public partial class SettingsStore : Node
     public bool DarkTheme { get; set; }
     public float HudScale { get; set; } = .85f;
     public bool CompactHud { get; set; } = true;
+    public bool WarnFastSpeed { get; set; } = true;
     public bool TacticalIcons { get; set; } = true;
     public string OnlineServer { get; set; } = "";
     public string HostTunnel { get; set; } = "";
@@ -49,6 +50,8 @@ public partial class SettingsStore : Node
             HudScale = Mathf.Clamp((float)hudScale,.65f,1.15f);
         var compact = file.GetValue("video","compact_hud",true);
         if (compact.VariantType == Variant.Type.Bool) CompactHud = (bool)compact;
+        var warning = file.GetValue("video","warn_fast_speed",true);
+        if (warning.VariantType == Variant.Type.Bool) WarnFastSpeed = (bool)warning;
         var icons = file.GetValue("video","tactical_icons",true); if (icons.VariantType == Variant.Type.Bool) TacticalIcons = (bool)icons;
         var online = file.GetValue("network","server","");
         if (online.VariantType == Variant.Type.String) OnlineServer = online.AsString();
@@ -66,6 +69,7 @@ public partial class SettingsStore : Node
         file.SetValue("video","dark_theme",DarkTheme);
         file.SetValue("video","frame_limit",FrameLimit);
         file.SetValue("video","hud_scale",HudScale); file.SetValue("video","compact_hud",CompactHud);
+        file.SetValue("video","warn_fast_speed",WarnFastSpeed);
         file.SetValue("video","tactical_icons",TacticalIcons);
         file.SetValue("network","server",OnlineServer);
         file.SetValue("network","host_tunnel",HostTunnel);

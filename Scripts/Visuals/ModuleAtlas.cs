@@ -64,9 +64,20 @@ internal sealed class ModuleAtlas
     {
         Blit(c,at,size,ModuleCatalog.IsHull(k)?0:turn*Mathf.Pi/2,_tiles[(k,mask,close)],tint,mirrored && !ModuleCatalog.IsHull(k));
     }
-    public void Wreck(CanvasItem c,ModulePlacement p,Vector2 at,float rotation)
+    public void Wreck(CanvasItem c,ModulePlacement p,Vector2 at,float rotation,byte[]? tiles,int offset)
     {
-        Blit(c,at,ModuleCatalog.CellSize,rotation+p.Rotation*Mathf.Pi/2,_tiles[(p.Kind,0,false)],new Color(.58f,.61f,.67f),p.Mirrored);
+        bool hull = ModuleCatalog.IsHull(p.Kind);
+        int mask = 0;
+        var tint = new Color(.58f,.61f,.67f);
+        if (tiles != null && offset+3 < tiles.Length)
+        {
+            var skin = new Plating((ushort)(tiles[offset] | tiles[offset+1]<<8));
+            mask = tiles[offset+2];
+            if (skin.Marks != 0 || tiles[offset+3] != 0)
+                tint = skin.ModuleTint(p,tiles[offset+3],true);
+        }
+        Blit(c,at,ModuleCatalog.CellSize,rotation+(hull ? 0 : p.Rotation*Mathf.Pi/2),
+            _tiles[(p.Kind,mask,tiles!=null)],tint,!hull && p.Mirrored);
     }
     public void Head(CanvasItem c,ModuleKind k,Vector2 at,float size,float angle,Color tint,bool mirrored=false)
     {

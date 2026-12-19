@@ -2,14 +2,15 @@ using Godot;
 using System;
 using System.Linq;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace SpaceFleet;
 
 public partial class CombatSystem : Node2D
 {
     private sealed class Beam { public Vector2 A, B; public Color Color; public float Life, Duration, Width; }
-    private sealed class Debris { public Vector2 Position, Velocity; public Color Color; public float Life, Angle, PlateSize; }
-    private sealed class Burst { public Vector2 At; public Color Color; public float Size,Life,Duration,Phase; }
+    private struct Debris { public Vector2 Position, Velocity; public Color Color; public float Life, Angle, PlateSize; }
+    private struct Burst { public Vector2 At; public Color Color; public float Size,Life,Duration,Phase; }
     private sealed class Trail
     {
         private readonly Vector2[] _samples = new Vector2[12];
@@ -109,13 +110,14 @@ public partial class CombatSystem : Node2D
             }
         }
         _beams.RemoveAll(b => b.Life <= 0);
-        foreach (var piece in _debris)
+        float drag = Mathf.Exp(-dt * 2.2f);
+        foreach (ref var piece in CollectionsMarshal.AsSpan(_debris))
         {
             piece.Life -= dt; piece.Position += piece.Velocity * dt;
-            piece.Velocity *= Mathf.Exp(-dt * 2.2f); piece.Angle += dt * 5;
+            piece.Velocity *= drag; piece.Angle += dt * 5;
         }
         _debris.RemoveAll(d => d.Life <= 0);
-        foreach (var burst in _bursts) burst.Life -= dt;
+        foreach (ref var burst in CollectionsMarshal.AsSpan(_bursts)) burst.Life -= dt;
         _bursts.RemoveAll(b => b.Life <= 0);
         QueueRedraw();
     }
@@ -123,9 +125,49 @@ public partial class CombatSystem : Node2D
     public int ReplicaBeamsReceived { get; private set; }
     public Vector2? FirstReplicaMissilePosition => _replicaMissiles.Count == 0 ? null : _replicaMissiles.Values.First().Position;
     public List<MissileProjectile> Missiles { get; } = new();
+    internal void ClearSandboxEffects()
+    {
+        Missiles.Clear();
+        _debris.Clear();
+        _beams.Clear();
+        _bursts.Clear();
+        QueueRedraw();
+    }
     public int MissilesLaunched { get; private set; }
     public int MissilesIntercepted { get; private set; }
-    public void Initialize(GameManager game) { _game = game; ZIndex = 10; ProcessPhysicsPriority = 10; }
+    public void Initialize(GameManager game)
+    {
+        _game = game; ZIndex = 10; ProcessPhysicsPriority = 10;
+        TextureFilter=TextureFilterEnum.Nearest;
+        BattleArt.Prepare();
+    }
+
+    private float _lastCooling;
+    internal void RefreshDamage(float time)
+    {
+        if (_game.Network.Dedicated || time-_lastCooling<.2f) return;
+        // Include the last cold frame, even when a snapshot skips over the deadline.
+        foreach (var s in _game.World.Bases)
+            if (s.Skin.WasHot(_lastCooling)) s.QueueRedraw();
+        foreach (var s in _game.Strategy.Installations)
+            if (s.Skin.WasHot(_lastCooling))
+            {
+                s.QueueRedraw();
+                s.Yard?.QueueRedraw();
+                s.Dock?.QueueRedraw();
+            }
+        _lastCooling=time;
+    }
+
+    private void DrawVents(Rect2 visible)
+    {
+        foreach (var s in _game.World.Bases)
+            if (s.Skin.Hot && s.Alive && s.Visible && visible.HasPoint(s.Position))
+                BattleArt.Vent(this,s.Skin,s.Position,Vector2.One*s.Radius*.74f,2.1f);
+        foreach (var s in _game.Strategy.Installations)
+            if (s.Skin.Hot && s.Alive && s.Visible && visible.HasPoint(s.Position))
+                BattleArt.Vent(this,s.Skin,s.Position,Vector2.One*s.ImpactRadius*.93f,1.55f,s.Yard!=null);
+    }
     public ICombatTarget? FindTarget(Team team, Vector2 position, float range)
     {
         ICombatTarget? result = null; float best = range * range;
@@ -290,7 +332,7 @@ public partial class CombatSystem : Node2D
             missile = candidate;
         }
         if (missile == null || !ship.TryConsume(ModuleKind.Flak)) return false;
-        missile.Hp -= module.Definition.Damage;
+        missile.Hp -= 1.5f;
         module.AimAngle = (missile.Position - module.GlobalPosition).Angle() - ship.Rotation;
         module.Cooldown = module.Definition.Reload / ship.Stats.ReloadBonus;
         AddBeam(module.GlobalPosition,missile.Position,ship.Team,.08f,1);
@@ -360,7 +402,10 @@ public partial class CombatSystem : Node2D
             if (Geometry2D.GetClosestPointToSegment(missile.Target.GlobalPosition,from,next).DistanceTo(missile.Target.GlobalPosition) <= hitRadius + 4)
             {
                 ReportContact(missile.Target,missile.Team);
-                var hit = missile.Target.ReceiveHit(missile.Damage,from,missile.Target.AimPoint(from));
+                var aim = missile.Target.AimPoint(from);
+                var hit = missile.Target is ShipController ship
+                    ? ship.ReceiveHit(missile.Damage,from,aim,ModuleKind.Missile)
+                    : missile.Target.ReceiveHit(missile.Damage,from,aim);
                 AddBurst(hit,VisualStyle.Amber,35); AddDebris(hit,ModuleCatalog.ColorFor(missile.Team),6); missile.Hp = 0;
             }
             missile.Position = next;
@@ -446,6 +491,7 @@ public partial class CombatSystem : Node2D
 
     public void AddDebris(Vector2 at, Color color, int count)
     {
+        if (_game.Network.Dedicated || _game.Camera==null || _game.Camera.Zoom.X<.25f) return;
         int budget = _game.Settings.EffectsQuality == 0 ? 350 : _game.Settings.EffectsQuality == 1 ? 1000 : 1800;
         count = Math.Min(count,Math.Max(0,budget - _debris.Count));
         for (int i = 0; i < count; i++) _debris.Add(new Debris { Position = at, Velocity = Vector2.Right.Rotated(_rng.RandfRange(0, Mathf.Tau)) * _rng.RandfRange(38, 158), Color = i % 2 == 0 ? VisualStyle.Amber : color, Life = _rng.RandfRange(.35f, 1.2f), Angle = _rng.RandfRange(0, 6) });
@@ -467,8 +513,10 @@ public partial class CombatSystem : Node2D
             }
         _game.Audio.Play(color == VisualStyle.Cyan ? SoundCue.Shield :
             size >= 55 ? SoundCue.ShipBreak : size >= 24 ? SoundCue.ModuleBreak : SoundCue.Hit,at);
-        if (_bursts.Count >= (_game.Settings.EffectsQuality == 0 ? 40 : 150)) return;
-        float duration = size >= 55 ? .84f : size >= 23 ? .44f : .23f;
+        if (_game.Network.Dedicated || _bursts.Count >= (_game.Settings.EffectsQuality == 0 ? 40 : 150)) return;
+        float duration = size >= 55 ? 1.24f : size >= 23 ? .44f : .23f;
+        if (size>=55 && color!=VisualStyle.Cyan)
+            ShedPlates(at,Vector2.Right.Rotated(_rng.RandfRange(0,Mathf.Tau)),color,true);
         _bursts.Add(new Burst { At = at,Color = color,Size = size,Life = duration,Duration = duration,Phase = _rng.RandfRange(0,Mathf.Tau) });
         if (_game.Network.IsClient && size >= 24 && color != VisualStyle.Cyan) AddDebris(at,color,size >= 55 ? 14 : 4);
     }
@@ -477,7 +525,9 @@ public partial class CombatSystem : Node2D
         int quality = _game.Settings.EffectsQuality;
         var viewport = GetViewportRect().Size / _game.Camera.Zoom;
         var visible = new Rect2(_game.Camera.Position - viewport / 2,viewport).Grow(145);
-        bool detailed = quality > 0 && _game.Camera.Zoom.X > .24f;
+        bool distant = _game.Camera.Zoom.X<.25f;
+        bool detailed = quality > 0 && !distant;
+        if (detailed && _game.Camera.Zoom.X>.45f) DrawVents(visible);
         foreach (var (id,missile) in _replicaMissiles)
             if (visible.HasPoint(missile.Position)) DrawMissile(id,missile.Position,missile.Velocity,missile.Team);
         foreach (var missile in Missiles)
@@ -497,18 +547,19 @@ public partial class CombatSystem : Node2D
                 var tail = head.MoveToward(beam.A,beam.Width < 1.5f ? 18 : 42);
                 if (detailed) DrawLine(tail,head,new Color(beam.Color,.27f),6,true);
                 DrawLine(tail,head,beam.Color,beam.Width > 1.8f ? 5 : 2.7f,true);
-                DrawLine(head.Lerp(tail,.38f),head,Colors.White,1.3f,true);
+                if (!distant) DrawLine(head.Lerp(tail,.38f),head,Colors.White,1.3f,true);
                 if (detailed) VisualStyle.Glow(this,head,10,beam.Color,.66f);
                 continue;
             }
             if (detailed) DrawLine(beam.A,beam.B,new Color(beam.Color,fade * .19f),beam.Width * 5,true);
-            DrawLine(beam.A, beam.B, new Color(beam.Color, fade * .33f), beam.Width * 2.5f, true);
+            if (!distant) DrawLine(beam.A, beam.B, new Color(beam.Color, fade * .33f), beam.Width * 2.5f, true);
             DrawLine(beam.A, beam.B, new Color(beam.Color, beam.Life / beam.Duration), beam.Width, true);
+            if (distant) continue;
             DrawLine(beam.A,beam.B,new Color(Colors.White,fade),beam.Width * .47f,true);
             if (detailed) VisualStyle.Glow(this,beam.B,25,beam.Color,fade);
             DrawCircle(beam.B, 4 * beam.Life / beam.Duration, beam.Color);
         }
-        foreach (var d in _debris)
+        if (!distant) foreach (var d in _debris)
         {
             if (!visible.HasPoint(d.Position)) continue;
             if (d.PlateSize>0)
@@ -516,8 +567,10 @@ public partial class CombatSystem : Node2D
                 float fade=Mathf.Min(1,d.Life*2);
                 float w=d.PlateSize;
                 DrawSetTransform(d.Position,d.Angle);
-                DrawRect(new Rect2(-w/2,-w*.35f,w,w*.7f),new Color(d.Color,fade));
-                DrawRect(new Rect2(-w/2,-w*.35f,w*.7f,1),new Color(VisualStyle.Amber,fade));
+                DrawRect(new Rect2(-w/2,-w*.35f,w,w*.7f),new Color(d.Color.Darkened(.35f),fade));
+                DrawRect(new Rect2(-w/2,-w*.35f,w*.75f,1.4f),new Color(d.Color.Lerp(VisualStyle.Amber,fade*fade),fade));
+                DrawRect(new Rect2(-w/2,w*.22f,w*.48f,1.5f),new Color(VisualStyle.Navy,fade));
+                if (w>5) DrawRect(new Rect2(w*.13f,0,1.4f,1.4f),new Color(Colors.White,fade*.8f));
                 DrawSetTransform(Vector2.Zero);
                 continue;
             }
@@ -532,9 +585,15 @@ public partial class CombatSystem : Node2D
             bool shield = b.Color == VisualStyle.Cyan;
             var hot = shield ? VisualStyle.Cyan : VisualStyle.Amber;
             float wave = b.Size * (1 - .92f * fade * fade);
-            if (quality > 0) VisualStyle.Glow(this,b.At,size * (1 + progress),hot,fade * .76f);
+            if (distant && b.Size<16) continue;
+            if (detailed) VisualStyle.Glow(this,b.At,size * (1 + progress),hot,fade * .76f);
             if (shield || b.Size >= 22)
-                DrawArc(b.At,wave,0,Mathf.Tau,44,new Color(shield ? hot : b.Color,fade * .9f),2 * fade + .6f,true);
+                DrawArc(b.At,wave,0,Mathf.Tau,distant ? 16 : 44,new Color(shield ? hot : b.Color,fade * .9f),2 * fade + .6f,true);
+            if (!shield && b.Size>=55)
+            {
+                int satellites = !detailed ? 0 : quality==2 && b.Size>=90 ? 4 : 2;
+                BattleArt.Blast(this,b.At,size,progress,b.Phase,satellites);
+            }
             if (detailed)
             {
                 int rays = b.Size < 23 ? 4 : quality == 2 ? 13 : 8;
@@ -543,7 +602,7 @@ public partial class CombatSystem : Node2D
                     var d = Vector2.Right.Rotated(b.Phase + i * 2.39996f);
                     var offset = d * size * (.14f + progress) * (.54f + .18f * (i % 4));
                     DrawLine(b.At + offset * (.52f + .45f * progress),b.At + offset,new Color(hot,fade),1.6f,true);
-                    if (b.Size >= 35 && !shield && i % 2 == 0)
+                    if (b.Size is >=35 and <55 && !shield && i % 2 == 0)
                     {
                         var center = b.At + offset * .42f;
                         DrawCircle(center,size * (.07f + .12f * progress),new Color(.19f,.2f,.26f,.55f * fade));
@@ -551,6 +610,7 @@ public partial class CombatSystem : Node2D
                     }
                 }
             }
+            if (!shield && b.Size>=55 && progress>.13f) continue;
             DrawCircle(b.At,size * .21f * fade,new Color(hot,fade));
             DrawCircle(b.At,size * .15f * fade,new Color(Colors.White,fade));
         }

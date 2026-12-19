@@ -1,5 +1,51 @@
 # История версий
 
+## 0.9.9 · 19 декабря 2026
+
+- В песочнице доступно восемь команд. До старта можно добавить до семи ИИ. Ручные приказы больше не отключают ИИ. При размещении флота задайте направление, протянув мышь с зажатой ЛКМ.
+- В F2 появились статистика матча и команда «Уничтожить всех». Она оставляет старые руины и новые обломки. Полная очистка карты доступна отдельно.
+- Штабу можно назначить цель и очередь целей. После потери штаба уцелевшие постройки владельца становятся заброшенными, их можно разобрать на сплав.
+- Добавлены скорости ×8 и ×16. Предупреждение можно отключить в настройках.
+- Sandbox supports eight teams and up to seven AI opponents before launch. Manual orders leave AI enabled. Drag with the left mouse button to set fleet facing during placement.
+- F2 now offers match statistics and **Destroy all**, which preserves existing ruins and leaves fresh wrecks. **Clear map** still resets the battlefield.
+- HQs accept manual targets and queued fire orders. When an HQ falls, its owner's remaining structures become abandoned and can be salvaged.
+- Added ×8 and ×16 speeds with an optional warning in Settings.
+
+## 0.9.8 · 19 декабря 2026
+
+- В одиночной песочнице появилась панель F2. Выберите одну из четырёх команд, разместите корабли по готовым или собственным чертежам, постройки любого уровня или штаб с ИИ. Щелчок по чужому кораблю переводит всю его команду на ручное управление.
+- У каждой команды свой запас в 640 сплава, действующий штаб даёт 5 сплава в секунду. Обычные заказы и строительство оплачиваются, размещение через панель бесплатно. Можно выдать ещё 1000 сплава, точечно удалить объект или очистить карту с подтверждением.
+- Press F2 in solo Sandbox to place ships, structures of any tier or an AI headquarters for one of four teams. Use built-in or custom designs. Click another team's ship to switch the entire team to manual control.
+- Each team starts with 640 alloy. An active HQ generates 5 alloy per second. Regular orders and construction cost alloy. Panel placement is free. Grant 1,000 alloy, erase a single object or confirm a full map reset.
+
+## 0.9.7 · 19 декабря 2026
+
+- Разрушенная шахта занимает месторождение до зачистки. Снижена добыча T1 и T2. Промышленная шахта T3 даёт 28 сплава в секунду, оборонная T3 получила мини-пушку и 1800 HP. Мощность одного строительного блока снижена вдвое.
+- Двойной щелчок выделяет однотипные постройки на экране. Shift + ЛКМ добавляет или убирает постройку. В группе верфей разных уровней стоимость улучшения учитывает только подходящие свободные верфи.
+- Турели сопровождают цель во время перезарядки. Зенитка перезаряжается 0,42 с, для перехвата целой ракеты нужны два попадания. Ракеты обжигают соседние блоки. Обломки сохраняют гарь и пробоины. Фоновые планеты и кольца стали темнее.
+- Mine ruins block a deposit until salvaged. T1 and T2 mines produce less alloy. The T3 industrial mine yields 28 alloy per second. The T3 defense mine has a small gun and 1,800 HP. Each fabricator now works at half its previous rate.
+- Double-click to select matching buildings on screen. Shift + click toggles individual buildings. Mixed shipyard groups show separate upgrade costs for eligible yards at each tier.
+- Turrets track targets while reloading. Flak reloads in 0.42 seconds and needs two hits to destroy an intact missile. Missile impacts scorch adjacent modules. Wrecks retain burns and hull breaches. Background planets and rings are dimmer.
+
+## 0.9.6 · 19 декабря 2026
+
+- Кнопка «Помощь» подключает сборщиков ко всему оставшемуся плану стройки. Цели зачистки пронумерованы. Shift + ПКМ по точке после обломков добавляет полёт в конец очереди.
+- Shift + ЛКМ добавляет турели и станции к выделению для группового улучшения. При нехватке сплава кнопка улучшения штаба становится серой. Турели показывают ход перезарядки. После часа матча таймер и статистика показывают часы.
+- У штаба Т2 новый бронированный корпус. На картах появились три варианта пиксельных руин. После боя руины сохраняют тип постройки, улучшения, пробоины и направление орудия. Из них можно собрать сплав. Толщина линий сетки учитывает экранный масштаб, а мелкая сетка плавно исчезает при отдалении.
+- Assist assigns builders to the remaining sites in another builder’s plan. Numbered rings show salvage targets. Shift + right-click a destination to fly there after salvage.
+- Shift + left-click adds turrets and stations to a group for upgrades. The HQ upgrade button turns gray when alloy is short. Turrets show reload progress. The match timer and statistics display hours for long matches.
+- The T2 HQ has a new armored hull. Maps feature three pixel-art ruin variants. Salvageable wrecks retain the building type, upgrades, hull breaches and weapon heading. Grid lines keep a minimum screen width and the finer grid fades when zooming out.
+
+## 0.9.5 · 19 декабря 2026
+
+- Тяжёлые попадания срывают обшивку и разрывают рёбра каркаса кораблей и построек. Из пробоин вырываются огонь и искры. Края двух пробоин остывают независимо за четыре игровые секунды. Ремонт закрывает повреждения.
+- При гибели крупных кораблей и станций за первой вспышкой следуют вторичные взрывы. Вдали мелкие эффекты упрощаются. Для ускорения больших боёв игра повторно использует кадры взрывов, данные о соседних блоках и положение кораблей при расчёте столкновений.
+- Heavy hits tear off plating and break the exposed frame on ships and structures. Fire and sparks escape through breaches. The two impact sites cool independently over four seconds of game time. Repairs close the breaches.
+- Large ships and stations erupt in a series of explosions. Distant battles use fewer small effects. Explosion frames, hull tile connections and ship positions during collision checks are reused to reduce work in large battles.
+
+- Планеты уменьшаются при отдалении камеры и смещаются медленнее флота. За краем сектора продолжается звёздное небо. Тонкая линия с отметками показывает границы игровой зоны в обеих темах.
+- Planets shrink as you zoom out and move more slowly than the fleet. Stars extend beyond the sector, with a thin marked line showing the playable boundary in both themes.
+
 ## 0.9.4 · 18 декабря 2026
 
 - Добавлены пять карт — «Мёртвая зона», «Забытый бастион», «Великая пустота», «Кольцо Сатурна» и «Последний рубеж». В лобби видны все девять карт, их размеры и число точек.

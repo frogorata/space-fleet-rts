@@ -152,6 +152,10 @@ public partial class SettingsPanel : VBoxContainer
         dark.Toggled += value => { game.Settings.DarkTheme = value; UiKit.ApplyTheme(game.GetTree().Root,value); };
         var icons = new CheckButton { Name = "TacticalIcons",Text = L.T("Заменять корабли значками при отдалении"),ButtonPressed = game.Settings.TacticalIcons,FocusMode = FocusModeEnum.None }; content.AddChild(icons);
         icons.Toggled += value => game.Settings.TacticalIcons = value;
+        var warning = new CheckButton { Text=L.T("Предупреждать при ускорении ×8 и ×16"),
+            ButtonPressed=game.Settings.WarnFastSpeed,FocusMode=FocusModeEnum.None };
+        warning.Toggled += value => game.Settings.WarnFastSpeed = value;
+        content.AddChild(warning);
         var quality = new OptionButton { CustomMinimumSize = new Vector2(260,38),FocusMode = FocusModeEnum.None };
         foreach (string name in new[] { L.T("Экономный"),L.T("Стандартный"),L.T("Больше частиц") }) quality.AddItem(name);
         quality.Select(game.Settings.EffectsQuality); quality.ItemSelected += i => game.Settings.EffectsQuality = (int)i; AddRow(content,L.T("Эффекты"),quality);

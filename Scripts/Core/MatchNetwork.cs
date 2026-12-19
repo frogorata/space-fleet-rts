@@ -17,7 +17,11 @@ public partial class MatchNetwork : Node
     private float _clock;
     private bool _readyForState;
     private readonly List<TacticalContact>[] _alerts = Enumerable.Range(0,MatchRules.MaxPositions).Select(_ => new List<TacticalContact>()).ToArray();
-    public IReadOnlyList<TacticalContact> Contacts => _alerts[(int)LocalTeam];
+    public IReadOnlyList<TacticalContact> Contacts => _alerts[(int)(_game?.Sandbox != null ? _game.LocalTeam : LocalTeam)];
+    internal void ClearSandboxAlerts()
+    {
+        if (_game.Sandbox != null) foreach (var list in _alerts) list.Clear();
+    }
     private bool _sentResult;
     private byte[]? _resultData;
     private readonly List<byte> _resultParts = new();
@@ -539,8 +543,8 @@ public partial class MatchNetwork : Node
     public void BuildRow(IEnumerable<ShipController> ships,InstallationKind kind,Vector2 start,Vector2 end,bool append)
         => Send("build",(int)kind,start,ships.Select(s => s.Serial).ToArray(),append,
             JsonSerializer.Serialize(new[] { end.X,end.Y }));
-    public void Reclaim(ShipController ship,int wreck,bool append = false)
-        => Send("reclaim",wreck,Vector2.Zero,new[] { ship.Serial },append);
+    public void Reclaim(IEnumerable<ShipController> ships,int wreck,bool append = false)
+        => Send("reclaim",wreck,Vector2.Zero,ships.Where(s => s.CanBuild).Select(s => s.Serial).ToArray(),append);
     public void ClearArea(IEnumerable<ShipController> ships,Vector2 center,float radius,bool append)
         => Send("clear-area",Mathf.CeilToInt(radius),center,ships.Where(s => s.CanBuild).Select(s => s.Serial).ToArray(),append);
     public void SetRepair(IEnumerable<Installation> stations,bool enabled)
@@ -551,7 +555,7 @@ public partial class MatchNetwork : Node
         => Send("dock-building",station.Serial,Vector2.Zero,new[] { target.Serial });
     public void Headquarters(BaseStation home)
         => Send("headquarters",home.Tier,Vector2.Zero,Array.Empty<int>(),home.Remaining>0);
-    public void TurretOrder(IEnumerable<Installation> stations,ICombatTarget? target,bool append)
+    public void TurretOrder(IEnumerable<Installation> stations,ICombatTarget? target,bool append,bool includeHome=false)
     {
         var (type,id)=target switch
         {
@@ -560,7 +564,7 @@ public partial class MatchNetwork : Node
             BaseStation home => ("base",(int)home.Team),
             _ => ("auto",0)
         };
-        Send("turret",id,Vector2.Zero,stations.Where(s=>s.Kind==InstallationKind.Defense).Select(s=>s.Serial).ToArray(),append,type);
+        Send(includeHome ? "hq-fire" : "turret",id,Vector2.Zero,stations.Where(s=>s.HasGun).Select(s=>s.Serial).ToArray(),append,type);
     }
     public void RepairShip(IEnumerable<ShipController> builders,ShipController target,bool append)
         => Send("repair-ship",target.Serial,Vector2.Zero,builders.Where(s=>s.CanBuild).Select(s=>s.Serial).ToArray(),append);
@@ -572,6 +576,8 @@ public partial class MatchNetwork : Node
         => Send("cancel-upgrades",(int)expected,Vector2.Zero,stations.Select(s => s.Serial).ToArray());
     public void Assist(IEnumerable<ShipController> ships,int siteId,bool append)
         => Send("assist",siteId,Vector2.Zero,ships.Select(s => s.Serial).ToArray(),append);
+    public void AssistBuilder(IEnumerable<ShipController> ships,int leaderId,bool append)
+        => Send("assist-builder",leaderId,Vector2.Zero,ships.Where(s => s.CanBuild).Select(s => s.Serial).ToArray(),append);
     public void Upgrade(Installation[] stations,InstallationUpgrade upgrade)
         => Send("upgrade-structures",(int)upgrade,Vector2.Zero,stations.Select(s => s.Serial).ToArray());
     public void Rollback(Installation[] stations,InstallationUpgrade expected)
@@ -753,7 +759,7 @@ public partial class MatchNetwork : Node
             if (home.Tier==value && (home.Remaining>0)==append) home.RequestTierChange();
             return;
         }
-        if (action=="turret")
+        if (action is "turret" or "hq-fire")
         {
             ICombatTarget? focus=data switch
             {
@@ -763,11 +769,11 @@ public partial class MatchNetwork : Node
                 _ => null
             };
             if (data!="auto" && focus==null) return;
-            int accepted=0;
+            int accepted=action=="hq-fire" && world.Bases[(int)team].AssignTarget(focus,append) ? 1 : 0;
             foreach(var gun in _game.Strategy.Installations)
                 if(gun.Team==team && ids.Contains(gun.Serial) && gun.AssignTarget(focus,append)) accepted++;
             if (accepted==0) Notice(team,"Цель недоступна или очередь заполнена.");
-            else if (focus==null) Notice(team,"Турели ведут огонь автоматически.");
+            else if (focus==null) Notice(team,"Орудия ведут огонь автоматически.");
             return;
         }
         if (action is "upgrade-structures" or "rollback-structures" or "cancel-upgrades")
@@ -830,6 +836,12 @@ public partial class MatchNetwork : Node
             Notice(team,count > 0 ? L.Message("Обломков для разбора · {0}",count) : "В области нет видимых обломков.");
             return;
         }
+        if (action == "assist-builder" && _game.Rules.Strategic)
+        {
+            string error = _game.Strategy.AssistBuilder(team,ships,value,append);
+            Notice(team,error.Length > 0 ? error : L.Message("Помощь сборщику #{0}",value));
+            return;
+        }
         if (action == "assist")
         {
             string error = _game.Strategy.Assist(team,ships,value,append);
@@ -877,7 +889,8 @@ public partial class MatchNetwork : Node
         if (action == "reclaim" && builder != null)
         {
             var wreck = _game.Strategy.Wrecks.Find(w => w.Id == value && world.CanSee(team,w.Position));
-            if (wreck != null) _game.Strategy.Salvage(builder,wreck,append);
+            if (wreck != null)
+                foreach (var collector in ships) _game.Strategy.Salvage(collector,wreck,append);
         }
         if (action != "order" || !Enum.IsDefined((OrderKind)value)) return;
         var kind = (OrderKind)value;

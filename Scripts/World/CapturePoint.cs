@@ -98,6 +98,11 @@ public partial class CapturePoint : Node2D
         Color color = Guarded ? VisualStyle.Amber : Owner == Team.Neutral ? VisualStyle.Violet : ModuleCatalog.ColorFor(Owner);
         DrawCircle(Vector2.Zero, CaptureRadius, new Color(color, .035f));
         DrawArc(Vector2.Zero, CaptureRadius, 0, Mathf.Tau, 80, new Color(color, .23f), 1, true);
+        if (_game.Rules.Mining && _game.Strategy.MineRuins(Position) != null && _game.World.CanSee(_game.LocalTeam,Position))
+        {
+            DrawString(ThemeDB.FallbackFont,new Vector2(-32,-70),Code,HorizontalAlignment.Center,64,15,VisualStyle.Amber);
+            return;
+        }
         if (_game.Rules.Mining && _game.Strategy.Installations.Any(s => s.Kind == InstallationKind.Mine && s.Position == Position))
         {
             DrawString(ThemeDB.FallbackFont,new Vector2(-16,107),Code,HorizontalAlignment.Center,32,15,ModuleCatalog.Ink);

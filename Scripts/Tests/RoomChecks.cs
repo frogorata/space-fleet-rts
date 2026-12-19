@@ -29,6 +29,38 @@ public partial class RoomChecks : Node
         {
             await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             var net = game.Network;
+            if (args.Contains("--room-test-sandbox"))
+            {
+                if (game.Sandbox == null)
+                {
+                    Check(game.Hud.Admin == null,"ordinary matches do not expose admin controls");
+                    game.Menus.ShowPlayModes();
+                    ButtonNamed(game,L.T("Песочница")).EmitSignal(Button.SignalName.Pressed);
+                    if (args.Contains("--preset-ai"))
+                    {
+                        var add = (Button)game.Menus.FindChild("AddSeat",true,false);
+                        for (int i=1;i<SandboxSession.Teams;i++) add.EmitSignal(Button.SignalName.Pressed);
+                        Check(add.Disabled,"sandbox setup caps the lobby at eight teams");
+                    }
+                    ButtonNamed(game,L.T("Играть")).EmitSignal(Button.SignalName.Pressed);
+                }
+                else if (args.Contains("--preset-ai"))
+                {
+                    Check(game.World.Bases.Count(b=>b.Alive)==8 && game.World.Ships.Count==8 &&
+                        game.World.Bases.Skip(1).All(b => game.Network.BotDifficulty(b.Team)==1) &&
+                        game.World.Bases.Select(b=>b.Position).Distinct().Count()==8,"seven preset bots start with separate HQs and builders");
+                    await Wait(()=>game.Strategy.ConstructionPlan(Team.Side8).Any());
+                    Check(game.Rules.PositionName(7)=="H1","eighth side is active");
+                    GD.Print("PRESET AI CHECKS PASSED");
+                    game.QuitGame();
+                }
+                else
+                {
+                    await CheckSandbox(game);
+                    game.QuitGame();
+                }
+                return;
+            }
             if (args.Contains("--room-test-stream"))
             {
                 CheckStream();
@@ -57,7 +89,7 @@ public partial class RoomChecks : Node
                 }
                 if (game.Rules.Mode == MatchMode.Sandbox)
                 {
-                    Check(game.World.Bases.Count == 1 && game.Economy.Resources(game.LocalTeam) >= 50000 &&
+                    Check(game.World.Bases.Count(b => b.Alive) == 1 && game.Economy.Income(game.LocalTeam)==5 &&
                         game.Rules.Mining && !game.Rules.Fog,"sandbox starts without opponents and with construction resources");
                     game.QuitGame();
                     return;
@@ -470,6 +502,146 @@ public partial class RoomChecks : Node
             Check(game.Victory && !net.Reconnecting,"guest receives the result if the match ends during reconnect");
             Check(game.Report.History.Count > 1 && game.Report.Final.Sides.Length == 4,"reconnected guest receives full report");
         }
+    }
+
+    private async Task CheckSandbox(GameManager game)
+    {
+        var editor = game.Sandbox!;
+        var panel = game.Hud.Admin!;
+        var world = game.World;
+        var input = game.InputController;
+        var economy = game.Economy;
+        void Press(string name) => ((Button)panel.FindChild("Sandbox"+name,true,false)).EmitSignal(Button.SignalName.Pressed);
+        void Click(Vector2 point,MouseButton button = MouseButton.Left,bool shift = false,Vector2 drag = default)
+        {
+            using var down = new InputEventMouseButton { Position = world.GetCanvasTransform()*point,
+                ButtonIndex = button,Pressed = true,ShiftPressed = shift };
+            input._UnhandledInput(down);
+            if (!input.Dragging && editor.ShipOrigin==null) return;
+            down.Pressed = false;
+            down.Position += drag;
+            input._Input(down);
+        }
+        Check(world.Bases.Count(b => b.Alive)==1 && world.Ships.Count==1 && game.Rules.Mining && !game.Rules.Fog &&
+            economy.Resources(Team.Player) is >=640 and <660 && economy.Income(Team.Player)==5 && economy.Income(Team.Enemy)==0,
+            "sandbox starts with just one side and standard resources");
+        game.TogglePause();
+        using var toggle = new InputEventKey { Keycode=Key.F2,Pressed=true };
+        input._Input(toggle);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        Check(((Button)panel.FindChild("SandboxSpawn",true,false)).IsVisibleInTree(),"F2 opens the admin panel while paused");
+        async Task Capture(string name)
+        {
+            if (DisplayServer.GetName()=="headless") return;
+            for (int i=0;i<5;i++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            using var frame = GetViewport().GetTexture().GetImage();
+            frame.SavePng($"res://TestResults/099-{name}-{L.Language}.png");
+        }
+        await Capture("sandbox");
+        var enemy = game.Level.BasePosition(Team.Enemy);
+        Press("Side1");
+        ((OptionButton)panel.FindChild("SandboxDesign",true,false)).Select(1);
+        Press("Spawn");
+        Click(enemy,shift:true);
+        Click(enemy+Vector2.Down*190);
+        var ship = world.Ships.First(s => s.Team==Team.Enemy);
+        Check(world.Ships.Count==3 && editor.Active==null && game.Network.BotDifficulty(Team.Enemy)<0 &&
+            economy.Resources(Team.Enemy)==640 && game.LocalTeam==Team.Player,"free repeated enemy spawn without AI or changing sides");
+        Click(ship.Position);
+        Click(enemy+Vector2.Left*280,MouseButton.Right);
+        Check(game.LocalTeam==Team.Enemy && input.Selected.Single()==ship && ship.Order==OrderKind.Move,
+            "clicking an enemy ship transfers control and delivers an order");
+        Press("Grant");
+        Check(economy.Resources(Team.Enemy)==1640 && economy.Resources(Team.Player)<660,"separate resource grants");
+        Press("Erase");
+        Click(ship.Position);
+        Check(!ship.Alive && !world.Ships.Contains(ship) && !game.Strategy.Wrecks.Any(w=>w.Position==enemy),"eraser removes without salvage");
+        Press("Side0");
+        Press("Control");
+        Check(game.LocalTeam==Team.Player && input.Selected.Count==0,"switching sides clears stale selection");
+        Press("Side1");
+        Press("Bot");
+        Click(enemy);
+        Check(world.Bases[1].Alive && game.Network.BotDifficulty(Team.Enemy)==1 && world.Ships.Any(s=>s.Team==Team.Enemy && s.CanBuild),
+            "create AI places HQ and builder");
+        game.AI._PhysicsProcess(2);
+        Check(game.Strategy.ConstructionPlan(Team.Enemy).Any(p=>p.Kind==InstallationKind.Mine),"sandbox AI starts mining");
+        Click(world.Ships.First(s=>s.Team==Team.Enemy && s.CanBuild).Position);
+        Check(game.LocalTeam==Team.Enemy && game.Network.BotDifficulty(Team.Enemy)==1,"manual takeover keeps AI enabled");
+        Press("Side2");
+        var deposit = world.Points.First(p=>!game.Strategy.PlannedAt(p.Position) &&
+            game.Strategy.ValidateSite(InstallationKind.Mine,p.Position)=="").Position;
+        editor.Begin(new SandboxSession.Tool(SandboxSession.Action.Building,Team.Side3,Kind:InstallationKind.Mine,Upgrade:InstallationUpgrade.MineFortress));
+        Click(deposit+Vector2.Right*10);
+        Check(game.Strategy.Installations.Any(s=>s.Team==Team.Side3 && s.Position==deposit && s.HasGun && s.Hp==1800),
+            "direct T3 placement snaps to ore and applies stats");
+        Press("Place");
+        Click(enemy);
+        Check(editor.Active!=null && !world.Bases[2].Alive,"blocked placement does not replace another side's HQ");
+        Click(enemy,MouseButton.Right);
+        Check(editor.Active==null,"right click cancels placement");
+        var site = Enumerable.Range(1,12).Select(i=>world.MapSize/2+Vector2.Right.Rotated(i*.5f)*450)
+            .First(p=>game.Strategy.ValidateSite(InstallationKind.Yard1,p)=="" && !game.Strategy.PlannedAt(p));
+        var catalogue = (OptionButton)panel.FindChild("SandboxBuilding",true,false);
+        catalogue.Select(Enumerable.Range(0,catalogue.ItemCount).First(i=>catalogue.GetItemText(i)==L.T("Верфь T3")));
+        Press("Place");
+        Click(site);
+        Check(world.YardsFor(Team.Side3).Single().Tier==3,"panel creates a working T3 yard");
+        Click(site);
+        Check(input.SelectedYards.Single().Tier==3 && game.LocalTeam==Team.Side3,"clicking a foreign yard selects it for production");
+        Press("Erase");
+        Click(site);
+        Check(!world.Yards.Any() && input.SelectedYards.Count==0,"eraser clears the selected production yard");
+        ((OptionButton)panel.FindChild("SandboxCount",true,false)).Select(2);
+        Press("Spawn");
+        Click(site,drag:Vector2.Up*80);
+        Check(world.Ships.Where(s=>s.Team==Team.Side3).All(s=>Mathf.IsEqualApprox(s.Rotation,-Mathf.Pi/2)),
+            "a drag sets the heading for every spawned ship");
+        Check(world.Ships.Count(s=>s.Team==Team.Side3)==5,"one click spawns the requested fleet size");
+        Press("Bot");
+        Click(site);
+        Check(world.Bases[2].Alive && game.Network.BotDifficulty(Team.Side3)>=0,"AI can take over an existing fleet");
+        world.Bases[2].ReceiveHit(100000,enemy,site);
+        Check(!game.Finished && !world.Bases[2].Alive && game.Network.BotDifficulty(Team.Side3)>=0 &&
+            game.Strategy.MineRuins(deposit)?.Structure is { Abandoned:true,Upgrade:InstallationUpgrade.MineFortress } &&
+            !game.Strategy.Installations.Any(s=>s.Team==Team.Side3) && economy.Income(Team.Side3)==0,
+            "HQ loss leaves an abandoned mine, no income and the AI setting intact");
+        Press("Stats");
+        Check(game.ModalOpen && game.Hud.FindChild("MatchChart",true,false)!=null && game.Report.Final.Sides.Length==8,
+            "live sandbox statistics cover all eight sides");
+        await Capture("stats");
+        game.Hud.CloseModal();
+        Check(game.ManualPause && !game.Finished,"closing stats preserves the existing pause");
+        var old = game.Strategy.Wrecks.ToArray();
+        double before = economy.Resources(Team.Enemy);
+        Press("Kill");
+        Check(world.Ships.Count>0,"destruction requires confirmation");
+        Press("Kill");
+        Check(!world.Bases.Any(b=>b.Alive) && world.Ships.Count==0 && old.All(game.Strategy.Wrecks.Contains) &&
+            game.Strategy.Wrecks.Count>old.Length && economy.Resources(Team.Enemy)==before && !game.Finished,
+            "mass destruction preserves existing wrecks and funds and creates new wrecks");
+        Press("Clear");
+        Check(game.Strategy.Wrecks.Count>0,"first clear click only requests confirmation");
+        Press("Clear");
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        Check(!world.Bases.Any(b=>b.Alive) && world.Ships.Count==0 && game.Strategy.Installations.Count==0 &&
+            game.Strategy.Wrecks.Count==0 && !game.Strategy.ConstructionPlan(Team.Enemy).Any() &&
+            economy.Resources(Team.Enemy)==640 && !game.Finished,"clear removes bases, ships, orders, wrecks and resets funds");
+        Press("Side0");
+        catalogue.Select(0);
+        Press("Place");
+        Click(game.Level.BasePosition(Team.Player));
+        Check(world.Bases[0].Alive && world.Bases[0].Production!.Enqueue(FleetCatalogue.Builder()) &&
+            economy.Resources(Team.Player)<640,"a restored HQ can start ordinary paid production");
+        Press("Side3");
+        Press("Bot");
+        Click(enemy);
+        game.TogglePause();
+        await Wait(() => game.Strategy.ConstructionPlan(Team.Side4).Any(p=>p.Kind == InstallationKind.Mine));
+        Check(game.LocalTeam==Team.Side3 && world.Bases[3].Alive && game.Network.BotDifficulty(Team.Side4)==1,
+            "fourth team runs independently after a reset");
+        GD.Print("SANDBOX CHECKS PASSED");
     }
 
     private static Button ButtonNamed(GameManager game,string title) =>

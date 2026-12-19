@@ -8,7 +8,30 @@ namespace SpaceFleet;
 internal struct Plating
 {
     public ushort Marks { get; private set; }
+    // Transient heat stays local. A replica can derive it from a change in the two scar bytes.
+    private float _coolA, _coolB;
+    internal const float CoolingSeconds = 4;
+    internal static float Clock { get; private set; }
+    internal float Heat(bool second = false) => Mathf.Clamp(((second ? _coolB : _coolA)-Clock)/CoolingSeconds,0,1);
+    internal bool Hot => _coolA > Clock || _coolB > Clock;
+    internal bool WasHot(float time) => _coolA > time || _coolB > time;
+    internal void UpdateHeat(Plating old,bool damage)
+    {
+        // The larger of the two marks is stored first. Track sectors even when their order flips.
+        float Deadline(int mark)
+        {
+            if (mark < 16) return 0;
+            bool first = (old.Marks&15) == (mark&15) && (old.Marks&255) != 0;
+            int previous = first ? old.Marks&255 : old.Marks>>8;
+            if ((previous&15)!=(mark&15)) return damage ? Clock+CoolingSeconds : 0;
+            if (damage && (mark>>4) > (previous>>4)) return Clock + CoolingSeconds;
+            return first ? old._coolA : old._coolB;
+        }
+        _coolA = Deadline(Marks&255);
+        _coolB = Deadline(Marks>>8);
+    }
     public int Fracture => (Marks & 240) switch { >=176 => 2, >=80 => 1, _ => 0 };
+    public int Depth => ((Marks>>4)&15)+(Marks>>12);
     public Plating(ushort marks) => Marks = marks;
     public static Vector2 Direction(int mark) => Vector2.Right.Rotated((mark & 15)*Mathf.Tau/16);
     public static int Sector(Vector2 v) => Mathf.RoundToInt(v.Angle()*16/Mathf.Tau)&15;
@@ -47,10 +70,35 @@ internal struct Plating
     public static ShaderMaterial Material => _material ??= new ShaderMaterial {
         Shader = _shader = GD.Load<Shader>("res://Scripts/Visuals/Plating.gdshader")
     };
-    private static readonly StringName TimeKey = "battle_time";
-    public static void SetTime(float time) => _material?.SetShaderParameter(TimeKey,time);
+    public static void SetTime(float time) => Clock = time;
+    internal Color ModuleTint(ModulePlacement part,byte scorch,bool wreck=false)
+    {
+        if (Marks == 0 && scorch == 0) return Colors.White;
+        bool hull = ModuleCatalog.IsHull(part.Kind);
+        var size = ModuleCatalog.Size(part.Kind);
+        int geometry = size.X + 4*size.Y;
+        int turn = hull ? 0 : part.Rotation*4;
+        bool mirror = !hull && part.Mirrored;
+        var tint = Marks == 0 ? Color.Color8(0,0,(byte)(128+geometry)) : Tint(geometry,turn*Mathf.Tau/16,mirror);
+        if (scorch != 0)
+        {
+            int sector = ((scorch-turn)*(mirror ? -1 : 1)) & 15;
+            tint.B = (geometry + sector*16)/255f;
+            tint.A = (wreck ? 251 : 250)/255f;
+        }
+        else if (wreck) tint.A = 249f/255;
+        return tint;
+    }
+    // Alpha 128..248 encodes live heat. 249 selects cold wreckage on the same atlas.
+    public Color WreckTint(int geometry,float rotation)
+    {
+        var tint = Marks == 0 ? Color.Color8(0,0,(byte)(128+geometry)) : Tint(geometry,rotation);
+        tint.A = 249f/255;
+        return tint;
+    }
     public static void Release()
     {
+        Clock = 0;
         _material?.Dispose(); _material = null;
         _shader?.Dispose(); _shader = null;
     }
@@ -60,6 +108,8 @@ internal struct Plating
         if (Marks == 0) return Colors.White;
         int turn = Mathf.RoundToInt(rotation*16/Mathf.Tau);
         byte Local(int mark) => (byte)((mark&240) | (((mark-turn)*(mirror ? -1 : 1))&15));
-        return Color.Color8(Local(Marks & 255),Local(Marks >> 8),(byte)geometry,254);
+        // Blue holds tile geometry. Alpha encodes two independent 0..10 temperatures.
+        int heat = Mathf.RoundToInt(Heat()*10) + 11*Mathf.RoundToInt(Heat(true)*10);
+        return Color.Color8(Local(Marks & 255),Local(Marks >> 8),(byte)(128+geometry),(byte)(128+heat));
     }
 }

@@ -119,8 +119,20 @@ public partial class FeatureChecks : Node
             Check(game.ManualPause && !game.ModalOpen && !game.Menus.PauseMenuVisible,"closing menu keeps tactical pause");
             await SendKey(Key.Space);
             Check(Engine.TimeScale == .25 && !GetTree().Paused,"resume at quarter speed");
-            await SendKey(Key.Equal); await SendKey(Key.Plus); await SendKey(Key.KpAdd); await SendKey(Key.Plus); await SendKey(Key.Plus);
+            await SendKey(Key.Equal); await SendKey(Key.Plus); await SendKey(Key.KpAdd); await SendKey(Key.Plus);
             Check(Engine.TimeScale == 4 && Engine.PhysicsTicksPerSecond == 240 && ship.Position != position,"4x executes paused order with stable physics steps");
+            settings.WarnFastSpeed = true;
+            await SendKey(Key.Plus);
+            Check(game.ModalOpen && game.SpeedIndex==4,"fast speed waits for confirmation");
+            await SendKey(Key.Escape);
+            Check(!game.ModalOpen && Engine.TimeScale==4,"cancelling preserves 4x");
+            await SendKey(Key.Plus);
+            ((Button)game.Hud.FindChild("ConfirmSpeed",true,false)).EmitSignal(Button.SignalName.Pressed);
+            Check(Engine.TimeScale==8 && Engine.PhysicsTicksPerSecond==480,"8x keeps the fixed physics step");
+            settings.WarnFastSpeed=false;
+            await SendKey(Key.Plus);
+            Check(!game.ModalOpen && Engine.TimeScale==16 && Engine.PhysicsTicksPerSecond==960,"16x honors the disabled warning");
+            await SendKey(Key.Minus); await SendKey(Key.Minus);
             await SendKey(Key.Escape);
             Check(GetTree().Paused && !game.ManualPause && game.Menus.PauseMenuVisible,"menu alone suspends offline play");
             await SendKey(Key.Escape);
@@ -152,10 +164,15 @@ public partial class FeatureChecks : Node
             limit.EmitSignal(OptionButton.SignalName.ItemSelected,Array.IndexOf(SettingsStore.FrameLimits,120));
             Check(Engine.MaxFps == 120,"settings apply a 120 FPS cap immediately");
             game.Menus.HandleEscape(); Check(game.ManualPause && !game.ModalOpen,"closing settings preserves manual pause");
-            using var restored = new SettingsStore { StoragePath = settings.StoragePath };
-            restored.LoadSettings();
-            Check(restored.FrameLimit == 120,"frame limit survives settings reload");
-            Check(restored.Keys[ShortcutId.Dismantle] == Key.J,"custom binding persists");
+            var restored = new SettingsStore { StoragePath = settings.StoragePath };
+            try
+            {
+                restored.LoadSettings();
+                Check(restored.FrameLimit == 120,"frame limit survives settings reload");
+                Check(!restored.WarnFastSpeed,"fast speed preference persists");
+                Check(restored.Keys[ShortcutId.Dismantle] == Key.J,"custom binding persists");
+            }
+            finally { restored.Free(); }
             settings.Keys.Reset(); settings.Save();
             game.TogglePause();
             game.Economy.Refund(Team.Player,6000); double before = game.Economy.Resources(Team.Player);

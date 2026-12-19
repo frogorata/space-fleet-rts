@@ -70,6 +70,24 @@ public partial class VisualChecks : Node
             UiKit.ApplyTheme(GetTree().Root,true);
             await Frames(15);
             await Capture($"planet-{game.Level.Id}");
+            if (OS.GetCmdlineUserArgs().Contains("--frontier-preview"))
+            {
+                using var outwards=new InputEventMouseButton { ButtonIndex=MouseButton.WheelDown,Pressed=true };
+                var anchor=game.Camera.Position;
+                for (int i=0;i<7;i++) game.Camera._UnhandledInput(outwards);
+                game.Camera.Focus(anchor);
+                await Frames(60);
+                await Capture($"edge-{game.Level.Id}");
+                for (int i=0;i<15;i++) game.Camera._UnhandledInput(outwards);
+                game.Camera.Focus(game.World.MapSize/2);
+                await Frames(70);
+                await Capture($"orbit-{game.Level.Id}");
+                UiKit.ApplyTheme(GetTree().Root,false);
+                await Frames(10);
+                await Capture($"orbit-light-{game.Level.Id}");
+                game.QuitGame();
+                return;
+            }
             var landmark = game.Level.Id == 6 ? game.World.Points.Last().Position : game.Level.Ruins().FirstOrDefault();
             if (landmark != Vector2.Zero)
             {
@@ -416,6 +434,15 @@ public partial class VisualChecks : Node
         await Capture("plating-ships");
         UiKit.ApplyTheme(GetTree().Root,false);
         await Capture("plating-light");
+        UiKit.ApplyTheme(GetTree().Root,true);
+        await Frames(255);
+        await Capture("plating-cooled");
+        ships[2].DestroyShip();
+        yards[2].ReceiveHit(yards[2].MaxHp,center,yards[2].Position);
+        await Frames(11);
+        await Capture("plating-burst");
+        await Frames(18);
+        await Capture("plating-aftershock");
         UiKit.ApplyTheme(GetTree().Root,game.Settings.DarkTheme);
     }
 

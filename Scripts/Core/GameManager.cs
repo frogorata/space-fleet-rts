@@ -16,6 +16,13 @@ public partial class GameManager : Node
     private static MatchRules _nextRules = new(Mode: MatchMode.Classic, Fog: false);
     public MatchRules Rules { get; private set; } = null!;
     public Team LocalTeam { get; private set; }
+    internal SandboxSession? Sandbox { get; private set; }
+    internal void ControlSandboxSide(Team side)
+    {
+        if (Sandbox == null || Network.InMatch) return;
+        InputController.ResetSandboxSelection();
+        LocalTeam = side;
+    }
     public MatchNetwork Network { get; private set; } = null!;
     public StrategicEconomy Strategy { get; private set; } = null!;
     public BaseStation Home => World.Bases[(int)LocalTeam];
@@ -40,7 +47,7 @@ public partial class GameManager : Node
     public bool Victory { get; private set; }
     public Team Winner { get; private set; } = Team.Neutral;
     public bool ManualPause { get; private set; }
-    internal static readonly float[] Speeds = { .25f, .5f, 1, 2, 4 };
+    internal static readonly float[] Speeds = { .25f, .5f, 1, 2, 4, 8, 16 };
     public int SpeedIndex { get; private set; } = 2;
     internal static string SpeedLabel(int index) => $"×{Speeds[index]:0.##}";
     private int _normalTicks, _normalSteps;
@@ -84,6 +91,12 @@ public partial class GameManager : Node
         if (Rules.Strategic) Level = Level.StrategicCopy();
         SelectedLevelId = levelId;
         Network = MatchNetwork.Get(this);
+        if (Rules.Mode == MatchMode.Sandbox && !Network.InMatch)
+        {
+            Sandbox = new SandboxSession(this);
+            Rules = Rules with { Fog = false, Positions = Enumerable.Range(0,SandboxSession.Teams)
+                .Select(i => Sandbox.StartingSlots.ElementAtOrDefault(i) ?? new MatchSlot(i,-1)).ToArray() };
+        }
         LocalTeam = Network.LocalTeam;
         if (!Network.InMatch && Rules.Positions != null) LocalTeam = (Team)Array.FindIndex(Rules.Positions,p => !p.Bot);
         Settings = new SettingsStore { Name = "Settings",StoragePath = serverArg != null ? "user://server-settings.cfg" : captureMode ? "user://test-capture-settings-v04.cfg" : testing ? (args.Contains("--feature-test") ? "user://test-feature-settings-v04.cfg" : "user://test-settings-v04.cfg") : "user://settings-v04.cfg" }; AddChild(Settings); Settings.LoadSettings();
@@ -108,7 +121,7 @@ public partial class GameManager : Node
         Camera = new CameraController { Name = "CameraController", ProcessMode = ProcessModeEnum.Always }; AddChild(Camera); Camera.Initialize(this);
         if (Rules.PositionCount > 1) AI = AddAI(Team.Enemy);
         if (Rules.Positions != null)
-            foreach (var station in World.Bases.Where(b => b.Team != Team.Enemy && Rules.Positions[(int)b.Team].Bot))
+            foreach (var station in World.Bases.Where(b => b.Team != Team.Enemy && (Sandbox != null || Rules.Positions[(int)b.Team].Bot)))
                 AddAI(station.Team);
         InputController = new PlayerInput { Name = "PlayerInput", ProcessMode = ProcessModeEnum.Always }; AddChild(InputController); InputController.Initialize(this);
         Hud = new GameHud { Name = "UI", ProcessMode = ProcessModeEnum.Always }; AddChild(Hud); Hud.Initialize(this);
@@ -119,7 +132,7 @@ public partial class GameManager : Node
             MatchMode.Control => L.T("Удерживайте точки. Побеждает сторона, набравшая 500 очков."),
             MatchMode.Attrition when World.Points.All(p => p.Guarded) => L.T("Жёлтые узлы под охраной. Постройте верфь и отправьте боевые корабли расчистить путь к руде."),
             MatchMode.Attrition => L.T("Строителем возведите шахты на рудных точках. Цель — вражеская база."),
-            MatchMode.Sandbox => L.T("Песочница. Стройте станции, испытывайте чертежи и управляйте флотом."),
+            MatchMode.Sandbox => L.T("F2 — панель песочницы. ЛКМ по кораблю — взять управление."),
             _ => L.F("Захватите точки, постройте флот и уничтожьте красную базу. {0} — управление.",Settings.Keys.Label(ShortcutId.Help))
         },9);
         MainMenuOpen = _forceMainMenu || !testing && !captureMode && !_enterMatch && !args.Contains("--play") && !args.Contains("--start-paused");
@@ -193,6 +206,7 @@ public partial class GameManager : Node
             Report.Record(this);
         }
         Plating.SetTime(Elapsed);
+        Combat.RefreshDamage(Elapsed);
         Strategy.RedrawConstructionEffects();
     }
     public void ApplyReplicaTime(float elapsed) => Elapsed = elapsed;
@@ -202,6 +216,16 @@ public partial class GameManager : Node
     private void RequestTempo(int index,bool pause)
     {
         if (Finished || ModalOpen || MainMenuOpen || index < 0 || index >= Speeds.Length) return;
+        if (index>SpeedIndex && Speeds[index]>=8 && Settings.WarnFastSpeed)
+        {
+            Hud.ConfirmSpeed(index,pause);
+            return;
+        }
+        SetRequestedTempo(index,pause);
+    }
+
+    internal void SetRequestedTempo(int index,bool pause)
+    {
         if (Network.InMatch) Network.ProposeTempo(index,pause);
         else ApplyTempo(index,pause);
     }
@@ -222,7 +246,7 @@ public partial class GameManager : Node
 
     private void SetClock(float speed)
     {
-        // Keep the simulation step at most 1/60 s even at 4x so shots and ships cannot skip collisions.
+        // Preserve the simulation step at every speed so shots and ships cannot skip collisions.
         Engine.TimeScale = speed;
         int factor = Math.Max(1,(int)speed);
         Engine.PhysicsTicksPerSecond = _normalTicks * factor;

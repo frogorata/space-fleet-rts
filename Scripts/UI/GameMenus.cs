@@ -100,7 +100,7 @@ public partial class GameMenus : CanvasLayer
             Cell(L.T(match.Mode switch { MatchMode.Attrition => "Истощение", MatchMode.Control => "Захват точек",
                 MatchMode.Sandbox => "Песочница", _ => "Сражение" }),145,UiKit.Muted);
             Cell(L.T(match.Online ? "Мультиплеер" : "Одиночная игра"),150,UiKit.Muted);
-            Cell(ResultChart.Clock(match.Report.Final.Time),70,ModuleCatalog.Ink);
+            Cell(ResultChart.Clock(match.Report.Final.Time),90,ModuleCatalog.Ink);
             list.AddChild(row);
         }
         body.AddChild(UiKit.Button(L.T("Назад"),ShowMain));

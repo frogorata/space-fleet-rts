@@ -8,41 +8,44 @@ public partial class PlanetBackdrop : Node2D
 {
     private const int Radius = 96;
     private ImageTexture _texture = null!;
-    private Vector2 _map;
-    private Rect2 _dest, _source;
-    private bool _night;
+    private Vector2 _anchor;
+    private bool _gasGiant;
+    private const float NormalZoom=.85f;
+    private const float WorldRadius=385;
 
     public void Initialize(GameManager game)
     {
         ProcessMode = ProcessModeEnum.Always;
+        ProcessPriority=1;
         TextureFilter = TextureFilterEnum.Nearest;
-        _map = game.Level.MapSize;
+        var location = game.Level.Id switch
+        {
+            5 => new Vector2(.53f,.34f),
+            7 => new Vector2(.44f,.61f),
+            8 => new Vector2(.46f,.40f),
+            _ => new Vector2(.41f,.36f)
+        };
+        _anchor = game.Level.MapSize * location;
+        _gasGiant = game.Level.Id == 8;
         _texture = Bake(game.Level.Id);
     }
 
     public override void _Process(double delta)
     {
-        var view = GetViewportRect().Size;
+        // Project a fixed point on a distant plane. The planet shrinks with the
+        // battlefield but moves more slowly than the ships in the foreground.
         var canvas = GetCanvasTransform();
-        var bounds = canvas * new Rect2(Vector2.Zero,_map);
-        var travel = (view/2-bounds.Position)/bounds.Size - Vector2.One/2;
-        float scale = Mathf.Min(Mathf.Min(view.Y*.37f,view.X*.32f),bounds.Size.Y*.38f)/Radius;
-        var center = (view/2 - travel*view*new Vector2(.35f,.2f)).Round();
-        var size = _texture.GetSize()*scale;
-        var region = new Rect2(center-size/2,size);
-        var clip = region.Intersection(bounds);
-        var dest = canvas.AffineInverse()*clip;
-        var source = new Rect2((clip.Position-region.Position)/scale,clip.Size/scale);
-        if (_dest == dest && _source == source && _night == VisualStyle.Dark) return;
-        _night = VisualStyle.Dark;
-        _dest = dest;
-        _source = source;
-        QueueRedraw();
+        var eye = canvas.AffineInverse()*GetViewportRect().GetCenter();
+        float zoom = canvas.X.Length();
+        float depth = (1+1.6f*NormalZoom)/(1+1.6f*zoom);
+        Position = eye.Lerp(_anchor,.079f*depth);
+        Scale = Vector2.One*(WorldRadius/Radius*depth);
     }
 
     public override void _Draw()
     {
-        if (_dest.HasArea()) DrawTextureRectRegion(_texture,_dest,_source,new Color(1,1,1,_night ? .8f : .52f));
+        float opacity = VisualStyle.Dark ? (_gasGiant ? .36f : .51f) : (_gasGiant ? .32f : .41f);
+        DrawTexture(_texture,-_texture.GetSize()/2,new Color(1,1,1,opacity));
     }
 
     private static ImageTexture Bake(int map)

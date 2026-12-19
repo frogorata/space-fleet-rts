@@ -25,12 +25,9 @@ public partial class ShipVisual : Node2D
         _body.QueueRedraw();
         _heads.QueueRedraw();
     }
-    private void DrawBody()
+    // Cache adjacency on topology changes, not on every repaint during combat.
+    internal void RebuildMasks()
     {
-        if (Detail==0 || !_ship.Alive) return;
-        var atlas=ModuleAtlas.Get(ModuleCatalog.ColorFor(_ship.Team));
-        bool damaged = Detail==2 && _ship.Modules.Exists(m => m.Skin.Marks != 0);
-        _body.Material = damaged ? Plating.Material : null;
         foreach (var m in _ship.Modules)
         {
             var p=m.Placement;
@@ -47,14 +44,30 @@ public partial class ShipVisual : Node2D
                     if (b.HasPoint(p.Cell+Vector2I.Left)) mask|=8;
                 }
             }
+            m.HullMask = mask;
+        }
+    }
+
+    private bool _cooling;
+    private float _nextCooling;
+    private void DrawBody()
+    {
+        _cooling = false;
+        if (Detail==0 || !_ship.Alive) return;
+        var atlas=ModuleAtlas.Get(ModuleCatalog.ColorFor(_ship.Team));
+        bool damaged = Detail==2 && _ship.Modules.Exists(m => m.Skin.Marks != 0 || m.Scorch != 0);
+        _body.Material = damaged ? Plating.Material : null;
+        foreach (var m in _ship.Modules)
+        {
+            var p=m.Placement;
             var tint=m.Wear switch { 2=>new Color(.49f,.42f,.42f),1=>new Color(.76f,.76f,.78f),_=>Colors.White };
             if (damaged)
             {
-                bool hull=ModuleCatalog.IsHull(p.Kind);
-                var size=ModuleCatalog.Size(p.Kind);
-                tint=m.Skin.Tint(size.X+4*size.Y,hull ? 0 : p.Rotation*Mathf.Pi/2,!hull && p.Mirrored);
+                _cooling |= m.Skin.Hot;
+                tint=m.Skin.ModuleTint(p,m.Scorch);
             }
-            atlas.Body(_body,p.Kind,m.Offset,ModuleCatalog.CellSize,p.Rotation,tint,mask,Detail==2,p.Mirrored);
+            else if (m.Scorch != 0) tint *= new Color(.65f,.56f,.5f);
+            atlas.Body(_body,p.Kind,m.Offset,ModuleCatalog.CellSize,p.Rotation,tint,m.HullMask,Detail==2,p.Mirrored);
         }
     }
     private void DrawHeads()
@@ -62,6 +75,8 @@ public partial class ShipVisual : Node2D
         if (Detail==0 || !_ship.Alive) return;
         var atlas=ModuleAtlas.Get(ModuleCatalog.ColorFor(_ship.Team));
         float t=_ship.VisualTime;
+        int vents = Detail==2 ? (_game.Settings.EffectsQuality==2 ? 4 : 2) : 0;
+        Vector2? lastVent=null;
         foreach (var m in _ship.Modules)
         {
             var kind=m.Definition.Kind;
@@ -70,8 +85,15 @@ public partial class ShipVisual : Node2D
                 float angle=Mathf.Round(m.AimAngle*32/Mathf.Tau)*Mathf.Tau/32;
                 var metal=m.Wear==2 ? new Color(.53f,.43f,.39f) : Colors.White;
                 atlas.Head(_heads,kind,m.Offset,ModuleCatalog.CellSize,angle,metal,m.Placement.Mirrored);
+                if (kind == ModuleKind.Flak && Detail == 2 && (_ship.Selected || m.Cooldown > 0))
+                {
+                    float ready = 1-Mathf.Clamp(m.Cooldown*_ship.Stats.ReloadBonus/m.Definition.Reload,0,1);
+                    var bar = m.Offset + new Vector2(-7,6);
+                    _heads.DrawRect(new Rect2(bar, new Vector2(14,2)),VisualStyle.Navy);
+                    _heads.DrawRect(new Rect2(bar, new Vector2(14*ready,2)),VisualStyle.Cyan);
+                }
             }
-            if (kind==ModuleKind.Engine && _thrust)
+            if (kind==ModuleKind.Engine && _thrust && !_distant)
             {
                 float flicker=Mathf.Sin(t*31+m.Offset.Y);
                 float length=9+Mathf.Min(17,_ship.Velocity.Length()*.11f)+flicker*3;
@@ -82,13 +104,12 @@ public partial class ShipVisual : Node2D
                 _heads.DrawRect(new Rect2(-length*.35f-9,-1,length*.35f,2),Colors.White);
                 _heads.DrawSetTransform(Vector2.Zero);
             }
-            if (Detail==2 && m.Wear==2 && m.Skin.Marks!=0)
+            if (vents>0 && m.Skin.Hot && m.Wear==2 && !ModuleCatalog.IsArmor(kind) &&
+                (!lastVent.HasValue || lastVent.Value.DistanceSquaredTo(m.Offset)>4*ModuleCatalog.CellSize*ModuleCatalog.CellSize) &&
+                BattleArt.Vent(_heads,m.Skin,m.Offset,m.HitBox.Size*.31f,1))
             {
-                float f=Mathf.PosMod(t*2+m.Offset.X*.34f,1);
-                var side=Plating.Direction(m.Skin.Marks);
-                var fire=m.Offset+side*m.HitBox.Size*.33f;
-                VisualStyle.Glow(_heads,fire,10+5*f,VisualStyle.Amber,.6f);
-                _heads.DrawRect(new Rect2(fire+(side*12+side.Orthogonal()*4)*f,Vector2.One*2),new Color(1,.38f,.06f,1-f));
+                lastVent=m.Offset;
+                vents--;
             }
         }
     }
@@ -111,7 +132,13 @@ public partial class ShipVisual : Node2D
         if (!onScreen) return;
         float iconThreshold = _game.Rules.Strategic ? .11f : .24f;
         Detail = _game.Settings.TacticalIcons && zoom < iconThreshold ? 0 : zoom < .7f || _game.Settings.EffectsQuality == 0 ? 1 : 2;
+        _distant = zoom<.25f;
         _thrust = _ship.Velocity.LengthSquared() > 900;
+        if (_cooling && _nextCooling <= Plating.Clock)
+        {
+            _nextCooling = Plating.Clock+.20f;
+            _body.QueueRedraw();
+        }
         if (_lastDetail != Detail)
         {
             _body.Visible = _heads.Visible = Detail > 0;
@@ -124,6 +151,7 @@ public partial class ShipVisual : Node2D
     }
     private int _lastDetail = -1;
     private bool _thrust;
+    private bool _distant;
     public override void _Draw()
     {
         if (_game.Camera == null || !_ship.Alive) return;
@@ -140,7 +168,7 @@ public partial class ShipVisual : Node2D
         }
         if (Detail > 0)
         {
-            if (_game.Settings.EffectsQuality > 0) VisualStyle.Glow(this,new Vector2(2,4),_ship.Radius * 1.5f,color,.16f);
+            if (!_distant && _game.Settings.EffectsQuality > 0) VisualStyle.Glow(this,new Vector2(2,4),_ship.Radius * 1.5f,color,.16f);
             return;
         }
         float zoom = _game.Camera.Zoom.X, radius = Mathf.Max(_ship.Radius * .65f,9 / zoom);

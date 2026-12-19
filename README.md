@@ -6,7 +6,7 @@ Design ships one block at a time, build an economy around asteroid fields, and c
 
 **[Download for Windows x64](https://github.com/frogorata/space-fleet-rts/releases/latest/download/SpaceFleetRTS-Windows-x64.zip)** · [All releases](https://github.com/frogorata/space-fleet-rts/releases) · [Multiplayer guide](docs/MULTIPLAYER.en.md)
 
-![Two fleets battling for control of a sector](docs/images/battle-en.png)
+![Space Fleet RTS — blue and red fleets exchanging fire above Saturn’s rings](docs/images/space-fleet-rts.png)
 
 ## First launch
 
@@ -19,6 +19,18 @@ New installations start in English. Older profiles keep Russian. To switch, go t
 ## Your first match
 
 Try **Play → Skirmish → First Contact**. In **Attrition**, select your builder, place a mine on an ore deposit and build a shipyard. Destroy the opposing bases to win. In **Control**, hold capture points to reach 500 points first. Use **Sandbox** to try new designs without opponents.
+
+### Sandbox
+
+Open **Play → Sandbox**. Press **F2** or click the button below the resource bar. The panel works while paused. The whole map is visible and losing an HQ does not end the session.
+
+- Before starting, use **+ Add AI** to add up to seven bots and choose each difficulty, or start on your own.
+- In the panel, choose a team from A1 to H1, a ship design, a quantity and **Place fleet**. Hold the left mouse button at the spawn point, drag in the desired direction and release to set the whole fleet’s facing. For structures, choose the type and tier, then left-click to place. Hold Shift to repeat or right-click to cancel. Place mines on ore.
+- To create an opponent, pick a difficulty, click **Create AI** and place its HQ. A builder appears if the team has none. For an existing HQ, click **Enable AI**.
+- Click another team's ship or select a team and press **Take control**. The AI keeps playing alongside you. Press **Disable AI** for full manual control.
+- Each team starts with 640 alloy. An HQ generates 5 alloy per second and mines increase income. Ordinary orders and construction cost alloy. Panel placement is free. **+1 000** grants alloy to the selected team.
+- **Statistics** shows charts for all eight teams in the current match.
+- **Eraser** removes one object without leaving debris. **Destroy all → Confirm** destroys all ships, structures and HQs, preserving existing ruins and leaving new wrecks. **Clear map → Confirm** also removes all plans and wrecks, disables AI and resets resources. Asteroids and ore deposits remain.
 
 | Action | Default control |
 | --- | --- |
@@ -56,14 +68,20 @@ An amber magazine marks 20% ammo or less. Red means the ship cannot fire its amm
 ## Tactical pause and speed
 
 - **Space** pauses or resumes the battle. You can move the camera, select units and issue orders while paused. Ships move when play resumes.
-- **− / +** step through ×0.25, ×0.5, ×1, ×2 and ×4. The number pad and the buttons beside the clock work too. While paused, choose the speed for resuming. Change the shortcuts in **Settings → Controls**.
+- **− / +** step through ×0.25, ×0.5, ×1, ×2, ×4, ×8 and ×16. Disable the ×8 and ×16 warning in **Settings → Audio & display**. The number pad and the buttons beside the clock work too. While paused, choose the speed for resuming. Change the shortcuts in **Settings → Controls**.
 - **Esc** cancels the active order mode or opens the match menu. The **Menu** button is in the upper left. Closing the menu preserves tactical pause.
 - Online, the menu is local. Pausing, resuming and changing speed require all connected players to agree within 20 seconds.
 
 ## Orders and match history
 
-- Select turrets to see their range. Right-click a visible enemy in range to focus fire. Shift + right-click adds targets in order, up to 16. Right-click empty space to resume automatic fire.
-- A standard builder adds 50% production speed while assisting a shipyard, up to 3× total speed. Builders can follow damaged ships and repair them for alloy after four seconds without damage. Repair a damaged yard first, then right-click again to assist production.
+- Select builders, press **Assist** and left-click another builder to join all remaining construction sites in its plan. Hold Shift to append the plan after current work. Each structure is paid for once.
+- Right-click a wreck, then Shift + right-click more wrecks and a destination. Numbered rings show the queue. Builders fly to the destination after salvaging. Destroyed buildings yield 25% of their cost including upgrades. HQs yield 340 alloy and guards yield 110.
+- Salvage a destroyed mine before rebuilding on its deposit. T1 yields 8 alloy per second. The production branch yields 18 at T2 and 28 at T3 (1,200 to upgrade) and explodes five seconds after destruction. The defense branch yields 10 at T2 and 13 at T3 (1,050 to upgrade). The T3 defense mine has 1,800 HP and a small gun with 360 range.
+- Double-click to select matching buildings on screen. Shift + left-click adds or removes a building. Mixed shipyard groups show separate upgrade buttons for each tier. Prices include only eligible yards. Upgrade buttons turn gray when alloy is short. The cyan bar shows weapon reload progress.
+- Turrets track targets while reloading. Flak needs two hits to destroy a full-health missile and reloads in 0.42 seconds. Missile hits scorch adjacent blocks without reducing their HP.
+- Select an HQ or turrets to see their range. Right-click a visible enemy in range to focus fire. Shift + right-click adds targets in order, up to 16. Right-click empty space to resume automatic fire.
+- When an HQ falls, its owner's remaining structures stop working. A builder can salvage them for alloy. Clear abandoned mines before building on the same deposit.
+- Each fabricator builds at 15 alloy per second. Multiple fabricators and builders combine their power. A standard builder adds 25% production speed while assisting a shipyard, up to 3× total speed. Builders can follow damaged ships and repair them for alloy after four seconds without damage. Repair a damaged yard first, then right-click again to assist production.
 - Select your HQ to upgrade it to T2 for 10,000 alloy. After 18 seconds it gains 50% more maximum HP and two guns. Downgrades take half the upgrade time rounded up and refund half the cost on completion. Canceling a downgrade keeps the upgrade.
 - **Match history** in the main menu stores the last 20 completed matches locally. Select one to reopen its five charts.
 
@@ -77,7 +95,7 @@ Shipyards show one, two or three lights per side for their tier. Repair docks us
 
 Zoom in on a working yard to see two lasers assemble your design. The faint outline shows the remaining modules. If a finished ship stays in the dock with a full progress bar, clear space around the yard for launch.
 
-Zoom in during battle to see which side took fire. Hard hits strip away plating and expose the frame. Repairs restore the skin as health returns. Both layers share the same health pool. Detailed ship damage appears at close range with effects set to medium or high.
+Zoom in during battle to see which side took fire. Heavy hits tear off plating and break exposed ribs. The edges cool over four seconds of game time. Breaches remain until repaired. Both layers share the same health pool. Detailed ship damage appears at close range with effects set to medium or high.
 
 Open **Tab** and choose a tier. The bow points right. Left-click to place a part, right-click any occupied cell to remove the whole part. Press **R** over empty space to turn the brush or over a part to rotate it in place. A red outline means the position is unavailable.
 

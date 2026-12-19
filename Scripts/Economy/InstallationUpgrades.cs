@@ -4,7 +4,8 @@ public enum InstallationKind { Mine = 0, Defense = 1, Yard1 = 5, Station = 6, In
 public enum InstallationUpgrade
 {
     None, MineArmor, MineOutput, Yard2, Yard3,
-    Repair, Repair2, Shield, Shield2, Cannon, Cannon2, Missile, Missile2, Laser, Laser2, Artillery, Artillery2
+    Repair, Repair2, Shield, Shield2, Cannon, Cannon2, Missile, Missile2, Laser, Laser2, Artillery, Artillery2,
+    MineOutput3, MineFortress
 }
 
 public static class InstallationUpgrades
@@ -15,8 +16,10 @@ public static class InstallationUpgrades
     }
     private static readonly Option[] Mine =
     {
-        new(InstallationUpgrade.MineOutput,InstallationUpgrade.None,"Улучшенная шахта",320,"23 спл./с. При уничтожении взрывается через 5 секунд."),
-        new(InstallationUpgrade.MineArmor,InstallationUpgrade.None,"Укреплённая шахта",240,"1100 HP · 12 спл./с.")
+        new(InstallationUpgrade.MineOutput,InstallationUpgrade.None,"Улучшенная шахта",320,"18 спл./с. При уничтожении взрывается через 5 секунд."),
+        new(InstallationUpgrade.MineArmor,InstallationUpgrade.None,"Укреплённая шахта",240,"1100 HP · 10 спл./с."),
+        new(InstallationUpgrade.MineOutput3,InstallationUpgrade.MineOutput,"Промышленная шахта T3",1200,"28 спл./с. При уничтожении взрывается через 5 секунд."),
+        new(InstallationUpgrade.MineFortress,InstallationUpgrade.MineArmor,"Оборонная шахта T3",1050,"1800 HP · 13 спл./с. Мини-пушка · дальность 360, урон 12.")
     };
     private static readonly Option[] Yard =
     {

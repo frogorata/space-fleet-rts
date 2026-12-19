@@ -65,7 +65,8 @@ public partial class RoomSetup : VBoxContainer
         var players = UiKit.Label(L.T("Игроки и боты"),17);
         players.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         title.AddChild(players);
-        _add = UiKit.Button(L.T("+ Добавить место"),AddSeat);
+        _add = UiKit.Button(L.T(sandbox ? "+ Добавить ИИ" : "+ Добавить место"),AddSeat);
+        _add.Name = "AddSeat";
         title.AddChild(_add);
         var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0,254),HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         right.AddChild(scroll);
@@ -193,8 +194,8 @@ public partial class RoomSetup : VBoxContainer
         }
         if (_mode != null) { _mode.Disabled = !editable; _mode.Select((int)_rules.Mode - 1); }
         if (_fog != null) { _fog.Disabled = !editable; _fog.SetPressedNoSignal(_rules.Fog); }
-        _add.Disabled = _sandbox || positions.Length >= MatchRules.MaxPositions;
-        _add.Visible = editable && !_sandbox;
+        _add.Disabled = positions.Length >= (_sandbox ? SandboxSession.Teams : MatchRules.MaxPositions);
+        _add.Visible = editable;
         _launch.Disabled = _online ? !network.CanLaunchOnline : !_sandbox && !_rules.ValidLobby(false);
         _launch.Visible = editable;
         if (_copy != null)
@@ -208,7 +209,7 @@ public partial class RoomSetup : VBoxContainer
         if (_rotate != null) _rotate.Visible = editable;
         string objective = _rules.Mining ? L.T("Стройте шахты на руде и уничтожьте базы противника.")
             : L.F("Удерживайте точки до {0} очков. Шахты доступны в «Истощении».",MatchRules.TargetScore);
-        _status.Text = _online ? network.Status : _sandbox ? L.T("Стройте флот и проверяйте чертежи без противников и условия победы.")
+        _status.Text = _online ? network.Status : _sandbox ? L.T("Обычная экономика, без условия победы. В матче нажмите F2, чтобы добавить корабли, постройки и ИИ.")
             : !_rules.ValidLobby(false) ? L.T("Нужно минимум две команды, до пяти мест в каждой.") : objective;
         if (_online && !network.LobbyReady) return;
         if (_online)
@@ -226,7 +227,7 @@ public partial class RoomSetup : VBoxContainer
             var row = UiKit.Row(6); _table.AddChild(row);
             var identifier = UiKit.Label(_rules.PositionName(i),16,ModuleCatalog.ColorFor((Team)slot.Group));
             identifier.CustomMinimumSize = new Vector2(38,0); row.AddChild(identifier);
-            var team = Choice(Enumerable.Range(0,MatchRules.MaxGroups).Select(n => L.F("Команда {0}",(char)('A' + n))).ToArray(),slot.Group,value => Edit(index,slot with { Group = value }));
+            var team = Choice(Enumerable.Range(0,_sandbox ? SandboxSession.Teams : MatchRules.MaxGroups).Select(n => L.F("Команда {0}",(char)('A' + n))).ToArray(),slot.Group,value => Edit(index,slot with { Group = value }));
             team.CustomMinimumSize = new Vector2(116,0); team.Disabled = !editable || _sandbox; row.AddChild(team);
             string[] kinds = { mine ? L.T("Вы") : peer != 0 ? L.F("Игрок {0}",i + 1) : L.T("Открыто для игрока"),L.T("ИИ") };
             var kind = Choice(kinds,slot.Bot ? 1 : 0,value => Edit(index,slot with { Difficulty = value == 0 ? -1 : 1 }));
@@ -236,16 +237,16 @@ public partial class RoomSetup : VBoxContainer
             difficulty.Disabled = !editable; difficulty.Visible = slot.Bot;
             var difficultyField = new MarginContainer { CustomMinimumSize = new Vector2(112,0) };
             difficultyField.AddChild(difficulty); row.AddChild(difficultyField);
-            if (!mine)
+            if (!mine && !_sandbox)
             {
                 var select = UiKit.Button(L.T("Занять"),() => TakeSeat(index));
                 select.Disabled = peer != 0 || (_online && slot.Bot && !editable);
                 row.AddChild(select);
             }
-            if (editable && !_sandbox)
+            if (editable && (!_sandbox || slot.Bot))
             {
                 var remove = UiKit.Button("×",() => RemoveSeat(index));
-                remove.Disabled = peer != 0 || positions.Length <= 2;
+                remove.Disabled = peer != 0 || (!_sandbox && positions.Length <= 2);
                 remove.TooltipText = L.T("Удалить место");
                 row.AddChild(remove);
             }
@@ -275,6 +276,11 @@ public partial class RoomSetup : VBoxContainer
     private void AddSeat()
     {
         var positions = _rules.Positions!;
+        if (_sandbox)
+        {
+            if (positions.Length<SandboxSession.Teams) Commit(positions.Append(new MatchSlot(positions.Length,1)).ToArray());
+            return;
+        }
         int group = Enumerable.Range(0,MatchRules.MaxGroups).FirstOrDefault(n => positions.All(p => p.Group != n),-1);
         if (group < 0) group = positions.GroupBy(p => p.Group).MinBy(g => g.Count())!.Key;
         Commit(positions.Append(new MatchSlot(group,1)).ToArray());
@@ -288,6 +294,7 @@ public partial class RoomSetup : VBoxContainer
 
     private void Commit(MatchSlot[] positions,int removed = -1)
     {
+        if (_sandbox) positions = positions.Select((p,i)=>p with { Group=i }).ToArray();
         if (_online)
         {
             if ((_rules with { Positions = positions }).ValidLobby(true)) _game.Network.EditRoom(positions,removed);

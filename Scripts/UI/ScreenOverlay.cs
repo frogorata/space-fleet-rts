@@ -13,36 +13,88 @@ public partial class ScreenOverlay : Control
         var input = Game.InputController;
         var canvas = Game.World.GetCanvasTransform();
         float scale = Game.Camera.Zoom.X;
+        if (Game.Sandbox is { Active:{ } tool } session && (session.ShipOrigin.HasValue || GetViewport().GuiGetHoveredControl() == null))
+        {
+            var at = session.ShipOrigin ?? canvas.AffineInverse() * GetLocalMousePosition();
+            bool valid = session.CheckSite(tool,ref at).Length==0;
+            bool erase = tool.Mode==SandboxSession.Action.Erase;
+            var color = valid && !erase ? ModuleCatalog.ColorFor(tool.Side) : ModuleCatalog.Red;
+            var center = canvas*at;
+            float radius = Mathf.Max(12,(tool.Design?.Radius ?? (tool.Mode is SandboxSession.Action.Bot or SandboxSession.Action.Headquarters ? 100 : 62))*scale);
+            if (tool.Mode==SandboxSession.Action.Building)
+                StrategicEconomy.DrawBlueprint(this,tool.Kind,center,Mathf.Max(.22f,scale),color);
+            DrawCircle(center,radius,new Color(color,.14f));
+            DrawArc(center,radius,0,Mathf.Tau,48,color,2,true);
+            if (session.ShipOrigin.HasValue && center.DistanceTo(GetLocalMousePosition())>=7)
+            {
+                var end = GetLocalMousePosition();
+                var dir = (end-center).Normalized();
+                DrawLine(center,end,color,2,true);
+                foreach (int sign in new[] {-1,1}) DrawLine(end,end-dir.Rotated(sign*.5f)*14,color,3,true);
+            }
+            if (!valid || erase)
+            {
+                DrawLine(center-Vector2.One*8,center+Vector2.One*8,color,2,true);
+                DrawLine(center-new Vector2(8,-8),center+new Vector2(8,-8),color,2,true);
+            }
+            else DrawString(ThemeDB.FallbackFont,center+new Vector2(12,-14),Game.Rules.PositionName((int)tool.Side)+
+                (tool.Count>1 ? $" ×{tool.Count}" : ""),HorizontalAlignment.Left,-1,15,color);
+        }
         if (input.SelectedBase is { Alive: true } home)
+        {
             DrawArc(canvas * home.Position,(home.Radius + 10) * scale,0,Mathf.Tau,64,VisualStyle.Cyan,1.5f,true);
+            DrawFireOrders(canvas * home.Position,BaseStation.FireRange,home.FireOrders());
+        }
+        void DrawFireOrders(Vector2 center,float range,float[]? orders)
+        {
+            DrawArc(center,range*scale,0,Mathf.Tau,128,new Color("f1ac49c0"),1.6f,true);
+            if (orders==null) return;
+            var previous=center;
+            for(int i=0;i+1<orders.Length;i+=2)
+            {
+                var next=canvas*new Vector2(orders[i],orders[i+1]);
+                if (next.DistanceSquaredTo(previous)>1) DrawDashedLine(previous,next,ModuleCatalog.Red,1.6f,8);
+                DrawArc(next,14,0,Mathf.Tau,32,ModuleCatalog.Red,2,true);
+                var badge=next+new Vector2(19,-19);
+                DrawCircle(badge,12,VisualStyle.Navy);
+                DrawArc(badge,12,0,Mathf.Tau,24,ModuleCatalog.Red,2,true);
+                DrawString(ThemeDB.FallbackFont,badge+new Vector2(-12,5),(i/2+1).ToString(),HorizontalAlignment.Center,24,14,Colors.White);
+                previous=next;
+            }
+        }
         foreach (var building in input.Structures)
         {
             if (!GodotObject.IsInstanceValid(building) || !building.Alive) continue;
             var center = canvas * building.Position;
             DrawArc(center,Mathf.Max(8,66 * scale),0,Mathf.Tau,48,VisualStyle.Cyan,1.5f,true);
-            if (building.FireRange>0)
-            {
-                DrawArc(center,building.FireRange*scale,0,Mathf.Tau,128,new Color("f1ac49c0"),1.6f,true);
-                if (building.FireOrders() is { } orders)
-                {
-                    var previous=center;
-                    for(int i=0;i+1<orders.Length;i+=2)
-                    {
-                        var next=canvas*new Vector2(orders[i],orders[i+1]);
-                        if (next.DistanceSquaredTo(previous)>1) DrawDashedLine(previous,next,ModuleCatalog.Red,1.6f,8);
-                        DrawArc(next,14,0,Mathf.Tau,32,ModuleCatalog.Red,2,true);
-                        var badge=next+new Vector2(19,-19);
-                        DrawCircle(badge,12,VisualStyle.Navy);
-                        DrawArc(badge,12,0,Mathf.Tau,24,ModuleCatalog.Red,2,true);
-                        DrawString(ThemeDB.FallbackFont,badge+new Vector2(-12,5),(i/2+1).ToString(),HorizontalAlignment.Center,24,14,Colors.White);
-                        previous=next;
-                    }
-                }
-            }
+            if (building.FireRange>0) DrawFireOrders(center,building.FireRange,building.FireOrders());
             if (building.Kind == InstallationKind.Interceptor)
                 DrawArc(center,Installation.InterceptorRadius * scale,0,Mathf.Tau,96,new Color("58f7aeaa"),1.5f,true);
             if (building.Dock != null)
                 DrawArc(center,RepairDock.ServiceRadius * scale,0,Mathf.Tau,96,new Color(VisualStyle.Cyan,.58f),1.5f,true);
+        }
+        var salvageRoutes = new System.Collections.Generic.Dictionary<int,(Vector2 End,int Number)>();
+        if (input.HasBuilderSelected)
+        {
+            var shown = new System.Collections.Generic.HashSet<int>();
+            foreach (var builder in input.Selected.Where(s => s.CanBuild))
+            foreach (var target in Game.Strategy.SalvageTargets(builder.Serial))
+            {
+                var point = canvas * target.At;
+                var previous = salvageRoutes.TryGetValue(builder.Serial,out var route) ? route.End : canvas * builder.Position;
+                salvageRoutes[builder.Serial] = (point,target.Number);
+                if (!shown.Add(target.Id)) continue;
+                if (previous.DistanceSquaredTo(point)>1)
+                    DrawDashedLine(previous,point,new Color(VisualStyle.Cyan,.42f),1.2f,8);
+                float r = Mathf.Max(12,48 * scale);
+                var tint = target.Number == 1 ? VisualStyle.Amber : VisualStyle.Cyan;
+                DrawCircle(point,r,new Color(tint,.09f));
+                DrawArc(point,r,0,Mathf.Tau,40,tint,1.6f,true);
+                var badge = point + new Vector2(.71f,-.71f) * r;
+                DrawCircle(badge,13,VisualStyle.Navy);
+                DrawArc(badge,13,0,Mathf.Tau,24,tint,1.5f,true);
+                DrawString(ThemeDB.FallbackFont,badge+new Vector2(-14,4),target.Number.ToString(),HorizontalAlignment.Center,28,12,Colors.White);
+            }
         }
         if (input.SalvageCenter is { } start)
         {
@@ -76,14 +128,19 @@ public partial class ScreenOverlay : Control
             var transform = Game.World.GetCanvasTransform();
             foreach (var at in input.PlacementSites())
                 StrategicEconomy.DrawBlueprint(this,kind,transform * at,Mathf.Max(.22f,Game.Camera.Zoom.X),
-                    Game.World.IsClear(at,105) ? VisualStyle.Cyan : ModuleCatalog.Red);
+                    Game.World.IsClear(at,105) && (kind != InstallationKind.Mine || Game.Strategy.MineRuins(at) == null)
+                        ? VisualStyle.Cyan : ModuleCatalog.Red);
         }
         var markedTargets = new System.Collections.Generic.HashSet<Vector2>();
         foreach (var ship in input.Selected.Take(16))
         {
-            var from = Game.World.GetCanvasTransform() * ship.Position;
-            int index = 0;
-            foreach (var marker in ship.RouteMarkers())
+            bool collecting = salvageRoutes.TryGetValue(ship.Serial,out var tail);
+            var from = collecting ? tail.End : canvas * ship.Position;
+            int index = collecting ? tail.Number : 0;
+            var markers = ship.RouteMarkers();
+            // The approach point belongs to the job. Only show subsequent player waypoints.
+            if (collecting && ship.Order == OrderKind.Move) markers = markers.Skip(1);
+            foreach (var marker in markers)
             {
                 var to = Game.World.GetCanvasTransform() * marker.Position;
                 var color = marker.Attack ? ModuleCatalog.Red : ModuleCatalog.Blue;

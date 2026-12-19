@@ -81,13 +81,14 @@ public partial class FleetPerformance : Node
                 previous = now;
             }
             ticks.Sort();
-            GD.Print($"BATTLE PERF: {name} · {game.World.Ships.Count} ships left · {1000/ticks.Average():0.0} FPS · p95 {ticks[(int)(ticks.Count*.95)]:0.0} ms · p99 {ticks[(int)(ticks.Count*.99)]:0.0} ms · over 50 ms {ticks.Count(t => t>50)} · {(GC.GetTotalAllocatedBytes()-allocated)/1048576d/seconds:0.0} MiB/s");
+            GD.Print($"BATTLE PERF: {name} · {game.World.Ships.Count} ships left · {game.Combat.ShotsFired} shots · {game.World.Ships.Count(s=>s.Visible)} visible · {1000/ticks.Average():0.0} FPS · p95 {ticks[(int)(ticks.Count*.95)]:0.0} ms · p99 {ticks[(int)(ticks.Count*.99)]:0.0} ms · over 50 ms {ticks.Count(t => t>50)} · {(GC.GetTotalAllocatedBytes()-allocated)/1048576d/seconds:0.0} MiB/s");
         }
         await Sample("start",4);
         var center = game.Home.Position + new Vector2(2200,-1200);
         game.Camera.Focus(center);
         using var zoom = new InputEventMouseButton { ButtonIndex = MouseButton.WheelDown,Pressed = true };
-        for (int i=0;i<5;i++) game.Camera._UnhandledInput(zoom);
+        if (!OS.GetCmdlineUserArgs().Contains("--close-fleet"))
+            for (int i=0;i<5;i++) game.Camera._UnhandledInput(zoom);
         var designs = FleetCatalogue.Defaults();
         // Keep the 0.6 benchmark geometry available when comparing renderers.
         if (OS.GetCmdlineUserArgs().Contains("--legacy-fleet"))
@@ -100,13 +101,21 @@ public partial class FleetPerformance : Node
             foreach (var m in designs[9].Modules) m.X++;
         }
         bool stress = OS.GetCmdlineUserArgs().Contains("--stress-fleet");
+        bool scarred = OS.GetCmdlineUserArgs().Contains("--scarred");
         if (stress) for (int i=0;i<6;i++) game.Camera._UnhandledInput(zoom);
+        // Wheel zoom follows the system pointer. Always sample the same part of the battlefield.
+        game.Camera.Focus(center);
+        game.Camera.Position=center;
         for (int i=0; i<(stress ? 124 : 30); i++)
         {
             var offset = stress ? new Vector2(330+225*(i/20),(i%20-9.5f)*225)
                 : new Vector2(330+195*(i/10),(i%10-4.5f)*170);
             var a = game.World.SpawnShip(Team.Player,designs[6+i%4],center + offset * new Vector2(-1,1));
             var b = game.World.SpawnShip(Team.Enemy,designs[6+i%4],center + offset);
+            if (scarred && i%2 == 0)
+                foreach (var ship in new[] { a,b })
+                    foreach (var part in ship.Modules.Where(m => m.Offset.X > 0))
+                        part.Damage(part.Hp*.8f,Vector2.Right);
             a.GiveOrder(OrderKind.Attack,b.Position,b);
             b.GiveOrder(OrderKind.Attack,a.Position,a);
         }

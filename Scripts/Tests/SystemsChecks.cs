@@ -31,6 +31,13 @@ public partial class SystemsChecks : Node
         var line = Fixture(M(ModuleKind.Armor),M(ModuleKind.Hull,1),M(ModuleKind.Hull,2),
             M(ModuleKind.Hull,3),M(ModuleKind.Hull,4),M(ModuleKind.Hull,5),M(ModuleKind.Engine,5,1));
         var s=game.World.SpawnShip(Team.Player,line,new Vector2(700,300));
+        bool IsClear() => Navigation.ClearTraffic(game.World,s.Position-Vector2.Right*70,s.Position+Vector2.Right*70,8,null);
+        Check(!IsClear(),"new stationary ship blocks a route");
+        s.GiveOrder(OrderKind.Move,s.Position+Vector2.Down*250);
+        Check(IsClear(),"movement order immediately clears the traffic obstacle");
+        s.GiveOrder(OrderKind.Hold,s.Position);
+        Check(!IsClear(),"holding position restores the traffic obstacle");
+        s.GiveOrder(OrderKind.Idle,s.Position);
         var from=s.Modules[0].GlobalPosition-Vector2.Right*300;
         Check(StationPainter.Pixel*16==ModuleCatalog.CellSize,"station and ship pixels have the same world pitch");
         var shifted=line.Copy();
@@ -41,6 +48,22 @@ public partial class SystemsChecks : Node
         for(int i=1;i<=100;i++)
             marksTest.Strike(Vector2.Right.Rotated(i%2==0?.4f:0),1-(i-1)/100f,1-i/100f);
         Check((marksTest.Marks&15)==0,"adjacent hits cannot make a breach flicker between sectors");
+        float clock=Plating.Clock;
+        var hot=new Plating();
+        hot.Strike(Vector2.Right,1,.75f);
+        hot.UpdateHeat(default,true);
+        var both=hot;
+        Plating.SetTime(clock+2);
+        both.Strike(Vector2.Left,.75f,.2f);
+        both.UpdateHeat(hot,true);
+        Check(both.Heat()==1 && Mathf.IsEqualApprox(both.Heat(true),.5f),"heat follows each scar when depth order flips");
+        Plating.SetTime(clock+7);
+        Check(!both.Hot && both.Marks!=0,"cold breaches retain their structure");
+        var healed=both;
+        healed.Restore(1);
+        healed.UpdateHeat(both,false);
+        Check(!healed.Hot && healed.Marks==0,"repair clears both breaches");
+        Plating.SetTime(clock);
         foreach (var (kind,depth) in new[] { (ModuleKind.Cannon,2),(ModuleKind.Artillery,4),(ModuleKind.Railgun,6) })
         {
             var hp=s.ModuleHealth();
@@ -61,7 +84,11 @@ public partial class SystemsChecks : Node
         Check(damaged.Skin.Marks==0,"repair restores the module skin");
         s.ApplyReplica(System.Text.Json.JsonSerializer.Deserialize<MatchSnapshot>(encoded)!.Ships.Single(p=>p.Id==s.Serial));
         Check(damaged.Skin.Marks==marks,"both impact directions survive the network round trip");
+        damaged.Repair(999);
+        s.ApplyReplica(System.Text.Json.JsonSerializer.Deserialize<MatchSnapshot>(encoded)!.Ships.Single(p=>p.Id==s.Serial),false);
+        Check(damaged.Skin.Marks==marks && !damaged.Skin.Hot,"first sight of a damaged ship does not replay old hits");
         s.DestroyShip();
+        Check(!game.World.TrafficCandidates.Contains(s),"destroyed ship no longer blocks traffic");
         var ship=game.World.SpawnShip(Team.Player,FleetCatalogue.Defaults()[9],new Vector2(770,380));
         float shield=ship.Shield;
         ship.ReceiveHit(10,from,ship.Position,ModuleKind.TwinBlaster);
@@ -160,7 +187,13 @@ public partial class SystemsChecks : Node
             var pdPlan = Fixture(M(ModuleKind.Hull),M(ModuleKind.Engine,-1),M(ModuleKind.Ammo,0,1),M(ModuleKind.Flak,1));
             var defender = game.World.SpawnShip(Team.Player,pdPlan,new Vector2(1900,120)); defender.GiveOrder(OrderKind.Hold,defender.Position);
             int interceptions = game.Combat.MissilesIntercepted; hp = defender.Hp;
-            game.Combat.LaunchMissile(defender.Position + new Vector2(220,0),defender,70,Team.Enemy);
+            var flak=defender.Weapons.Single(m => m.Placement.Kind == ModuleKind.Flak);
+            flak.Cooldown=0;
+            var missile=game.Combat.LaunchMissile(defender.Position + new Vector2(260,0),defender,70,Team.Enemy);
+            game.Combat._PhysicsProcess(.01);
+            Check(missile.Hp==1.5f && flak.Cooldown>0 && defender.FlakTimers()!=null,"one flak round cannot intercept a full missile");
+            game.Combat._PhysicsProcess(.1);
+            Check(missile.Hp==1.5f,"flak must reload between hits");
             await Advance(1); Check(game.Combat.MissilesIntercepted > interceptions && defender.Hp == hp,"flak intercepts incoming rockets before impact");
             Check(defender.Ammo < defender.AmmoCapacity,"interception spends ammunition"); defender.DestroyShip();
             target = game.World.SpawnShip(Team.Enemy,unarmed,to);

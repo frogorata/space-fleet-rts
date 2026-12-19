@@ -14,11 +14,11 @@ public partial class ConstructionPanel : VBoxContainer
     private readonly System.Collections.Generic.Dictionary<InstallationKind,Button> _icons = new();
     private VBoxContainer _building = null!;
     private Installation[] _targets = System.Array.Empty<Installation>();
-    private InstallationUpgrade _stage;
-    private InstallationUpgrade _pending;
+    private (InstallationUpgrade Stage,InstallationUpgrade? Pending)[] _stages = System.Array.Empty<(InstallationUpgrade,InstallationUpgrade?)>();
+    private bool _mixedYards;
     private Label _timer = null!;
     private ProgressBar _progress = null!;
-    private readonly System.Collections.Generic.List<(Button Button,InstallationUpgrades.Option Option)> _buttons = new();
+    private readonly System.Collections.Generic.List<(Button Button,InstallationUpgrades.Option Option,Installation[] Targets)> _buttons = new();
     public void Initialize(GameManager game)
     {
         _game = game;
@@ -49,7 +49,14 @@ public partial class ConstructionPanel : VBoxContainer
             row.AddChild(icon);
         }
         _build = UiKit.Button("",PlaceSelected);
-        _building.AddChild(_build);
+        var actions = UiKit.Row(5);
+        _building.AddChild(actions);
+        _build.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        actions.AddChild(_build);
+        var assist = UiKit.Button(L.T("Помощь"),game.InputController.StartAssist);
+        assist.Name = "AssistBuilder";
+        assist.TooltipText = L.T("ЛКМ по другому сборщику — помочь со всем планом строительства. Shift — добавить в очередь.");
+        actions.AddChild(assist);
         game.Settings.Keys.Track(_build,RefreshChoice);
         _hint = UiKit.Label(L.T("Протяните ЛКМ для ряда. ПКМ по чертежу или верфи — помощь, по повреждённой цели — ремонт. Shift — очередь."),12,UiKit.Muted); _building.AddChild(_hint);
         _hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -78,19 +85,29 @@ public partial class ConstructionPanel : VBoxContainer
         _build.Disabled = !hasBuilder;
         _improvements.Visible = station != null;
         var stage = station?.Upgrade ?? InstallationUpgrade.None;
-        var pending = station?.Pending?.Id ?? InstallationUpgrade.None;
-        if (_targets.SequenceEqual(targets) && _stage == stage && _pending == pending)
+        var stages = targets.Select(s => (s.Upgrade,s.Pending?.Id));
+        if (_targets.SequenceEqual(targets) && _stages.SequenceEqual(stages))
         {
             RefreshActions();
             return;
         }
-        _pending = pending;
+        _stages = stages.ToArray();
         _targets = targets;
-        _stage = stage;
+        _mixedYards = station?.Kind == InstallationKind.Yard1 && _stages.Any(s => s != _stages[0]);
         UiKit.Clear(_improvements);
         _buttons.Clear();
         _toggle = null;
         if (station == null) return;
+        if (_mixedYards)
+        {
+            foreach (var option in InstallationUpgrades.For(InstallationKind.Yard1))
+            {
+                var eligible = targets.Where(s => s.Pending == null && s.Upgrade == option.Parent).ToArray();
+                if (eligible.Length > 0) AddUpgrade(eligible,option);
+            }
+            RefreshActions();
+            return;
+        }
         int count = targets.Length;
         string amount = count > 1 ? $" ×{count}" : "";
         if (station.Dock != null)
@@ -113,14 +130,7 @@ public partial class ConstructionPanel : VBoxContainer
             return;
         }
         foreach (var option in InstallationUpgrades.For(station.Kind).Where(o => o.Parent == stage))
-        {
-            var button = UiKit.Button($"{L.T(option.Name)}{amount} · {option.Cost * count}",
-                () => _game.Network.Upgrade(targets,option.Id),true);
-            button.AddThemeFontSizeOverride("font_size",count > 1 ? 13 : 15);
-            button.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            _improvements.AddChild(button);
-            _buttons.Add((button,option));
-        }
+            AddUpgrade(targets,option);
         if (station.UpgradeInfo is { } current)
         {
             var rollback = UiKit.Button(L.F("Откатить{0} · +{1} спл.",amount,current.Cost / 2 * count),
@@ -131,22 +141,34 @@ public partial class ConstructionPanel : VBoxContainer
         RefreshActions();
     }
 
+    private void AddUpgrade(Installation[] targets,InstallationUpgrades.Option option)
+    {
+        int count = targets.Length;
+        string amount = count > 1 || _mixedYards ? $" ×{count}" : "";
+        var button = UiKit.Button($"{L.T(option.Name)}{amount} · {option.Cost * count}",
+            () => _game.Network.Upgrade(targets,option.Id),true);
+        button.AddThemeFontSizeOverride("font_size",count > 1 ? 13 : 15);
+        button.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _improvements.AddChild(button);
+        _buttons.Add((button,option,targets));
+    }
+
     private void RefreshActions()
     {
         if (_targets.Length == 0) return;
         if (_toggle != null)
             _toggle.Text = _targets.All(s => s.Dock?.RepairEnabled == true) ? L.T("Выключить ремонт") : L.T("Включить ремонт");
-        if (_targets[0].Pending is { } pending)
+        if (!_mixedYards && _targets[0].Pending is { } pending)
         {
             _timer.Text = L.F("{0} · {1} с",_targets[0].RollingBack ? L.T("Откат") : L.T(pending.Name),Mathf.CeilToInt(_targets.Max(s => s.UpgradeRemaining)));
             _progress.Value = _targets.Average(s => s.UpgradeProgress) * 100;
         }
-        foreach (var (button,option) in _buttons)
+        foreach (var (button,option,targets) in _buttons)
         {
-            var error = L.ReadMessage(_game.Strategy.UpgradeError(_targets,option));
+            var error = L.ReadMessage(_game.Strategy.UpgradeError(targets,option));
             button.Disabled = error.Length > 0;
             button.TooltipText = L.F("{0} · {1} с",L.T(option.Description),option.Duration) +
-                (_targets.Length > 1 ? L.F("\n{0} × {1} = {2} спл.",_targets.Length,option.Cost,_targets.Length * option.Cost) : "") +
+                (targets.Length > 1 ? L.F("\n{0} × {1} = {2} спл.",targets.Length,option.Cost,targets.Length * option.Cost) : "") +
                 (button.Disabled ? "\n" + error : "");
         }
     }
