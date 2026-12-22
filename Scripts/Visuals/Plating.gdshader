@@ -39,10 +39,11 @@ void fragment() {
     bool atlas = module_sheet || abs(TEXTURE_PIXEL_SIZE.x*1056.0-1.0)<0.001;
     // On scorched tiles blue contains the local direction and dimensions.
     bool scorched = module_sheet && (paint.a==250.0 || paint.a==251.0);
-    bool wreck = paint.a==249.0 || (scorched && paint.a==251.0);
-    if (scorched || (atlas && paint.b>=133.0 && paint.b<=216.0 &&
+    bool remnant = module_sheet && (paint.a==252.0 || paint.a==253.0);
+    bool wreck = paint.a==249.0 || (scorched && paint.a==251.0) || (remnant && paint.a==253.0);
+    if (remnant || scorched || (atlas && paint.b>=133.0 && paint.b<=216.0 &&
             (wreck || (paint.a>=128.0 && paint.a<=248.0 && paint.r>=16.0)))) {
-        float geometry = scorched ? mod(paint.b,16.0) : paint.b-128.0;
+        float geometry = (remnant || scorched) ? mod(paint.b,16.0) : paint.b-128.0;
         bool building = geometry>=16.0;
         vec4 plate = texture(TEXTURE,UV);
         if (plate.a==0.0) discard;
@@ -59,7 +60,7 @@ void fragment() {
             vec2 second = cut(p,half_size,paint.g,building,rough);
             // A shallower overlapping hit may own the colour here, but it
             // cannot replace a section already lost to the deeper breach.
-            if (building) broken = min(broken,break_distance(second));
+            if (building || remnant) broken = min(broken,break_distance(second));
             if (second.x<wound.x) {
                 wound = second;
                 temperature = floor((paint.a-128.0)/11.0)*0.1;
@@ -67,9 +68,9 @@ void fragment() {
         }
         float dist = wound.x;
         float loss = wound.y;
-        float heat = (wreck || scorched) ? 0.0 : smoothstep(0.08,0.65,loss)*temperature;
+        float heat = (wreck || scorched || remnant) ? 0.0 : smoothstep(0.08,0.65,loss)*temperature;
         vec3 col = plate.rgb * mix(0.40+noise*0.2,1.0,smoothstep(-0.02,0.22,dist));
-        if (dist<0.0) {
+        if (dist<0.0 || remnant) {
             // Riveted lattice and conduit layer under the torn skin.
             float span = building ? 14.0 : 8.0;
             vec2 grid = mod(floor(p),span);
@@ -88,11 +89,23 @@ void fragment() {
             if (building && panel<0.22 && crossbar<3.0 && grid.x>5.0)
                 frame = mix(vec3(0.25,0.13,0.08),vec3(1.0,0.39,0.04),heat);
             col = mix(col*0.6,frame,smoothstep(0.11,0.48,loss));
+            if (remnant) {
+                // Leave torn spars opposite the final strike, within the original silhouette.
+                float angle = floor(paint.b/16.0)*0.39269908;
+                float front = dot(p/half_size,vec2(cos(angle),sin(angle)));
+                float tear = front + rough + 0.32*(grain(floor(p/3.0))-0.5);
+                vec2 rim = half_size-abs(p);
+                bool girder = rib || min(rim.x,rim.y)<1.9;
+                if (tear>0.23 || (!girder && tear>-0.56)) discard;
+                col = girder ? frame*0.8 : plate.rgb*vec3(0.32,0.25,0.22);
+                if (min(rim.x,rim.y)<1.9) col=steel*(0.6+noise*0.7);
+                if (tear>0.01 && noise>0.59) col=vec3(0.86,0.31,0.09);
+            }
             // Fracture the exposed lattice in fixed, contiguous chunks. Missing sections
             // widen with damage, never with time. Keep a few long girders across each hole.
-            if (building ? broken<1.0 : loss>0.52) {
+            if ((building || remnant) ? broken<1.0 : loss>0.52) {
                 float chunk = grain(floor((p+3.0)/(building ? 7.0 : 3.0)));
-                float fracture = (building ? broken : break_distance(wound)) + (chunk-0.5)*0.29;
+                float fracture = ((building || remnant) ? broken : break_distance(wound)) + (chunk-0.5)*0.29;
                 fracture += rib ? 0.12 + 0.24*panel : 0.0;
                 if (fracture<0.0) plate.a=0.0;
                 else if (fracture<(building ? 0.046 : 0.095)) {

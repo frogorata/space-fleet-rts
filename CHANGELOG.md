@@ -1,5 +1,16 @@
 # История версий
 
+## 0.9.13 · 22 декабря 2026 · Экспериментальная ветка / Experimental branch
+
+- Главное меню получило пиксельную планету с рассветом, движущейся пылью и вихрем. При запуске меняются палитра и рельеф. Слева подсвечивается выбранный раздел, справа открываются режимы, история матчей и настройки.
+- «Новая игра» запускает «Истощение» против ИИ. «Кооператив» предлагает комнату для двух союзников против двух ботов. Состав можно менять до старта.
+- Пересобраны девять штатных кораблей T1–T3. У брони и каркаса появились рельефные края, под башнями — тени. Из-за нового состава модулей стоимость и характеристики штатных кораблей изменились. Стартовый сборщик сохранён.
+- После прямого попадания за разрушенным блоком может остаться обгоревший каркас с разрывом со стороны удара. Он виден в сетевой игре и на обломках, исчезает при ремонте или потере опоры. Дополнительной прочности и сплава он не даёт.
+- The pixel-art menu features a desert sunrise, drifting dust and a storm. Terrain and colors vary on launch. Select a section on the left to open play modes, match history or settings on the right.
+- New game starts Attrition against the AI. Co-op offers an editable room for two allies against two bots.
+- Nine stock designs across T1–T3 have new layouts, costs and stats. The starting Builder is unchanged. Hull and armor edges have more depth and turrets cast shadows.
+- A destroyed module can leave a burnt frame torn on the impact side. Frames persist online and in wreckage until repaired or detached. They provide no extra armor or salvage.
+
 ## 0.9.11 · 21 декабря 2026
 
 - Длинное название постройки переносится на кнопке сборщика. При выборе лазерного перехватчика панель остаётся в границах экрана и кнопка «Помощь» доступна.

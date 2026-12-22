@@ -104,7 +104,10 @@ internal sealed class ModuleAtlas
     }
     public void Head(CanvasItem c,ModuleKind k,Vector2 at,float size,float angle,Color tint,bool mirrored=false)
     {
-        if (_heads.TryGetValue(k,out var src)) Blit(c,at,size,angle,src,tint,mirrored);
+        if (!_heads.TryGetValue(k,out var src)) return;
+        // A short cast shadow lifts the rotating head off its fixed ring.
+        if (size>=16) Blit(c,at+new Vector2(1,2)*(size/16),size,angle,src,new Color(.025f,.045f,.09f,.68f*tint.A),mirrored);
+        Blit(c,at,size,angle,src,tint,mirrored);
     }
     public void Preview(CanvasItem c,ModuleKind k,Vector2 center,float size,int turn,Color color,bool mirrored=false,int mask=0)
     {

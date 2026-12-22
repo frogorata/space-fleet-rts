@@ -29,6 +29,20 @@ public partial class RoomChecks : Node
         {
             await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             var net = game.Network;
+            if (args.Contains("--room-test-quick"))
+            {
+                if (game.Rules.Mode==MatchMode.Attrition)
+                {
+                    Check(game.Rules.Fog && game.Rules.PositionCount==2 && game.AI.Enabled,
+                        "quick start enters a two-side match against the AI");
+                    game.QuitGame();
+                    return;
+                }
+                game.Menus.ShowMain();
+                ButtonNamed(game,L.T("Играть")).EmitSignal(Button.SignalName.Pressed);
+                ButtonNamed(game,L.T("Новая игра")).EmitSignal(Button.SignalName.Pressed);
+                return;
+            }
             if (args.Contains("--room-test-sandbox"))
             {
                 if (game.Sandbox == null)
@@ -94,7 +108,20 @@ public partial class RoomChecks : Node
                     game.QuitGame();
                     return;
                 }
-                game.Menus.ShowPlayModes();
+                game.Settings.Language=L.Language;
+                game.Menus.ShowMain();
+                ButtonNamed(game,L.T("История матчей")).EmitSignal(Button.SignalName.Pressed);
+                ((Button)game.Menus.FindChild("NavSettings",true,false)).EmitSignal(Button.SignalName.Pressed);
+                Check(game.Menus.CurrentScreen=="Settings" && game.Menus.FindChild("MainNavigation",true,false)!=null,
+                    "history and settings retain the navigation column");
+                game.Menus.HandleEscape();
+                ButtonNamed(game,L.T("Играть")).EmitSignal(Button.SignalName.Pressed);
+                ButtonNamed(game,L.T("Кооператив")).EmitSignal(Button.SignalName.Pressed);
+                ButtonNamed(game,L.T("Создать комнату")).EmitSignal(Button.SignalName.Pressed);
+                Check(net.LocalRoom && net.LobbyRules.Positions is [{ Group:0,Bot:false },{ Group:0,Bot:false },
+                    { Group:1,Bot:true },{ Group:1,Bot:true }],"co-op room starts with two allied humans against two bots");
+                game.Menus.HandleEscape();
+                game.Menus.HandleEscape();
                 Check(ButtonNamed(game,"Сюжетный режим · в разработке").Disabled,"campaign is marked as a future mode");
                 ButtonNamed(game,"Мультиплеер").EmitSignal(Button.SignalName.Pressed);
                 ButtonNamed(game,"Войти по коду").EmitSignal(Button.SignalName.Pressed);
@@ -139,7 +166,8 @@ public partial class RoomChecks : Node
                     game.Menus.CurrentScreen == "OnlineLobby","tunnel host provides external port without UPnP");
                 Check(ButtonNamed(game,"Только код").Visible,"short code available after initial invitation");
                 game.Menus.HandleEscape();
-                game.Menus.ShowSetup();
+                game.Menus.ShowPlayModes();
+                ButtonNamed(game,L.T("Сражение")).EmitSignal(Button.SignalName.Pressed);
                 var teamChoice = game.Menus.FindChildren("*","OptionButton",true,false).OfType<OptionButton>()
                     .First(choice => choice.ItemCount > 0 && choice.GetItemText(0) == "Команда A");
                 Check(teamChoice.ItemCount == 7 && teamChoice.GetItemText(6) == "Команда G","team selection ends at G");

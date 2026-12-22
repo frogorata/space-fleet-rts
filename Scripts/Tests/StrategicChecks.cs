@@ -78,7 +78,8 @@ public partial class StrategicChecks : Node
             }
             Check(builder.CanBuild && game.World.MapSize.X == LevelCatalog.Get(game.Level.Id).MapSize.X * 2.5f,"large map starts with one builder");
             var plans = FleetCatalogue.Defaults();
-            var armor = new[] { ModuleKind.ArmorCorner,ModuleKind.ArmorSlope,ModuleKind.ArmorWedge,ModuleKind.ArmorBevel,ModuleKind.ArmorFin };
+            var armor = new[] { ModuleKind.ArmorCorner,ModuleKind.ArmorSlope,ModuleKind.ArmorWedge,ModuleKind.ArmorBevel,ModuleKind.ArmorFin,
+                ModuleKind.ArmorRampBase,ModuleKind.ArmorRampTip };
             Check(plans.All(b => b.CellCount <= MatchRules.Parts(b.Tier)) &&
                 plans.Where(b => b.Tier >= 2).All(b => b.CellCount > MatchRules.Parts(b.Tier-1)), "stock designs scale by occupied area");
             var heavy = plans[9].Copy();
@@ -226,12 +227,28 @@ public partial class StrategicChecks : Node
             scorched.ReceiveHit(10,scorched.Position+Vector2.Left*200,scorched.Position,ModuleKind.Missile);
             Check(Mathf.IsEqualApprox(scorched.InitialHp-scorched.Hp,10) && scorched.Modules.Any(m => m.Scorch!=0 && m.Hp==m.Definition.HitPoints),
                 "missiles scorch adjacent modules without extra HP damage");
+            var lost = scorched.Modules.Single(m=>m.Definition.Kind==ModuleKind.Fabricator);
+            lost.Damage(5000,Vector2.Down);
+            Check(scorched.BrokenFrames().Single().Side==36 && !scorched.CanBuild && !scorched.Modules.Contains(lost) &&
+                scorched.DamageMarks()!.Last()==36,"destroyed tool retains only a directional frame");
             scorched.DestroyShip();
             var debris = game.Strategy.Wrecks.Last();
-            Check(debris.Tiles is { } tiles && tiles.Where((_,i)=>i%4==3).Any(b=>b!=0) &&
+            Check(debris.Tiles is { } tiles && tiles.Last()==36 && tiles.Where((_,i)=>i%4==3).Any(b=>b>0 && b<32) &&
                 tiles.Where((_,i)=>i%4<2).Any(b=>b!=0) && MatchSnapshot.Read(game,Team.Player).Wrecks
                     .Single(w=>w.Id==debris.Id).Tiles!.SequenceEqual(tiles),"wrecks replicate actual breaches and scorch marks");
             var batteryTest = game.World.SpawnShip(Team.Player,plans[1],game.Home.Position + new Vector2(700,0));
+            var intact = MatchSnapshot.Read(game,Team.Player).Ships.Single(s=>s.Id==batteryTest.Serial);
+            batteryTest.Modules.First(m=>m.Placement.Kind==ModuleKind.Engine).Damage(5000,Vector2.Left);
+            batteryTest.Modules.Last().Damage(15,Vector2.Right);
+            var pierced = MatchSnapshot.Read(game,Team.Player).Ships.Single(s=>s.Id==batteryTest.Serial);
+            batteryTest.ApplyReplica(intact);
+            Check(!batteryTest.HasFrames && batteryTest.DamageMarks()==null,"intact snapshot clears torn frames");
+            batteryTest.ApplyReplica(pierced);
+            Check(pierced.Scars is { Length:8 } && batteryTest.DamageMarks()!.SequenceEqual(pierced.Scars),
+                "replica reads a destroyed slot and a later live breach in one snapshot");
+            batteryTest.RepairStep(5000);
+            Check(batteryTest.BrokenFrames().Single().Side==40 && batteryTest.RepairStep(5000)>0 &&
+                !batteryTest.HasFrames && batteryTest.DamageMarks()==null,"repair replaces a torn engine frame with one live module");
             batteryTest.Modules.First(m => m.Placement.Kind == ModuleKind.Battery).Damage(5000);
             Check(!batteryTest.Alive,"loss of the last battery leaves a wreck");
             var armorSite = game.World.Points.Last().Position;

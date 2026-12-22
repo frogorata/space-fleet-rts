@@ -145,7 +145,16 @@ public partial class StrategicEconomy : Node2D
         var remaining = ship.Design.Copy();
         remaining.Modules = ship.Modules.Select(m => m.Placement.Copy()).ToList();
         // Slots in the wreck follow the surviving modules, not the original blueprint.
-        var tiles = new byte[ship.Modules.Count*4];
+        var frames=ship.BrokenFrames().ToArray();
+        var tiles = new byte[(ship.Modules.Count+frames.Length)*4];
+        foreach (var (part,marks,side) in frames)
+        {
+            int offset=remaining.Modules.Count*4;
+            remaining.Modules.Add(part.Copy());
+            tiles[offset]=(byte)marks;
+            tiles[offset+1]=(byte)(marks>>8);
+            tiles[offset+3]=side;
+        }
         for (int i=0;i<ship.Modules.Count;i++)
         {
             var m = ship.Modules[i];

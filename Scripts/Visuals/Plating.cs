@@ -7,6 +7,8 @@ namespace SpaceFleet;
 // (16 directions, 15 depths). Only the visuals use these values.
 internal struct Plating
 {
+    // Side byte: 16..31 for soot on live plating, 32..47 for an exposed frame.
+    internal const byte FrameFlag=32;
     public ushort Marks { get; private set; }
     // Transient heat stays local. A replica can derive it from a change in the two scar bytes.
     private float _coolA, _coolB;
@@ -84,7 +86,8 @@ internal struct Plating
         {
             int sector = ((scorch-turn)*(mirror ? -1 : 1)) & 15;
             tint.B = (geometry + sector*16)/255f;
-            tint.A = (wreck ? 251 : 250)/255f;
+            // 250/251 carry soot, 252/253 the exposed frame. Odd values are wrecks.
+            tint.A = ((scorch&FrameFlag)!=0 ? (wreck ? 253 : 252) : (wreck ? 251 : 250))/255f;
         }
         else if (wreck) tint.A = 249f/255;
         return tint;

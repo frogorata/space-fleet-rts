@@ -42,7 +42,16 @@ public partial class ShipVisual : Node2D
         if (Detail==0 || !_ship.Alive) return;
         var atlas=ModuleAtlas.Get(ModuleCatalog.ColorFor(_ship.Team));
         bool damaged = Detail==2 && _ship.Modules.Exists(m => m.Skin.Marks != 0 || m.Scorch != 0);
-        _body.Material = damaged ? Plating.Material : null;
+        _body.Material = damaged || _ship.HasFrames ? Plating.Material : null;
+        if (_ship.HasFrames)
+        {
+            foreach (var (part,marks,side) in _ship.BrokenFrames())
+            {
+                var at=(part.Center-_ship.Pivot)*ModuleCatalog.CellSize;
+                atlas.Body(_body,part.Kind,at,ModuleCatalog.CellSize,part.Rotation,
+                    new Plating(marks).ModuleTint(part,side),mirrored:part.Mirrored);
+            }
+        }
         foreach (var m in _ship.Modules)
         {
             var p=m.Placement;

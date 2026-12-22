@@ -123,7 +123,7 @@ internal sealed partial class ModulePainter
                 for(int x=0;x<w;x++)
                 {
                     int distance=y-(x+1)/2-(kind==ModuleKind.ArmorRampTip ? n/2 : 0);
-                    var color=distance switch { 0=>Ink, 1=>_trim, 2=>_base, 3=>Shadow, _=>Steel };
+                    var color=distance switch { 0=>Ink, 1=>_trim, 2=>_base, 3=>Night, 4=>Shadow, 5=>Rim, _=>Steel };
                     if ((x==0 && (join&8)==0) || (x==n-1 && (join&2)==0) || (y==n-1 && (join&4)==0))
                         color=Ink;
                     else if (distance>3 && y==n-2 && (join&4)==0) color=Shadow;
@@ -145,6 +145,7 @@ internal sealed partial class ModulePainter
                 Box(w-1,y,1,1,Ink);
                 if (w>=4) Box(w-3,y,2,1,y<3 ? _trim : _base);
                 if (w>=6) Box(w-4,y,1,1,Rim);
+                if (close && w>=9 && y>2 && y<n-2) Box(w-6,y,2,1,Shadow);
             }
             else Box(n-1,y,1,1,Shadow);
             if (close && y==n-1 && !bottom) Box(0,y,w,1,Shadow);
@@ -175,10 +176,18 @@ internal sealed partial class ModulePainter
     }
     private void Frame(int n,int join,bool close)
     {
+        // Sloped shoulders around a raised, matte deck.
         Box(0,0,n,n,Steel);
+        if (close)
+        {
+            if ((join&1)==0) Box(0,2,n,2,new Color("89a7bf"));
+            if ((join&4)==0) Box(0,n-4,n,2,new Color("516b87"));
+            if ((join&2)==0) Box(n-3,1,1,n-2,new Color("506e8d"));
+            if ((join&8)==0) Box(2,1,1,n-3,new Color("92b1cb"));
+        }
         if ((join&1)==0) { Box(0,0,n,2,Ink); Box(0,1,n,1,Rim); }
         if ((join&2)==0) { Box(n-2,0,2,n,Shadow); Box(n-1,0,1,n,Ink); }
-        if ((join&4)==0) { Box(0,n-2,n,2,Shadow); Box(0,n-1,n,1,Ink); }
+        if ((join&4)==0) { Box(0,n-2,n,2,Night); Box(0,n-1,n,1,Ink); }
         if ((join&8)==0) { Box(0,0,1,n,Ink); Box(1,1,1,n-2,Rim); }
         // Compact brackets stay inside each panel even when the outside frame joins.
         int inset=n==32 ? 4 : 3;

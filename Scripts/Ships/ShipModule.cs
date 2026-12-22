@@ -44,7 +44,7 @@ public sealed class ShipModule
         var skin = Skin;
         skin.Strike(entry,Hp/Definition.HitPoints,hp/Definition.HitPoints);
         SetHealth(hp,skin);
-        if (!Alive) Ship.OnModuleDestroyed(this);
+        if (!Alive) Ship.OnModuleDestroyed(this,entry);
     }
     public void Repair(float amount)
     {

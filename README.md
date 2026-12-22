@@ -18,6 +18,10 @@ New installations start in English. Older profiles keep Russian. To switch, go t
 
 ## Your first match
 
+In experimental 0.9.13, **Play → New game** starts Attrition against the AI. **Play → Co-op → Create room** sets up two allied seats against two bots, with a separate base for each player. Use Skirmish to choose a map and teams. Match history and settings open on the right. Esc returns to the previous screen.
+
+Burnt struts mark where a module was lost and show the direction of impact. The module stops working until repaired.
+
 Try **Play → Skirmish → First Contact**. In **Attrition**, select your builder, place a mine on an ore deposit and build a shipyard. Destroy the opposing bases to win. In **Control**, hold capture points to reach 500 points first. Use **Sandbox** to try new designs without opponents.
 
 ### Sandbox

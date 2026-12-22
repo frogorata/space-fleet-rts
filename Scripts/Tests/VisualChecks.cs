@@ -20,7 +20,21 @@ public partial class VisualChecks : Node
     {
         DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
         game.AI.Enabled = false;
-        game.Menus.ShowMain(); await Capture("00-main-menu");
+        game.Menus.ShowMain();
+        if (OS.GetCmdlineUserArgs().Contains("--menu-preview"))
+        {
+            game.Settings.Language=L.Language;
+            await Frames(20);
+            await Capture("orbit-home");
+            game.Menus.ShowPlayModes(); await Frames(15); await Capture("orbit-play");
+            UiKit.ApplyTheme(GetTree().Root,true);
+            game.Settings.DarkTheme=true;
+            game.Menus.ShowHistory(System.Array.Empty<MatchArchive>()); await Frames(15); await Capture("orbit-history");
+            game.Menus.ShowSettings(); await Frames(15); await Capture("orbit-settings");
+            game.QuitGame();
+            return;
+        }
+        await Capture("00-main-menu");
         game.Menus.ShowLevels(); await Capture("00-levels");
         game.Menus.ShowMain(); game.Menus.ShowSettings(); await Capture("00-settings");
         game.Settings.DarkTheme = true; UiKit.ApplyTheme(GetTree().Root,true); await Capture("11-dark-settings");
@@ -64,6 +78,42 @@ public partial class VisualChecks : Node
     public async void RunStrategy(GameManager game)
     {
         game.AI.Enabled = false;
+        if (OS.GetCmdlineUserArgs().Contains("--fleet-preview"))
+        {
+            DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
+            UiKit.ApplyTheme(GetTree().Root,true);
+            game.Hud.Hide();
+            // The paused gallery forces destruction outside simulation ticks.
+            game.Audio.Shutdown();
+            var galleryCenter=game.Home.Position+Vector2.Right*850;
+            game.Camera.Focus(galleryCenter);
+            game.Camera.Position=galleryCenter;
+            game.Camera.SetProcess(false);
+            game.Camera.Zoom=Vector2.One*1.8f;
+            game.TogglePause();
+            var fleet=FleetCatalogue.Defaults().Select((plan,i)=>
+            {
+                float x=i<8 ? (i%4-1.5f)*186 : (i-8.5f)*310;
+                var point=galleryCenter+new Vector2(x,i<4 ? -165 : i<8 ? -28 : 135);
+                var ship=game.World.SpawnShip(game.LocalTeam,plan,point,serial:900+i);
+                ship.Rotation=0;
+                return ship;
+            }).ToArray();
+            await Frames(15);
+            await Capture("orbit-fleet");
+            foreach (var ship in fleet.Take(8)) { ship.Visual.SetProcess(false); ship.Hide(); }
+            game.Camera.Zoom=Vector2.One*3;
+            game.Camera.Position=galleryCenter+Vector2.Down*135;
+            await Capture("orbit-intact");
+            fleet[8].Modules.Single(p=>p.Definition.Kind==ModuleKind.HeavyArmor).Damage(5000,Vector2.Right.Rotated(-.7f));
+            fleet[9].Modules.Single(p=>p.Definition.Kind==ModuleKind.Railgun).Damage(5000,Vector2.Right);
+            await Capture("orbit-frames");
+            fleet[8].DestroyShip();
+            fleet[9].DestroyShip();
+            await Capture("orbit-wrecks");
+            game.QuitGame();
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--designer-preview"))
         {
             DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
@@ -287,12 +337,14 @@ public partial class VisualChecks : Node
             var saved = MatchArchive.Load(historyPath).First();
             if (saved.Report.Final.Time != game.Report.Final.Time || saved.Report.Final.Sides[saved.Local]!=game.Report.Final.Sides[saved.Local])
                 throw new System.InvalidOperationException("Match history round trip");
+            // The test stays in the finished scene. Normally the game reloads before showing history.
+            game.Menus.SetProcess(false);
             game.Menus.ShowMain();
             await Capture("history-main");
             game.Menus.ShowHistory(new[] {saved,saved with { Victory=false, Online=true,Mode=MatchMode.Control }});
-            await Capture("history-list");
+            await Frames(14); await Capture("history-list");
             game.Menus.ShowHistoryEntry(saved);
-            await Capture("history-detail");
+            await Frames(14); await Capture("history-detail");
             game.QuitGame();
             return;
         }

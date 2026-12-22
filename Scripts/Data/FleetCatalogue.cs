@@ -9,15 +9,15 @@ public static class FleetCatalogue
 
     public static Blueprint[] Defaults() => new[]
     {
-        Builder(), Design("Перехватчик",1," BA","EHT/","CHT\\"," E "),
-        Design("Дозорный",1," B/","EHL","CHL"," E\\"),
-        Design("Ракетный катер",1," BA","EHM)","CHW("," E "),
-        Design("Корсар",2,"  BAM/"," EHHHG)","ECHHHT>"," EHSHA(","  BHW\\"),
-        Design("Призма",2,"  BBHD/"," EHK.H/","ECH..H>"," EHSHD\\","  BHE"),
-        Design("Эгида",2,"  AHW/"," EHQ.T)","ECH..M>"," EHSHA(","  BHE^"),
-        Design("Инженерный транспорт",2,"  BHF/"," EHHH~","ECHHHT>"," EHSHA(","  BHF\\"),
-        Design("Крепость",3,"   AHM/","  EHHHG~"," EBQ.J./","ECH....P.>"," ESQ.HH..>"," EB..HGA(","  EHHHW\\","   SAH"),
-        Design("Горизонт",3,"   BBH/","  EHHHD~"," EBQ.K./","ECH....R..>"," ESQ.HH...>"," EB..HL(","  EHHHD\\","   SBH")
+        Builder(), Design("Перехватчик",1," EHT/","BAHC>"," EHT\\"),
+        Design("Дозорный",1," EHL^"," BCHH>"," EHLf"),
+        Design("Ракетный катер",1," EHM/","BAHCH>"," EHW\\"),
+        Design("Корсар",2,"  Srt"," EHHGrt","EBCHHTH>"," EHHWvu","  AMvu"),
+        Design("Призма",2,"  ^"," EHDHrt","EBCK.H)"," SH..H("," EHDHvu","  f"),
+        Design("Эгида",2,"   rt"," EBQ.Trt","ECH..MH>"," ESHAHvu","  HWvu"),
+        Design("Инженерный транспорт",2,"  BF/"," EHHHrt","ECHSHTA~"," EHHHvu","  BF\\"),
+        Design("Крепость",3,"   Srt","  EHHMrt"," EBQ.GHHrt","ECH..J.P.>","ESHQ.....>"," EB..HGAvu","  EHHWvu","   Avu"),
+        Design("Горизонт",3,"  EBHDrt"," EBQ.K.Hrt","ECH....R..>","ESHQ.SH...>"," EB..HLHvu","  EBHDvu")
     };
 
     internal static Blueprint Design(string name, int tier, params string[] rows)
@@ -36,10 +36,12 @@ public static class FleetCatalogue
                 '/' or '\\' => ModuleKind.ArmorCorner, ')' or '(' => ModuleKind.ArmorSlope, '>' => ModuleKind.ArmorWedge,
                 'Q' => ModuleKind.HeavyHull, 'P' => ModuleKind.HeavyArmor, '~' => ModuleKind.ArmorBevel,
                 'D' => ModuleKind.Blaster, 'K' => ModuleKind.TwinBlaster, 'R' => ModuleKind.Railgun,
-                'G' => ModuleKind.Cannon, 'J' => ModuleKind.Artillery, '^' => ModuleKind.ArmorFin,
+                'G' => ModuleKind.Cannon, 'J' => ModuleKind.Artillery, '^' or 'f' => ModuleKind.ArmorFin,
+                'r' or 'v' => ModuleKind.ArmorRampBase, 't' or 'u' => ModuleKind.ArmorRampTip,
                 'S' => ModuleKind.Shield, 'C' => ModuleKind.Cockpit, _ => null
             };
             if (part != null) result.Modules.Add(new ModulePlacement { Kind = part.Value, X = x - centerX, Y = y - rows.Length / 2,
+                Mirrored = rows[y][x] is 'v' or 'u' or 'f',
                 Rotation = rows[y][x] is '\\' or '(' ? 1 : 0 });
         }
         return result;

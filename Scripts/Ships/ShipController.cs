@@ -70,13 +70,37 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         return data;
     }
     // Omit intact tiles. Each entry holds the slot, two breach bytes and the scorch sector.
+    // Bit 5 distinguishes a broken frame in an empty slot from soot on a live tile.
+    // These records never enter module stats, weapon mounts or collision checks.
+    private (ushort Marks,byte Side)[]? _frames;
+    private (ushort Marks,byte Side)[] Frames => _frames ??= new (ushort,byte)[_partsBySlot.Length];
+    internal bool HasFrames => _frames != null;
+    internal IEnumerable<(ModulePlacement Placement,ushort Marks,byte Side)> BrokenFrames()
+    {
+        if (_frames == null) yield break;
+        for (int i=0;i<_frames.Length;i++)
+            if (_frames[i].Side!=0) yield return (Design.Modules[i],_frames[i].Marks,_frames[i].Side);
+    }
+    private void PruneFrames()
+    {
+        if (_frames == null) return;
+        bool any=false;
+        for (int i=0;i<_frames.Length;i++)
+        {
+            if (_frames[i].Side==0) continue;
+            if (_partsBySlot[i]!=null || !Modules.Exists(m=>m.Placement.Touches(Design.Modules[i])))
+                _frames[i]=default;
+            else any=true;
+        }
+        if (!any) _frames=null;
+    }
     internal byte[]? DamageMarks()
     {
         List<byte>? data = null;
         for (int i=0;i<_partsBySlot.Length;i++)
         {
-            int marks = _partsBySlot[i]?.Skin.Marks ?? 0;
-            byte scorch = _partsBySlot[i]?.Scorch ?? 0;
+            int marks = _partsBySlot[i]?.Skin.Marks ?? _frames?[i].Marks ?? 0;
+            byte scorch = _partsBySlot[i]?.Scorch ?? _frames?[i].Side ?? 0;
             if (marks == 0 && scorch == 0) continue;
             data ??= new();
             data.Add((byte)i); data.Add((byte)marks); data.Add((byte)(marks>>8)); data.Add(scorch);
@@ -197,6 +221,7 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     }
     private void Recalculate()
     {
+        PruneFrames();
         // Mounts only change when modules are added, detached or destroyed.
         Visual.RebuildMasks();
         Visual.RefreshHull();
@@ -282,8 +307,22 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
             bool existing = known && part!=null;
             int head = ModuleCatalog.Rotating(placement.Kind) ? heading++ : -1;
             float hp = state.Health[i];
+            ushort marks=0;
+            byte scorch=0;
+            if (state.Scars is { } data && scar+3<data.Length && data[scar]==i)
+            {
+                marks=(ushort)(data[scar+1] | data[scar+2]<<8);
+                scorch=data[scar+3];
+                scar+=4;
+            }
             if (hp <= 0)
             {
+                var frame = (scorch & Plating.FrameFlag)!=0 ? (marks,scorch) : default;
+                if ((_frames?[i] ?? default) != frame)
+                {
+                    Frames[i] = frame;
+                    changed = true;
+                }
                 if (part != null) { Modules.Remove(part); _partsBySlot[i] = null; changed = true; }
                 continue;
             }
@@ -296,14 +335,6 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
             {
                 part.ReplicaAngle = state.Headings[head] * (Mathf.Tau / 256);
                 if (_game.ManualPause) part.AimAngle = part.ReplicaAngle;
-            }
-            ushort marks=0;
-            byte scorch=0;
-            if (state.Scars is { } data && scar+3<data.Length && data[scar]==i)
-            {
-                marks=(ushort)(data[scar+1] | data[scar+2]<<8);
-                scorch=data[scar+3];
-                scar+=4;
             }
             part.SetScorch(scorch);
             if (placement.Kind == ModuleKind.Flak)
@@ -702,9 +733,9 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         }
         t = lo; return true;
     }
-    public void OnModuleDestroyed(ShipModule module)
+    internal void OnModuleDestroyed(ShipModule module,Vector2 entry)
     {
-        RemoveModule(module);
+        RemoveModule(module,entry);
         var hulls = Modules.Where(m => ModuleCatalog.IsHull(m.Placement.Kind)).Select(m => m.Placement.Cell).ToArray();
         if (hulls.Length == 0) { DestroyShip(); return; }
         if (_game.Rules.Strategic)
@@ -724,12 +755,17 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         }
         Recalculate();
     }
-    private void RemoveModule(ShipModule module)
+    private void RemoveModule(ShipModule module,Vector2? impact=null)
     {
         _game.Combat.AddDebris(module.GlobalPosition, ModuleCatalog.ColorFor(Team), 5);
         _game.Combat.AddBurst(module.GlobalPosition,ModuleCatalog.ColorFor(Team),24);
         int slot = Array.IndexOf(_partsBySlot,module);
-        if (slot >= 0) _partsBySlot[slot] = null;
+        if (slot >= 0)
+        {
+            if (impact is Vector2 entry)
+                Frames[slot]=(module.Skin.Marks,(byte)(Plating.FrameFlag|Plating.Sector(entry)));
+            _partsBySlot[slot] = null;
+        }
         Modules.Remove(module);
     }
     internal void EraseFromSandbox()
@@ -744,7 +780,12 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     {
         if (!Alive) return;
         Alive = false;
-        if (_game.Rules.Strategic) _game.Strategy.AddWreck(this);
+        if (_game.Rules.Strategic)
+        {
+            PruneFrames();
+            Visual.RebuildMasks();
+            _game.Strategy.AddWreck(this);
+        }
         _game.Combat.AddDebris(GlobalPosition, ModuleCatalog.ColorFor(Team), 16);
         _game.Combat.AddBurst(GlobalPosition,ModuleCatalog.ColorFor(Team),Radius * 2);
         EmitSignal(SignalName.Destroyed, (int)Team); _game.World.RemoveShip(this); Hide(); QueueFree();

@@ -85,7 +85,7 @@ public partial class RoomSetup : VBoxContainer
         AddChild(footer);
         footer.AddChild(UiKit.Button(L.T("Назад"),() =>
         {
-            if (_online) { game.Network.Close(); menus.ShowMultiplayer(); }
+            if (_online) menus.LeaveLobby();
             else menus.ShowPlayModes();
         }));
         if (online)
