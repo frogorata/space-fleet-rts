@@ -64,8 +64,14 @@ public static class UiKit
         theme.SetStylebox("hover","OptionButton",Box("eaf2fe","99b9e8",7,10));
         theme.SetStylebox("panel","PopupMenu",Box());
         theme.SetColor("font_color","PopupMenu",ModuleCatalog.Ink);
-        theme.SetColor("font_color","CheckButton",ModuleCatalog.Ink);
-        theme.SetColor("font_hover_color","CheckButton",ModuleCatalog.Ink);
+        // A checked switch under the cursor has its own style and font color in Godot.
+        foreach (var state in new[] { "normal","pressed","hover","hover_pressed" })
+        {
+            string font=state=="normal" ? "font_color" : $"font_{state}_color";
+            theme.SetColor(font,"CheckButton",ModuleCatalog.Ink);
+            theme.SetStylebox(state,"CheckButton",state=="hover_pressed"
+                ? Box("c9e2ff","5e93db",7,10) : theme.GetStylebox(state,"Button"));
+        }
         var rail = Box("e3ebf6","e3ebf6",4,0); rail.ContentMarginTop = rail.ContentMarginBottom = 3;
         var fill = Box("4388e5","4388e5",4,0); fill.ContentMarginTop = fill.ContentMarginBottom = 3;
         theme.SetStylebox("slider","HSlider",rail); theme.SetStylebox("grabber_area","HSlider",fill); theme.SetStylebox("grabber_area_highlight","HSlider",fill);

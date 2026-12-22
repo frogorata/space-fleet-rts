@@ -44,30 +44,134 @@ internal sealed partial class ModulePainter
     private static int Edge(ModuleKind kind,int y,int n) => kind switch
     {
         ModuleKind.ArmorCorner => y+1,
-        ModuleKind.ArmorSlope => Math.Min(n,6+y),
+        ModuleKind.ArmorSlope => Math.Min(n,8+y),
+        // The two halves sample one 32×16 diagonal, including identical 8-pixel mating edges.
+        ModuleKind.ArmorRampBase => Math.Min(n,2*y+1),
+        ModuleKind.ArmorRampTip => Math.Max(0,2*y+1-n),
         ModuleKind.ArmorWedge => n-Math.Abs(y*2-15)*3/4,
         ModuleKind.ArmorBevel => n-Math.Max(0,Math.Abs(y*2-15)/2-2),
         ModuleKind.ArmorFin => 2+y/2,
         _ => n
     };
 
-    private void Armor(ModuleKind kind,int n,bool close)
+    // Side bits are in texture space. Only bridge a seam if the silhouettes touch.
+    private static int Border(ModulePlacement p,int side)
     {
+        if (ModuleCatalog.IsHull(p.Kind) || p.Kind is ModuleKind.Armor or ModuleKind.HeavyArmor) return 0xffff;
+        int local = (side - p.Rotation + 4) % 4;
+        if (p.Mirrored) local = (6 - local) % 4;
+        int bits = 0;
+        for (int i=0;i<16;i++)
+        {
+            int t = p.Mirrored ? 15-i : i;
+            var (x,y) = local switch { 0 => (t,0), 1 => (15,t), 2 => (15-t,15), _ => (0,15-t) };
+            if (x<Edge(p.Kind,y,16)) bits |= 1<<i;
+        }
+        return bits;
+    }
+    private static readonly Vector2I[] Sides = { Vector2I.Up,Vector2I.Right,Vector2I.Down,Vector2I.Left };
+    internal static int Join(ModulePlacement p,System.Collections.Generic.IReadOnlyList<ModulePlacement> parts)
+    {
+        bool hull = ModuleCatalog.IsHull(p.Kind);
+        if (!hull && !ModuleCatalog.IsArmor(p.Kind)) return 0;
+        int mask=0;
+        for(int side=0;side<4;side++)
+        {
+            int edge=Border(p,side);
+            if ((edge & (edge-1))==0) continue;
+            int n=p.Size.X;
+            for(int i=0;i<n;i++)
+            {
+                var cell=p.Cell+Sides[side]+(side switch
+                {
+                    0=>new Vector2I(i,0), 1=>new Vector2I(n-1,i),
+                    2=>new Vector2I(i,n-1), _=>new Vector2I(0,i)
+                });
+                bool covered=false;
+                for(int j=0;j<parts.Count;j++)
+                {
+                    var q=parts[j];
+                    if (!q.Bounds.HasPoint(cell)) continue;
+                    if (ModuleCatalog.IsHull(q.Kind)) covered=true;
+                    else if (ModuleCatalog.IsArmor(q.Kind))
+                    {
+                        int opposite=Border(q,(side+2)%4);
+                        // Adjacent edges run in opposite directions.
+                        covered=true;
+                        for(int k=0;k<16;k++)
+                            if ((edge&(1<<k))!=0 && (opposite&(1<<(15-k)))==0) { covered=false; break; }
+                    }
+                    break;
+                }
+                if (!covered) continue;
+                // Two nibbles fit the existing wreck byte. Walk each side clockwise.
+                int local=hull ? side : (side-p.Rotation+4)%4;
+                int half=side<2 ? i : n-1-i;
+                if (!hull && p.Mirrored) { local=(6-local)%4; half=n-1-half; }
+                mask |= 1<<(local+half*4);
+            }
+        }
+        return mask;
+    }
+    private void Armor(ModuleKind kind,int n,int join,bool close)
+    {
+        if (kind is ModuleKind.ArmorRampBase or ModuleKind.ArmorRampTip)
+        {
+            for(int y=0;y<n;y++)
+            {
+                int w=Edge(kind,y,n);
+                for(int x=0;x<w;x++)
+                {
+                    int distance=y-(x+1)/2-(kind==ModuleKind.ArmorRampTip ? n/2 : 0);
+                    var color=distance switch { 0=>Ink, 1=>_trim, 2=>_base, 3=>Shadow, _=>Steel };
+                    if ((x==0 && (join&8)==0) || (x==n-1 && (join&2)==0) || (y==n-1 && (join&4)==0))
+                        color=Ink;
+                    else if (distance>3 && y==n-2 && (join&4)==0) color=Shadow;
+                    Box(x,y,1,1,color);
+                }
+            }
+            return;
+        }
         for (int y=0;y<n;y++)
         {
             int w=Edge(kind,y,n);
-            Box(0,y,w,1,Ink);
-            if (y==0 || y==n-1 || w<=2) continue;
-            Box(1,y,w-2,1,y==1 ? Light : y==n-2 ? Shadow : Steel);
-            if (w>4) Box(w-4,y,3,1,y<=2 ? _trim : _base);
-            if (close && w>6) Box(w-6,y,1,1,Rim);
-        }
-        if (n==32)
-            for(int i=0;i<3;i++)
+            bool top=(join&1)==0, bottom=(join&4)==0, left=(join&8)==0;
+            bool right=w<n || (join&2)==0;
+            if ((top && y==0) || (bottom && y==n-1)) { Box(0,y,w,1,Ink); continue; }
+            Box(0,y,w,1,top && y==1 ? Light : bottom && y==n-2 ? Shadow : Steel);
+            if (left) { Box(0,y,1,1,Ink); if (w>2) Box(1,y,1,1,Rim); }
+            if (right)
             {
-                Box(3,3+i*9,19,8,Shadow); Box(4,3+i*9,17,6,Rim);
-                Box(5,4+i*9,15,5,Steel); Box(7,5+i*9,2,2,Ink);
+                Box(w-1,y,1,1,Ink);
+                if (w>=4) Box(w-3,y,2,1,y<3 ? _trim : _base);
+                if (w>=6) Box(w-4,y,1,1,Rim);
             }
+            else Box(n-1,y,1,1,Shadow);
+            if (close && y==n-1 && !bottom) Box(0,y,w,1,Shadow);
+        }
+        if (!close) return;
+        if (n==32)
+        {
+            // Inset octagonal glacis, reinforced corners and a recessed team stripe.
+            for(int y=4;y<28;y++)
+            {
+                int x=4+Math.Max(0,Math.Abs(y*2-31)/2-7);
+                Box(x,y,32-2*x,1,Night);
+                if (y is 4 or 27) continue;
+                Box(x+1,y,30-2*x,1,y<16 ? Rim : Shadow);
+                if (y>6 && y<25) Box(x+2,y,28-2*x,1,Steel);
+            }
+            Box(8,14,16,5,Night); Box(9,15,14,2,_base); Box(9,15,14,1,_trim);
+            for(int i=0;i<4;i++)
+            {
+                int x=9+i%2*12,y=9+i/2*12;
+                Box(x,y,2,2,Shadow); Box(x,y,2,1,Light);
+            }
+        }
+        else if (Edge(kind,10,n)>=9)
+        {
+            Box(3,10,3,2,Shadow); Box(3,10,3,1,_trim);
+        }
     }
     private void Frame(int n,int join,bool close)
     {
@@ -76,20 +180,30 @@ internal sealed partial class ModulePainter
         if ((join&2)==0) { Box(n-2,0,2,n,Shadow); Box(n-1,0,1,n,Ink); }
         if ((join&4)==0) { Box(0,n-2,n,2,Shadow); Box(0,n-1,n,1,Ink); }
         if ((join&8)==0) { Box(0,0,1,n,Ink); Box(1,1,1,n-2,Rim); }
-        if (close)
+        // Compact brackets stay inside each panel even when the outside frame joins.
+        int inset=n==32 ? 4 : 3;
+        int length=n==32 ? 6 : 3;
+        for(int i=0;i<4;i++)
         {
-            Box(3,3,n-6,1,Rim); Box(3,4,1,n-7,Rim); Box(4,n-4,n-7,1,Shadow);
-            Box(n-6,5,2,2,Shadow);
+            bool left=(i&1)==0, top=i<2;
+            int x=left ? inset : n-1-inset, y=top ? inset : n-1-inset;
+            int startX=left ? x : x-length+1, startY=top ? y : y-length+1;
+            if (close)
+            {
+                Box(startX,y+1,length,1,Shadow);
+                Box(x+1,startY,1,length,Shadow);
+            }
+            Box(startX,y,length,1,_base);
+            Box(x,startY,1,length,_base);
+            if (close) Box(x,y,1,1,_trim);
         }
         if (n==32)
         {
-            Box(5,6,22,20,Shadow); Box(6,7,20,17,Night);
-            for (int i=0;i<4;i++) { Box(8,9+i*4,16,2,Steel); Box(10,9+i*4,4,1,Rim); }
-            Box(3,13,26,6,_dark); Box(3,13,26,4,_base); Box(3,13,26,1,_trim);
-        }
-        else
-        {
-            Box(6,0,4,n,_base); Box(6,0,1,n,_trim);
+            Box(10,10,12,12,Shadow);
+            Box(11,11,10,10,Rim);
+            Box(11,12,10,9,Steel);
+            Box(14,14,4,4,_dark);
+            Box(14,14,4,3,_base);
         }
     }
 
@@ -98,7 +212,7 @@ internal sealed partial class ModulePainter
         (_x,_y)=(at.X,at.Y);
         var size=ModuleCatalog.Size(kind)*16;
         int w=size.X,h=size.Y;
-        if (ModuleCatalog.IsArmor(kind)) { Armor(kind,w,close); return; }
+        if (ModuleCatalog.IsArmor(kind)) { Armor(kind,w,join,close); return; }
         if (ModuleCatalog.IsHull(kind)) { Frame(w,join,close); return; }
         Box(0,0,w,h,Ink); Box(1,1,w-2,h-2,Shadow);
         Box(1,1,w-2,2,_trim); Box(1,h-4,w-2,3,_dark); Box(1,h-4,w-2,1,_base);

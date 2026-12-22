@@ -53,7 +53,7 @@ public static class ModuleCatalog
     public static bool IsWeapon(ModuleKind kind) => Family(kind) != WeaponFamily.None || kind == ModuleKind.Interceptor;
     public static bool Rotating(ModuleKind kind) => IsWeapon(kind) && kind is not (ModuleKind.Laser or ModuleKind.Railgun);
     public static bool IsArmor(ModuleKind kind) => kind is ModuleKind.Armor or ModuleKind.ArmorCorner or ModuleKind.ArmorSlope or ModuleKind.ArmorWedge
-        or ModuleKind.ArmorBevel or ModuleKind.ArmorFin or ModuleKind.HeavyArmor;
+        or ModuleKind.ArmorBevel or ModuleKind.ArmorFin or ModuleKind.HeavyArmor or ModuleKind.ArmorRampBase or ModuleKind.ArmorRampTip;
     public static bool NeedsAmmo(ModuleKind kind) => Family(kind) is WeaponFamily.Kinetic or WeaponFamily.Missile;
     public static int AmmoCost(ModuleKind kind) => kind switch
     {

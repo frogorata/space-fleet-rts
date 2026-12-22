@@ -93,6 +93,14 @@ In **Attrition**, bots build a mine before a shipyard if a deposit is available.
 
 ## Ship design
 
+Place Ramp · Root on the left and Ramp · Tip on the right to form a continuous 2×1 slope. Enable symmetry first to mirror the opposite wing. Each half takes one cell and can be damaged independently.
+
+Drag with LMB to paint or RMB to erase. **Shift+LMB** replaces a part of the same size. **MMB** samples a part with its rotation and reflection. **Ctrl+Z / Ctrl+Y** undo and redo a whole stroke. Arrow keys move the ship as a unit. The wheel zooms around the cursor.
+
+Use the menu above the grid to see module HP, firing arcs, hull connections or a grid-free preview. Red outlines flag attachment or tier errors. A circle indicates full turret rotation. Arc sizes are illustrative.
+
+**Test ship** opens a separate sandbox window with a target. You can try any valid draft before saving. **Back to designer** closes the test and leaves your original design, edit history and library intact. Online matches continue during a test.
+
 Shipyards show one, two or three lights per side for their tier. Repair docks use a green cross, shield stations a cyan crystal and mines an amber core.
 
 Zoom in on a working yard to see two lasers assemble your design. The faint outline shows the remaining modules. If a finished ship stays in the dock with a full progress bar, clear space around the yard for launch.

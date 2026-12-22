@@ -62,6 +62,14 @@ public partial class GameHud : CanvasLayer
             _battle.AddChild(Admin);
             Admin.Initialize(game,sandbox);
             _notice.Position = new Vector2(332,78);
+            if (game.IsDesignerTrial)
+            {
+                var back=UiKit.Button(L.T("В конструктор"),()=>game.QuitGame(),true);
+                back.Name="ReturnToDesigner";
+                back.Position=new Vector2(332,76);
+                _battle.AddChild(back);
+                _notice.Position=new Vector2(332,121);
+            }
         }
         _modal = new Control { MouseFilter = Control.MouseFilterEnum.Stop };
         _root.AddChild(_modal); UiKit.Fill(_modal); _modal.Hide();
@@ -151,7 +159,8 @@ public partial class GameHud : CanvasLayer
     private Button? _headquarters;
     private void BuildContext()
     {
-        _context = new PanelContainer { Name = "SelectionActions",AnchorLeft = 1,AnchorRight = 1,OffsetTop = 75,OffsetRight = -16 };
+        _context = new PanelContainer { Name = "SelectionActions",AnchorLeft = 1,AnchorRight = 1,
+            GrowHorizontal = Control.GrowDirection.Begin,OffsetTop = 75,OffsetRight = -16 };
         _context.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","dce5f0",8,9));
         _battle.AddChild(_context);
         var sidebar = UiKit.Column(6); _context.AddChild(sidebar);

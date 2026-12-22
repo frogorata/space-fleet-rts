@@ -1,5 +1,18 @@
 # История версий
 
+## 0.9.11 · 21 декабря 2026
+
+- Длинное название постройки переносится на кнопке сборщика. При выборе лазерного перехватчика панель остаётся в границах экрана и кнопка «Помощь» доступна.
+- Детали «Скат · Основа» и «Скат · Край» образуют общий наклон 2×1. На каркасе вместо полос появились угловые метки цвета команды. В светлой теме исправлено исчезновение текста при наведении на включённый переключатель.
+- Броня и каркас стыкуются по форме соседних деталей с учётом поворота и отражения. Панцирь 2×2 получил усиленную окантовку. После отрыва блока открытые края соседних деталей снова видны. Баланс и расчёт попаданий сохранены.
+- В конструкторе можно рисовать и стирать протягиванием, заменять и копировать детали, отменять и повторять правки, менять масштаб и сдвигать корабль целиком стрелками без Ctrl. Добавлены подсветка ошибок, прочность блоков, секторы огня, связность и предпросмотр без сетки.
+- «Испытать корабль» открывает отдельную песочницу с мишенью и замером DPS. Можно испытать допустимый черновик без сохранения и вернуться к редактированию.
+- Long structure names wrap on the builder button. Selecting the laser interceptor keeps the sidebar and the Assist button on screen.
+- Ramp · Root and Ramp · Tip form a continuous 2×1 slope. Team-colored corner marks replace hull stripes. Checked switches keep their labels visible on hover in the light theme.
+- Hull and armor seams follow neighboring shapes, rotations and flips. Heavy 2×2 plates have reinforced rims. Exposed edges reappear when a part detaches. Balance and hit detection are unchanged.
+- Drag to paint or erase, replace or sample parts, undo or redo edits, zoom and shift the whole ship with the arrow keys alone. The designer highlights placement errors and offers module HP, firing arcs, connections and a grid-free preview.
+- Test ship opens a separate sandbox window with a DPS target. Try a valid draft without saving and return to the same design.
+
 ## 0.9.10 · 19 декабря 2026
 
 - Пулемёты оставляют короткие трассеры. Пушки стреляют металлическими снарядами, артиллерия — тяжёлыми снарядами с длинным следом. У ракет появились стабилизаторы и сопло, у бластеров — светящиеся заряды. Лазер подсвечивает точку контакта, импульс рельсотрона оставляет затухающий след.

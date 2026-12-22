@@ -11,6 +11,7 @@ internal sealed class YardAssembly
     private readonly Shipyard _yard;
     private readonly Node2D _model = new(), _weld = new();
     private ProductionItem? _item;
+    private int[] _joins = Array.Empty<int>();
     private ModulePlacement[] _parts = Array.Empty<ModulePlacement>();
     private Vector2 _center;
     private float _cell, _scale, _progress, _clock, _seconds;
@@ -65,6 +66,7 @@ internal sealed class YardAssembly
         if (_item == item && _scale == _yard.DockScale) return;
         _item = item;
         _parts = BuildOrder(item.Blueprint);
+        _joins = Array.ConvertAll(_parts,p=>ModulePainter.Join(p,_parts));
         var bounds = _parts[0].Bounds;
         foreach (var part in _parts) bounds = bounds.Merge(part.Bounds);
         _center = (Vector2)bounds.Position + (Vector2)(bounds.Size-Vector2I.One)*.5f;
@@ -117,12 +119,12 @@ internal sealed class YardAssembly
         for (int i = _installed; i < _parts.Length; i++)
         {
             var p = _parts[i];
-            atlas.Body(_model,p.Kind,At(p),_cell,p.Rotation,new Color(Guide,.38f),close:false,mirrored:p.Mirrored);
+            atlas.Body(_model,p.Kind,At(p),_cell,p.Rotation,new Color(Guide,.38f),_joins[i],close:false,mirrored:p.Mirrored);
         }
         for (int i = 0; i < _installed; i++)
         {
             var p = _parts[i];
-            atlas.Preview(_model,p.Kind,At(p),_cell,p.Rotation,Colors.White,p.Mirrored);
+            atlas.Preview(_model,p.Kind,At(p),_cell,p.Rotation,Colors.White,p.Mirrored,_joins[i]);
         }
     }
 

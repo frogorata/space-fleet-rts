@@ -1,4 +1,5 @@
 using Godot;
+using System.Linq;
 
 namespace SpaceFleet;
 
@@ -28,24 +29,9 @@ public partial class ShipVisual : Node2D
     // Cache adjacency on topology changes, not on every repaint during combat.
     internal void RebuildMasks()
     {
+        var parts = _ship.Modules.Select(m=>m.Placement).ToArray();
         foreach (var m in _ship.Modules)
-        {
-            var p=m.Placement;
-            int mask=0;
-            if (ModuleCatalog.IsHull(p.Kind))
-            {
-                foreach (var neighbor in _ship.Modules)
-                {
-                    if (neighbor==m || !ModuleCatalog.IsHull(neighbor.Placement.Kind)) continue;
-                    var b=neighbor.Placement.Bounds;
-                    if (b.HasPoint(p.Cell+Vector2I.Up)) mask|=1;
-                    if (b.HasPoint(p.Cell+Vector2I.Right*p.Size.X)) mask|=2;
-                    if (b.HasPoint(p.Cell+Vector2I.Down*p.Size.Y)) mask|=4;
-                    if (b.HasPoint(p.Cell+Vector2I.Left)) mask|=8;
-                }
-            }
-            m.HullMask = mask;
-        }
+            m.HullMask = ModulePainter.Join(m.Placement,parts);
     }
 
     private bool _cooling;

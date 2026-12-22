@@ -1,20 +1,25 @@
-# Space Fleet RTS · 0.9.10
+# Space Fleet RTS · 0.9.11
 
-0.9.9 → 0.9.10 → 0.9.11 → … → 1.0.0
+0.9.9 → 0.9.10 → 0.9.11 → 0.9.12 → … → 1.0.0
 
 ## Дальнейшие планы · идеи
 
-- Доработка стыков корабельных модулей, особенно брони, и конструктора кораблей.
+- 0.9.12 — обновить главное меню в стиле игры.
 - Баланс экономики, оружия и ИИ. Оптимизация крупных боёв.
 - Экспериментальный режим для двоих с общей базой и совместным управлением юнитами.
 - 1.0.0 — кампания по захвату галактики для одного или двух игроков с исследованиями, открывающими группы модулей. Сюжет обсудим отдельно.
 
 ## Future plans · ideas
 
-- Improve the ship designer and connections between modules, especially armor.
+- 0.9.12 — redesign the main menu to match the game’s visual style.
 - Balance the economy, weapons and AI. Optimize large battles.
 - An experimental mode where two players share a base and control the same units.
 - 1.0.0 will feature a solo and two-player co-op galactic conquest campaign with research that unlocks groups of modules. Story details are still open.
+
+## Конструктор · Ship designer
+
+- В 0.9.11 обновлены стыки брони и инструменты конструктора. Несохранённый корабль можно испытать на полигоне.
+- Version 0.9.11 updates armor seams and editing tools. Test unsaved designs on the firing range.
 
 ## Оружие · Weapon effects
 

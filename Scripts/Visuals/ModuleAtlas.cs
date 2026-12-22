@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Linq;
 using System.Collections.Generic;
 
 namespace SpaceFleet;
@@ -26,7 +27,10 @@ internal sealed class ModuleAtlas
     private ModuleAtlas(Color color)
     {
         int count=0;
-        var pixels=new byte[Stride*768*4];
+        static int Masks(ModuleKind k) => ModuleCatalog.IsHull(k) || ModuleCatalog.IsArmor(k) ? 16 : 1;
+        int slots=ModuleCatalog.Kinds.Sum(k=>2*Masks(k)+(ModuleCatalog.Rotating(k)?1:0));
+        int height=Slot*((slots+Columns-1)/Columns);
+        var pixels=new byte[Stride*height*4];
         var painter=new ModulePainter(pixels,Stride,color);
         Vector2I Next()
         {
@@ -35,7 +39,7 @@ internal sealed class ModuleAtlas
         }
         foreach(var k in ModuleCatalog.Kinds)
         {
-            for(int mask=0;mask<(ModuleCatalog.IsHull(k)?16:1);mask++)
+            for(int mask=0;mask<Masks(k);mask++)
             for(int detail=0;detail<=1;detail++)
             {
                 var at=Next();
@@ -49,7 +53,7 @@ internal sealed class ModuleAtlas
             var half=new Vector2I(12,12)*scale;
             _heads[k]=new Rect2(center-half,half*2);
         }
-        using var img=Image.CreateFromData(Stride,768,false,Image.Format.Rgba8,pixels);
+        using var img=Image.CreateFromData(Stride,height,false,Image.Format.Rgba8,pixels);
         _sheet=ImageTexture.CreateFromImage(img);
     }
     private void Blit(CanvasItem c,Vector2 center,float size,float angle,Rect2 src,Color tint,bool mirrored=false)
@@ -60,9 +64,28 @@ internal sealed class ModuleAtlas
         c.DrawTextureRectRegion(_sheet,new Rect2((rotated?Vector2.Zero:center)-world/2,world),src,tint);
         if (rotated) c.DrawSetTransform(Vector2.Zero);
     }
+    private void Plate(CanvasItem c,ModuleKind k,Vector2 at,float size,float angle,Color tint,int mask,bool close,bool mirrored)
+    {
+        int first=mask&15, second=mask>>4;
+        if (first==second || k is not (ModuleKind.HeavyHull or ModuleKind.HeavyArmor))
+        {
+            Blit(c,at,size,angle,_tiles[(k,first,close)],tint,mirrored);
+            return;
+        }
+        // Sample four quadrants of existing tiles instead of storing 256 large variants per team.
+        c.DrawSetTransform(at,angle,mirrored ? new Vector2(1,-1) : Vector2.One);
+        for(int corner=0;corner<4;corner++)
+        {
+            int join=(first&(1<<corner)) | (second&(1<<((corner+3)%4)));
+            var xy=new Vector2(corner is 1 or 2 ? 1 : 0,corner>=2 ? 1 : 0);
+            var src=new Rect2(_tiles[(k,join,close)].Position+xy*16,Vector2.One*16);
+            c.DrawTextureRectRegion(_sheet,new Rect2((xy-Vector2.One)*size,Vector2.One*size),src,tint);
+        }
+        c.DrawSetTransform(Vector2.Zero);
+    }
     public void Body(CanvasItem c,ModuleKind k,Vector2 at,float size,int turn,Color tint,int mask=0,bool close=true,bool mirrored=false)
     {
-        Blit(c,at,size,ModuleCatalog.IsHull(k)?0:turn*Mathf.Pi/2,_tiles[(k,mask,close)],tint,mirrored && !ModuleCatalog.IsHull(k));
+        Plate(c,k,at,size,ModuleCatalog.IsHull(k)?0:turn*Mathf.Pi/2,tint,mask,close,mirrored && !ModuleCatalog.IsHull(k));
     }
     public void Wreck(CanvasItem c,ModulePlacement p,Vector2 at,float rotation,byte[]? tiles,int offset)
     {
@@ -76,16 +99,16 @@ internal sealed class ModuleAtlas
             if (skin.Marks != 0 || tiles[offset+3] != 0)
                 tint = skin.ModuleTint(p,tiles[offset+3],true);
         }
-        Blit(c,at,ModuleCatalog.CellSize,rotation+(hull ? 0 : p.Rotation*Mathf.Pi/2),
-            _tiles[(p.Kind,mask,tiles!=null)],tint,!hull && p.Mirrored);
+        Plate(c,p.Kind,at,ModuleCatalog.CellSize,rotation+(hull ? 0 : p.Rotation*Mathf.Pi/2),
+            tint,mask,tiles!=null,!hull && p.Mirrored);
     }
     public void Head(CanvasItem c,ModuleKind k,Vector2 at,float size,float angle,Color tint,bool mirrored=false)
     {
         if (_heads.TryGetValue(k,out var src)) Blit(c,at,size,angle,src,tint,mirrored);
     }
-    public void Preview(CanvasItem c,ModuleKind k,Vector2 center,float size,int turn,Color color,bool mirrored=false)
+    public void Preview(CanvasItem c,ModuleKind k,Vector2 center,float size,int turn,Color color,bool mirrored=false,int mask=0)
     {
-        Body(c,k,center,size,turn,color,mirrored:mirrored);
+        Body(c,k,center,size,turn,color,mask,mirrored:mirrored);
         Head(c,k,center,size,turn*Mathf.Pi/2,color,mirrored);
     }
 
@@ -107,18 +130,21 @@ internal sealed class ModuleAtlas
         foreach(var p in blueprint.Modules)
         {
             Array.Clear(pixels);
-            painter.Tile(p.Kind,Vector2I.Zero,0,false);
+            int mask=ModulePainter.Join(p,blueprint.Modules);
+            if (p.Kind is ModuleKind.HeavyHull or ModuleKind.HeavyArmor) mask&=mask>>4;
+            painter.Tile(p.Kind,Vector2I.Zero,mask,false);
             var src=ModuleCatalog.Size(p.Kind)*16;
             if(ModuleCatalog.Rotating(p.Kind)) painter.Head(p.Kind,src/2,src.X/16);
             for (int y=0;y<p.Size.Y*cell;y++)
             for (int x=0;x<p.Size.X*cell;x++)
             {
                 int u=(x*16+8)/cell,v=(y*16+8)/cell;
-                var (sx,sy)=p.Rotation switch
+                bool hull=ModuleCatalog.IsHull(p.Kind);
+                var (sx,sy)=(hull ? 0 : p.Rotation) switch
                 {
                     1=>(v,src.Y-1-u),2=>(src.X-1-u,src.Y-1-v),3=>(src.X-1-v,u),_=>(u,v)
                 };
-                if (p.Mirrored) sy=src.Y-1-sy;
+                if (!hull && p.Mirrored) sy=src.Y-1-sy;
                 int b=(sy*48+sx)*4;
                 if(pixels[b+3]!=0) icon.SetPixel(ox+(p.X-left)*cell+x,oy+(p.Y-top)*cell+y,Color.Color8(pixels[b],pixels[b+1],pixels[b+2]));
             }

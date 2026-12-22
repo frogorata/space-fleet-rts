@@ -7,6 +7,21 @@ namespace SpaceFleet;
 
 public partial class HudChecks : Node
 {
+    internal static async void VerifyTrial(GameManager game)
+    {
+        if (!game.IsDesignerTrial || game.Sandbox?.Target?.Meter is not {} meter ||
+            game.Hud.FindChild("ReturnToDesigner",true,false) is not Button back ||
+            game.World.Ships.Count!=1 || game.World.Ships[0].Design.Name!="Draft QA")
+        {
+            game.QuitGame(1); return;
+        }
+        for(int i=0;i<480 && meter.Hits==0;i++)
+            await game.ToSignal(game.GetTree(),SceneTree.SignalName.PhysicsFrame);
+        if (meter.Hits==0) { game.QuitGame(2); return; }
+        GD.Print("PASS TRIAL: unsaved draft hit the target");
+        back.EmitSignal(BaseButton.SignalName.Pressed);
+    }
+
     private int _passed;
     private void Check(bool success,string name)
     {
@@ -80,6 +95,24 @@ public partial class HudChecks : Node
                 ((Button)game.Hud.FindChild($"Build{kind}",true,false)).EmitSignal(Button.SignalName.Pressed);
             ChooseBuilding(InstallationKind.Interceptor);
             Check(input.Placement == InstallationKind.Interceptor,"icon starts placement directly");
+            var builderPanel=(PanelContainer)game.Hud.FindChild("SelectionActions",true,false);
+            var assistButton=(Button)builderPanel.FindChild("AssistBuilder",true,false);
+            bool originalCompact=game.Settings.CompactHud;
+            float originalScale=game.Settings.HudScale;
+            foreach (var (compact,scale) in new[]{ (true,.85f),(true,1.15f),(false,1f) })
+            {
+                game.Settings.CompactHud=compact;
+                game.Settings.HudScale=scale;
+                game.Hud.ApplyHudLayout();
+                for(int frame=0;frame<4;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                var edge=builderPanel.GetParent<Control>().Size.X-16;
+                Check(assistButton.IsVisibleInTree() && builderPanel.GetRect().End.X<=edge+1 &&
+                    assistButton.GetGlobalRect().End.X<=builderPanel.GetGlobalRect().End.X+1,
+                    $"interceptor and assist stay inside the right HUD margin (compact={compact}, scale={scale})");
+            }
+            game.Settings.CompactHud=originalCompact;
+            game.Settings.HudScale=originalScale;
+            game.Hud.ApplyHudLayout();
             input.CancelMode();
             using (var middle = new InputEventMouseButton { ButtonIndex = MouseButton.Middle,Pressed = true })
             {
@@ -184,6 +217,79 @@ public partial class HudChecks : Node
             ClickCell(0,1,MouseButton.Left);
             Check(grid.Blueprint.Modules.Count(m => m.Kind == ModuleKind.Cockpit)==1,"symmetry never duplicates the cockpit");
             symmetry.ButtonPressed=false;
+            grid.History(false);
+            Check(grid.Blueprint.CellCount==1 && grid.CanRedo,"undo cockpit placement");
+            grid.History(true);
+            grid.GrabFocus();
+            foreach (var (arrow,step) in new[] { (Key.Up,Vector2I.Up), (Key.Left,Vector2I.Left),
+                (Key.Right,Vector2I.Right), (Key.Down,Vector2I.Down) })
+            {
+                var cells=grid.Blueprint.Modules.Select(p=>p.Cell+step).ToArray();
+                using var arrowEvent=new InputEventKey { Keycode=arrow, PhysicalKeycode=arrow, Pressed=true };
+                GetViewport().PushInput(arrowEvent,true);
+                arrowEvent.Pressed=false;
+                GetViewport().PushInput(arrowEvent,true);
+                Check(grid.HasFocus() && grid.Blueprint.CellCount==2 &&
+                    grid.Blueprint.Modules.Select(p=>p.Cell).SequenceEqual(cells),$"plain {arrow} shifts ship without leaving grid");
+                grid.History(false);
+            }
+            ClickCell(0,1,MouseButton.Middle);
+            Check(grid.Brush==ModuleKind.Cockpit,"sample existing part");
+            grid.Brush=ModuleKind.Armor;
+            ClickCell(1,0,MouseButton.Left);
+            using (var drag=new InputEventMouseMotion { Position=new Vector2(342,198),ButtonMask=MouseButtonMask.Left }) grid._GuiInput(drag);
+            Check(grid.Blueprint.CellCount==6,"continuous brush stroke fills skipped cells");
+            grid.History(false);
+            Check(grid.Blueprint.CellCount==2,"undo restores an entire stroke");
+            grid.Brush=ModuleKind.ArmorSlope;
+            using (var replacement=new InputEventMouseButton { Position=new Vector2(198,198),ButtonIndex=MouseButton.Left,Pressed=true,ShiftPressed=true })
+                grid._GuiInput(replacement);
+            Check(grid.Blueprint.Modules.Any(m=>m.Kind==ModuleKind.ArmorSlope) && grid.Blueprint.CellCount==2,"replace a matching footprint without overlap");
+            grid.History(false);
+            using (var zoom=new InputEventMouseButton { Position=new Vector2(198,198),ButtonIndex=MouseButton.WheelUp,Pressed=true })
+                grid._GuiInput(zoom);
+            ClickCell(0,0,MouseButton.Middle);
+            Check(grid.Brush==ModuleKind.Hull,"cursor keeps its cell on zoom");
+            var plate=new ModulePlacement { Kind=ModuleKind.Armor };
+            var slope=new ModulePlacement { Kind=ModuleKind.ArmorCorner,X=1 };
+            var plates=new[]{ plate,slope };
+            Check(ModulePainter.Join(plate,plates)==2 && ModulePainter.Join(slope,plates)==8,"armor joins along a full contact");
+            slope.Flip(true);
+            Check(ModulePainter.Join(plate,plates)==0 && ModulePainter.Join(slope,plates)==0,"mirrored tip does not bridge empty space");
+            slope.Rotation=1; slope.Mirrored=false; slope.X=0; slope.Y=1;
+            Check(ModulePainter.Join(plate,plates)==4 && ModulePainter.Join(slope,plates)==8,"rotated armor joins use texture coordinates");
+            var root=new ModulePlacement { Kind=ModuleKind.ArmorRampBase };
+            var tip=new ModulePlacement { Kind=ModuleKind.ArmorRampTip };
+            var ramp=new[]{root,tip};
+            Check(ramp.All(m=>ModuleCatalog.Get(m.Kind).Kind==m.Kind && ModuleCatalog.IsArmor(m.Kind)),
+                "both ramp profiles have distinct saved IDs and armor definitions");
+            for(int turn=0;turn<4;turn++)
+            {
+                var offset=new[]{Vector2I.Right,Vector2I.Down,Vector2I.Left,Vector2I.Up}[turn];
+                tip.X=offset.X; tip.Y=offset.Y;
+                root.Rotation=tip.Rotation=turn;
+                foreach(bool mirrored in new[]{false,true})
+                {
+                    root.Mirrored=tip.Mirrored=mirrored;
+                    Check(ModulePainter.Join(root,ramp)==2 && ModulePainter.Join(tip,ramp)==8,
+                        $"ramp seam matches at turn {turn}, mirror {mirrored}");
+                }
+            }
+            var heavy=new ModulePlacement { Kind=ModuleKind.HeavyArmor };
+            plate.X=2; plate.Y=1;
+            Check(ModulePainter.Join(heavy,new[]{heavy,plate})==32 && ModulePainter.Join(heavy,new[]{heavy})==0,
+                "heavy plate only covers the touching half and reopens after detachment");
+            if (OS.GetCmdlineUserArgs().Contains("--test-designer-launch"))
+            {
+                var draft=FleetCatalogue.Defaults()[1].Copy();
+                draft.Name="Draft QA";
+                designer.Open(draft);
+                int pid=GameManager.LaunchDesignerTrial(grid.Blueprint,true);
+                Check(pid>0,"launch isolated trial");
+                await Wait(18,()=>!OS.IsProcessRunning(pid));
+                Check(OS.GetProcessExitCode(pid)==0 && grid.Blueprint.Name==draft.Name && !game.Library.Blueprints.Any(b=>b.Name==draft.Name),
+                    "test salvo and return with unsaved draft intact");
+            }
             game.Hud.CloseModal();
             var stock = FleetCatalogue.Defaults().Where(b => b.Tier == 1).ElementAt(1);
             var saved = game.Library.ActiveDesign(1,1);

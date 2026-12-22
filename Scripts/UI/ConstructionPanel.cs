@@ -38,6 +38,8 @@ public partial class ConstructionPanel : VBoxContainer
             icon.TextureFilter = TextureFilterEnum.Nearest;
             icon.IconAlignment = HorizontalAlignment.Center;
             icon.VerticalIconAlignment = VerticalAlignment.Top;
+            icon.ExpandIcon = true;
+            icon.CustomMinimumSize = new Vector2(0,70);
             icon.AddThemeConstantOverride("icon_max_width",32);
             icon.AddThemeFontSizeOverride("font_size",12);
             icon.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -49,6 +51,9 @@ public partial class ConstructionPanel : VBoxContainer
             row.AddChild(icon);
         }
         _build = UiKit.Button("",PlaceSelected);
+        // Share the row with Assist even when the structure name or key binding is long.
+        _build.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _build.AddThemeFontSizeOverride("font_size",13);
         var actions = UiKit.Row(5);
         _building.AddChild(actions);
         _build.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -74,7 +79,8 @@ public partial class ConstructionPanel : VBoxContainer
     private void RefreshChoice()
     {
         foreach (var (kind,button) in _icons) button.SetPressedNoSignal(kind == _choice);
-        _build.Text = L.F("{0} [{1} / СКМ]",L.T(StrategicEconomy.NameOf(_choice)),_game.Settings.Keys.Label(ShortcutId.Build));
+        _build.Text = L.F("{0} [{1} / СКМ]",L.T(StrategicEconomy.NameOf(_choice)),_game.Settings.Keys.Label(ShortcutId.Build))
+            .Replace(" / ","\u00a0/\u00a0");
     }
     public void PlaceSelected() => _game.InputController.Place(_choice);
 

@@ -64,6 +64,77 @@ public partial class VisualChecks : Node
     public async void RunStrategy(GameManager game)
     {
         game.AI.Enabled = false;
+        if (OS.GetCmdlineUserArgs().Contains("--designer-preview"))
+        {
+            DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
+            game.Menus.ShowMain();
+            game.Menus.ShowSettings();
+            game.Settings.DarkTheme=false;
+            UiKit.ApplyTheme(GetTree().Root,false);
+            var toggle=(CheckButton)game.Menus.FindChild("TacticalIcons",true,false);
+            toggle.ButtonPressed=true;
+            await Frames(5);
+            var settingsScroll=game.Menus.FindChildren("*","ScrollContainer",true,false)
+                .OfType<ScrollContainer>().Single(s=>s.IsAncestorOf(toggle));
+            settingsScroll.ScrollVertical=(int)settingsScroll.GetVScrollBar().MaxValue;
+            await Frames(3);
+            using (var hoverSwitch=new InputEventMouseMotion { Position=toggle.GetGlobalRect().GetCenter() })
+            {
+                GetViewport().PushInput(hoverSwitch,true);
+                if (!toggle.IsHovered())
+                {
+                    GetViewport().NotifyMouseEntered();
+                    GetViewport().PushInput(hoverSwitch,true);
+                }
+            }
+            await Capture("settings-hover-light");
+            GD.Print($"QA switch {toggle.GetDrawMode()} · {toggle.Text} · {GetWindow().Size}");
+            game.Menus.CloseToMatch();
+            game.Settings.DarkTheme=true;
+            UiKit.ApplyTheme(GetTree().Root,true);
+            game.InputController.Select(new[]{game.World.Ships.First(s=>s.Team==game.LocalTeam && s.CanBuild)});
+            var sidebar=(PanelContainer)game.Hud.FindChild("SelectionActions",true,false);
+            var assist=(Button)sidebar.FindChild("AssistBuilder",true,false);
+            var laser=(Button)sidebar.FindChild("BuildInterceptor",true,false);
+            foreach (var (compact,scale) in new[]{ (true,.85f),(true,1.15f),(false,1f) })
+            {
+                game.Settings.CompactHud=compact;
+                game.Settings.HudScale=scale;
+                game.Hud.ApplyHudLayout();
+                await Frames(5);
+                laser.EmitSignal(Button.SignalName.Pressed);
+                await Capture($"builder-laser-{(compact ? "compact" : "full")}-{Mathf.RoundToInt(scale*100)}");
+                var list=sidebar.FindChildren("*","ScrollContainer",true,false).OfType<ScrollContainer>().Single(s=>s.IsAncestorOf(assist));
+                GD.Print($"QA scroll overflow {list.GetVScrollBar().MaxValue-list.GetVScrollBar().Page}");
+                GD.Print($"QA laser {game.InputController.Placement} · panel {sidebar.GetGlobalRect()} · assist {assist.GetGlobalRect()} · viewport {GetViewport().GetVisibleRect()}");
+                game.InputController.CancelMode();
+            }
+            var editor=game.Hud.Designer;
+            editor.Open(FleetCatalogue.Defaults()[8]);
+            await Capture("designer-0911");
+            var layers=(OptionButton)editor.FindChild("DesignLayer",true,false);
+            foreach (var layer in new[]{1,2,3,4})
+            {
+                layers.Select(layer);
+                layers.EmitSignal(OptionButton.SignalName.ItemSelected,layer);
+                await Capture($"designer-0911-{layer}");
+            }
+            var sample=FleetCatalogue.Design("QA",2,"  HH"," EBHHH","EHHAHT>"," ECHHH","  HH");
+            sample.Id="qa-ramp";
+            foreach(bool lower in new[]{false,true})
+            {
+                int y=lower ? 2 : -2;
+                sample.Modules.Add(new ModulePlacement { Kind=ModuleKind.ArmorRampBase,X=1,Y=y,Mirrored=lower });
+                sample.Modules.Add(new ModulePlacement { Kind=ModuleKind.ArmorRampTip,X=2,Y=y,Mirrored=lower });
+                sample.Modules.Add(new ModulePlacement { Kind=ModuleKind.ArmorCorner,X=3,Y=y/2,Mirrored=lower });
+            }
+            editor.Open(sample);
+            layers.Select(4);
+            layers.EmitSignal(OptionButton.SignalName.ItemSelected,4);
+            await Capture("designer-ramp");
+            game.QuitGame();
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--weapons-preview"))
         {
             DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));

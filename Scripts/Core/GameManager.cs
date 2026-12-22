@@ -54,6 +54,47 @@ public partial class GameManager : Node
     public bool ModalOpen { get; private set; }
     public int PlayerLosses { get; private set; }
     public int EnemyLosses { get; private set; }
+    private const string TrialArg="--designer-trial=";
+    internal bool IsDesignerTrial { get; private set; }
+    internal static int LaunchDesignerTrial(Blueprint draft,bool check=false)
+    {
+        var args=new System.Collections.Generic.List<string>();
+        if (OS.HasFeature("editor")) args.AddRange(new[]{ "--path",ProjectSettings.GlobalizePath("res://") });
+        if (check || DisplayServer.GetName()=="headless")
+            args.AddRange(new[]{ "--headless","--audio-driver","Dummy","--fixed-fps","60","--quit-after","1200" });
+        args.Add("--");
+        if (check) args.Add("--trial-check");
+        args.Add(TrialArg+Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(draft)));
+        return OS.CreateInstance(args.ToArray());
+    }
+    private static Blueprint? ReadTrial(string[] args)
+    {
+        var encoded=args.FirstOrDefault(a=>a.StartsWith(TrialArg,StringComparison.Ordinal));
+        if (encoded==null || encoded.Length>16000) return null;
+        try
+        {
+            var draft=System.Text.Json.JsonSerializer.Deserialize<Blueprint>(Convert.FromBase64String(encoded[TrialArg.Length..]));
+            if (draft==null || draft.Id==null || (draft.Tier==0 ? draft.Validate() : draft.ValidateStrategic())!="") return null;
+            return draft;
+        }
+        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException) { return null; }
+    }
+    private void StartTrial(Blueprint draft)
+    {
+        Sandbox!.ClearMap();
+        var spot=Level.BasePosition(Team.Player);
+        Sandbox.Begin(new SandboxSession.Tool(SandboxSession.Action.Target,Team.Neutral));
+        if (!Sandbox.Apply(spot,false)) { QuitGame(1); return; }
+        var ship=World.SpawnShip(Team.Player,draft,spot+Vector2.Right*260);
+        ship.Rotation=Mathf.Pi;
+        World.RebuildSpatial();
+        InputController.Select(new[]{ship});
+        Camera.Focus((spot+ship.Position)/2);
+        Camera.Position=Camera.TargetPosition;
+        if (draft.Modules.Any(p=>ModuleCatalog.IsWeapon(p.Kind)))
+            ship.GiveOrder(OrderKind.Attack,spot,Sandbox.Target);
+        Hud.Notify(L.T("Испытание корабля · F2 открывает панель песочницы."));
+    }
     public override void _Ready()
     {
         _normalTicks = Engine.PhysicsTicksPerSecond;
@@ -63,6 +104,8 @@ public partial class GameManager : Node
         GetTree().AutoAcceptQuit = false;
         var args = OS.GetCmdlineUserArgs();
         var serverArg = args.FirstOrDefault(a => a == "--dedicated" || a.StartsWith("--dedicated="));
+        var trial=serverArg==null ? ReadTrial(args) : null;
+        IsDesignerTrial=trial!=null;
         bool aiTest = args.Contains("--ai-test");
         bool mapTest = args.Contains("--map-test");
         bool strategicTest = args.Contains("--strategy-test") || aiTest || mapTest;
@@ -87,6 +130,12 @@ public partial class GameManager : Node
         if ((mapTest || longMatch) && args.Contains("--five-v-five"))
             Rules = Rules with { Seats = MatchSeats.Custom,Positions = Enumerable.Range(0,10)
                 .Select(i => new MatchSlot(i / 5,i == 2 ? -1 : 3)).ToArray() };
+        if (IsDesignerTrial)
+        {
+            levelId=1;
+            Rules=new MatchRules(levelId,MatchMode.Sandbox,Fog:false);
+            _recordMatches=false;
+        }
         Level = LevelCatalog.Get(levelId);
         if (Rules.Strategic) Level = Level.StrategicCopy();
         SelectedLevelId = levelId;
@@ -106,6 +155,11 @@ public partial class GameManager : Node
         if (serverArg == null && (!testing || args.Contains("--window-test")) && !captureMode && !_windowInitialized) { Settings.ApplyWindow(); _windowInitialized = true; }
         Audio = new AudioService { Name = "AudioService" }; AddChild(Audio); Audio.Initialize(this,serverArg != null);
         Library = new BlueprintLibrary { Name = "BlueprintLibrary", StoragePath = serverArg != null ? "user://server-blueprints.json" : hudTest ? "user://test-hud-blueprints-v04.json" : args.Contains("--blueprint-test") ? "user://test-blueprint-library-v04.json" : captureMode ? "user://test-capture-blueprints-v04.json" : testing ? (args.Contains("--feature-test") ? "user://test-feature-blueprints-v04.json" : "user://test-blueprints-v04.json") : "user://blueprints-v04.json" }; AddChild(Library); Library.LoadLibrary();
+        if (IsDesignerTrial)
+        {
+            Settings.StoragePath="user://trial-settings.cfg";
+            Library.StoragePath="user://trial-blueprints.json";
+        }
         World = new WorldManager { Name = "WorldManager", ProcessMode = ProcessModeEnum.Pausable }; AddChild(World);
         Economy = new EconomySystem { Name = "EconomySystem", ProcessMode = ProcessModeEnum.Pausable }; AddChild(Economy); Economy.Initialize(this);
         Combat = new CombatSystem { Name = "CombatSystem", ProcessMode = ProcessModeEnum.Pausable }; World.AddChild(Combat); Combat.Initialize(this);
@@ -124,6 +178,8 @@ public partial class GameManager : Node
             foreach (var station in World.Bases.Where(b => b.Team != Team.Enemy && (Sandbox != null || Rules.Positions[(int)b.Team].Bot)))
                 AddAI(station.Team);
         InputController = new PlayerInput { Name = "PlayerInput", ProcessMode = ProcessModeEnum.Always }; AddChild(InputController); InputController.Initialize(this);
+        // A direct sandbox launch has no preceding menu scene to bind the session.
+        if (IsDesignerTrial) Network.Attach(this);
         Hud = new GameHud { Name = "UI", ProcessMode = ProcessModeEnum.Always }; AddChild(Hud); Hud.Initialize(this);
         Menus = new GameMenus { Name = "Menus",ProcessMode = ProcessModeEnum.Always }; AddChild(Menus); Menus.Initialize(this);
         InputController.Select(World.Ships.Where(s => s.Team == LocalTeam));
@@ -135,7 +191,9 @@ public partial class GameManager : Node
             MatchMode.Sandbox => L.T("F2 — панель песочницы. ЛКМ по кораблю — взять управление."),
             _ => L.F("Захватите точки, постройте флот и уничтожьте красную базу. {0} — управление.",Settings.Keys.Label(ShortcutId.Help))
         },9);
-        MainMenuOpen = _forceMainMenu || !testing && !captureMode && !_enterMatch && !args.Contains("--play") && !args.Contains("--start-paused");
+        MainMenuOpen = _forceMainMenu || !IsDesignerTrial && !testing && !captureMode && !_enterMatch && !args.Contains("--play") && !args.Contains("--start-paused");
+        if (trial!=null) StartTrial(trial);
+        if (args.Contains("--trial-check")) HudChecks.VerifyTrial(this);
         if (serverArg != null)
         {
             Engine.MaxFps = 60;
@@ -159,7 +217,7 @@ public partial class GameManager : Node
         if (args.Contains("--blueprint-test")) { var checks = new BlueprintChecks { ProcessMode = ProcessModeEnum.Always }; AddChild(checks); checks.Run(this); }
         if (args.Contains("--playability-test")) { var checks = new PlayabilityChecks { ProcessMode = ProcessModeEnum.Always }; AddChild(checks); checks.Run(this); }
         if (args.Contains("--window-test")) { var checks = new WindowChecks { ProcessMode = ProcessModeEnum.Always }; AddChild(checks); checks.Run(this); }
-        Network.Attach(this);
+        if (!IsDesignerTrial) Network.Attach(this);
         if (args.Contains("--language-test") && MainMenuOpen)
         {
             var checks = new LanguageChecks { ProcessMode = ProcessModeEnum.Always };
@@ -287,7 +345,7 @@ public partial class GameManager : Node
         Reload();
     }
     public void StartLevel(int id) { SelectedLevelId = Mathf.Clamp(id,1,LevelCatalog.Count); _enterMatch = true; _forceMainMenu = false; Reload(); }
-    public void ReturnToMainMenu() { Network.Close(); _nextRules = new(Mode: MatchMode.Classic,Fog: false); _enterMatch = false; _forceMainMenu = true; Reload(); }
+    public void ReturnToMainMenu() { if (IsDesignerTrial) { QuitGame(); return; } Network.Close(); _nextRules = new(Mode: MatchMode.Classic,Fog: false); _enterMatch = false; _forceMainMenu = true; Reload(); }
     private void Reload() { Settings.Save(); GetTree().Paused = false; SetClock(1); GetTree().ReloadCurrentScene(); }
     public async void QuitGame(int code = 0)
     {

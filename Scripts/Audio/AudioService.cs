@@ -36,13 +36,14 @@ public partial class AudioService : Node
         foreach (SoundCue cue in Enum.GetValues<SoundCue>()) _clips[cue] = MakeCue(cue);
         for (int i = 0; i < 20; i++) { var voice = new AudioStreamPlayer { Bus = "SFX",ProcessMode = ProcessModeEnum.Pausable }; AddChild(voice); _voices.Add(voice); }
         _ui = new AudioStreamPlayer { Bus = "SFX",ProcessMode = ProcessModeEnum.Always }; AddChild(_ui);
-        _ = Score.Value;
+        // The designer stays open and keeps playing the score during a trial.
+        if (!game.IsDesignerTrial) _ = Score.Value;
         _music = new AudioStreamPlayer { Bus = "Music",ProcessMode = ProcessModeEnum.Always }; AddChild(_music);
         game.Settings.ApplyAudio();
     }
     public override void _Process(double delta)
     {
-        if (_shuttingDown) return;
+        if (_shuttingDown || _game.IsDesignerTrial) return;
         if (_mix == null)
         {
             if (!Score.Value.IsCompletedSuccessfully) return;

@@ -21,6 +21,9 @@ public partial class ShipDesigner : Control
     private readonly System.Collections.Generic.Dictionary<ModuleKind,Control> _rows = new();
     private int? _yardTier, _yardSlot;
     private Action? _returnToLibrary;
+    private Button _undo=null!, _redo=null!, _trial=null!;
+    private OptionButton _layer=null!;
+    private int _trialPid=-1;
     private bool _loading;
     public void Initialize(GameManager game)
     {
@@ -28,9 +31,22 @@ public partial class ShipDesigner : Control
         var shade = new ColorRect { Color = new Color("20324c70") }; UiKit.Fill(shade); AddChild(shade);
         var center = new CenterContainer(); UiKit.Fill(center); AddChild(center);
         var panel = new PanelContainer { CustomMinimumSize = new Vector2(1000,660) }; panel.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","d3deed",16,24)); center.AddChild(panel);
-        var column = UiKit.Column(14); panel.AddChild(column);
+        var column = UiKit.Column(9); panel.AddChild(column);
         var header = UiKit.Row(); column.AddChild(header);
         var title = UiKit.Label(L.T("Конструктор кораблей"),26); title.SizeFlagsHorizontal = SizeFlags.ExpandFill; header.AddChild(title);
+        _undo=UiKit.Button("↶",()=>_grid.History(false));
+        _redo=UiKit.Button("↷",()=>_grid.History(true));
+        _undo.TooltipText=L.T("Отменить [Ctrl+Z]"); _redo.TooltipText=L.T("Повторить [Ctrl+Y]");
+        header.AddChild(_undo); header.AddChild(_redo);
+        _layer=new OptionButton { FocusMode=FocusModeEnum.None, Name="DesignLayer" };
+        foreach (var label in new[] { L.T("Чертёж"),L.T("Прочность блоков"),L.T("Секторы огня"),L.T("Связность"),L.T("Предпросмотр") }) _layer.AddItem(label);
+        _layer.ItemSelected+=index=>_grid.SetLayer((DesignerGrid.Layer)index);
+        header.AddChild(_layer);
+        _trial=UiKit.Button(L.T("Испытать корабль"),LaunchTrial,true);
+        _trial.Name="TestBlueprint";
+        _trial.Visible=!game.IsDesignerTrial;
+        _trial.TooltipText=L.T("Открыть черновик с мишенью в отдельном окне. Сохранять чертёж не нужно.");
+        header.AddChild(_trial);
         header.AddChild(UiKit.Button(L.T("Закрыть [Esc]"),game.Hud.CloseModal));
         var files = UiKit.Row(8); column.AddChild(files);
         _saved = new OptionButton { Name = "SavedBlueprints",CustomMinimumSize = new Vector2(300,40),SizeFlagsHorizontal = SizeFlags.ExpandFill,FocusMode = FocusModeEnum.None }; files.AddChild(_saved);
@@ -58,7 +74,8 @@ public partial class ShipDesigner : Control
         ModuleKind[] paletteOrder =
         {
             ModuleKind.Cockpit, ModuleKind.Hull, ModuleKind.HeavyHull, ModuleKind.Armor, ModuleKind.HeavyArmor,
-            ModuleKind.ArmorCorner, ModuleKind.ArmorSlope, ModuleKind.ArmorWedge, ModuleKind.ArmorBevel, ModuleKind.ArmorFin,
+            ModuleKind.ArmorCorner, ModuleKind.ArmorSlope, ModuleKind.ArmorRampBase, ModuleKind.ArmorRampTip,
+            ModuleKind.ArmorWedge, ModuleKind.ArmorBevel, ModuleKind.ArmorFin,
             ModuleKind.Engine, ModuleKind.Battery, ModuleKind.Ammo, ModuleKind.Fabricator, ModuleKind.Shield, ModuleKind.Interceptor,
             ModuleKind.Turret, ModuleKind.Cannon, ModuleKind.Artillery, ModuleKind.Flak,
             ModuleKind.Blaster, ModuleKind.TwinBlaster, ModuleKind.Laser, ModuleKind.Railgun, ModuleKind.Missile
@@ -87,7 +104,7 @@ public partial class ShipDesigner : Control
         _rotation = UiKit.Label("",13,ModuleCatalog.Blue); palette.AddChild(_rotation);
         _description = UiKit.Label("",13,UiKit.Muted); _description.AutowrapMode = TextServer.AutowrapMode.WordSmart; _description.CustomMinimumSize = new Vector2(205,70); palette.AddChild(_description);
         var gridColumn = UiKit.Column(5); body.AddChild(gridColumn);
-        _grid = new DesignerGrid(); _grid.Initialize(); _grid.DesignChanged += UpdateStats; gridColumn.AddChild(_grid);
+        _grid = new DesignerGrid(); _grid.Initialize(); _grid.DesignChanged += UpdateStats; _grid.Picked=Choose; gridColumn.AddChild(_grid);
         var tools = UiKit.Row(4); gridColumn.AddChild(tools);
         Button Tool(string text,Action? action,string tooltip)
         {
@@ -116,7 +133,7 @@ public partial class ShipDesigner : Control
         front.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         front.CustomMinimumSize = new Vector2(205,0); specs.AddChild(front);
         _validation = UiKit.Label("",13); _validation.AutowrapMode = TextServer.AutowrapMode.WordSmart; _validation.CustomMinimumSize = new Vector2(900,40); column.AddChild(_validation);
-        var hint = UiKit.Label(L.T("Измените имя и сохраните — выбранный чертёж переименуется. Для отдельного корабля нажмите «Сохранить копию»."),12,UiKit.Muted);
+        var hint = UiKit.Label(L.T("Зажмите ЛКМ или ПКМ для рисования и стирания · Shift+ЛКМ заменить · СКМ копировать · Колесо масштаб · Стрелки сдвинуть корабль"),12,UiKit.Muted);
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart; hint.CustomMinimumSize = new Vector2(900,0); column.AddChild(hint);
         _deleteDialog = new ConfirmationDialog { Name = "DeleteBlueprintDialog",Title = L.T("Удалить чертёж?"),Exclusive = true,ProcessMode = ProcessModeEnum.Always };
         AddChild(_deleteDialog); _deleteDialog.GetOkButton().Text = L.T("Удалить"); _deleteDialog.GetCancelButton().Text = L.T("Отмена");
@@ -174,6 +191,7 @@ public partial class ShipDesigner : Control
     }
     private void LoadBlueprint(Blueprint blueprint)
     {
+        _layer.Select(0); _grid.SetLayer(DesignerGrid.Layer.Design);
         _loading = true; _grid.Blueprint = blueprint.Copy(); _name.Text = blueprint.DisplayName;
         _editingId = !BlueprintLibrary.IsStock(blueprint) && _game.Library.Blueprints.Any(b => b.Id == blueprint.Id) ? blueprint.Id : null;
         _loading = false; RefreshTier(); RefreshSaved(); _grid.QueueRedraw(); UpdateStats();
@@ -210,11 +228,23 @@ public partial class ShipDesigner : Control
         float buildPower = b.Modules.Where(m => m.Kind == ModuleKind.Fabricator).Sum(m => ModuleCatalog.Get(m.Kind).BuildPower);
         if (buildPower > 0) _stats.Text += L.F("\nСтройка             {0:0} P/с",buildPower);
         _copy.Disabled = (Strategic ? b.ValidateStrategic() : b.Validate()) != ""; _delete.Disabled = _editingId == null;
+        _undo.Disabled=!_grid.CanUndo; _redo.Disabled=!_grid.CanRedo;
+        _trial.Disabled=_copy.Disabled;
         _save.Text = _yardSlot != null ? L.T("Сохранить в верфь") : _editingId == null ? L.T("Сохранить чертёж") : L.T("Сохранить изменения");
         string warning = b.SupplyWarning();
         _validation.Text = error != "" ? error : warning != "" ? warning : L.T("✓ Конструкция готова к производству.");
         _validation.AddThemeColorOverride("font_color",error != "" ? ModuleCatalog.Red : warning != "" ? new Color("be873d") : new Color("298568"));
         _rotation.Text = L.F("Направление кисти: {0}°",_grid.BrushRotation * 90) + (_grid.BrushMirrored ? "  ↕" : "");
+    }
+    private void LaunchTrial()
+    {
+        if (_trialPid>0 && OS.IsProcessRunning(_trialPid))
+        {
+            _game.Hud.Notify(L.T("Испытание уже открыто в другом окне."));
+            return;
+        }
+        _trialPid=GameManager.LaunchDesignerTrial(_grid.Blueprint);
+        if (_trialPid<=0) _game.Hud.Notify(L.T("Не удалось открыть испытание корабля."));
     }
     private void Save()
     {
@@ -266,11 +296,34 @@ public partial class ShipDesigner : Control
         if (_game.Library.Blueprints.Count > 0) LoadBlueprint(_game.Library.Blueprints[Mathf.Clamp(index,0,_game.Library.Blueprints.Count - 1)]); else NewBlueprint();
         _game.Hud.Notify(L.T("Чертёж удалён из библиотеки."));
     }
+    public override void _Input(InputEvent @event)
+    {
+        // Consume arrows before Godot moves keyboard focus from the grid to the name field.
+        if (@event is not InputEventKey { Pressed: true } k || !IsVisibleInTree()) return;
+        var key = GameBindings.Physical(k);
+        if (key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return;
+        var focus = GetViewport().GuiGetFocusOwner();
+        if (focus != null && focus != _grid) return;
+        GetViewport().SetInputAsHandled();
+        if (k.Echo || _layer.Selected == (int)DesignerGrid.Layer.Preview) return;
+        _grid.ShiftDesign(key switch
+        {
+            Key.Left => Vector2I.Left, Key.Right => Vector2I.Right,
+            Key.Up => Vector2I.Up, _ => Vector2I.Down
+        });
+    }
+
     public override void _UnhandledInput(InputEvent @event)
     {
         if (!Visible || GetViewport().GuiGetFocusOwner() is LineEdit) return;
         if (@event is not InputEventKey { Pressed: true, Echo: false } k) return;
         var key = GameBindings.Physical(k);
+        if (k.CtrlPressed && key is Key.Z or Key.Y)
+        {
+            _grid.History(key==Key.Y || k.ShiftPressed);
+            GetViewport().SetInputAsHandled(); return;
+        }
+        if (_layer.Selected==(int)DesignerGrid.Layer.Preview) return;
         if (key is Key.R or Key.F or Key.V)
         {
             if (key == Key.R) _grid.RotatePart();

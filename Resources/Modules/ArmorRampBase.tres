@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ModuleDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://Scripts/Data/ModuleDefinition.cs" id="1"]
+[resource]
+script = ExtResource("1")
+Kind = 25
+DisplayName = "Скат · Основа"
+HitPoints = 200.0
+Mass = 18.0
+Cost = 22
+Description = "Левая половина ската 2×1. Поставьте справа «Скат · Край» для ровного наклона."
