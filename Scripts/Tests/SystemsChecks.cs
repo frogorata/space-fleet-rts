@@ -207,11 +207,18 @@ public partial class SystemsChecks : Node
             while (supplyShip.TryConsume(ModuleKind.Turret)) { }
             game.AI.Enabled = true; await Advance(6); game.AI.Enabled = false;
             Check(supplyShip.Ammo > 0 && supplyShip.Destination.DistanceTo(game.World.Bases[1].Position) < 390,"AI retreats to replenish empty magazines"); supplyShip.DestroyShip();
-            if (OS.GetCmdlineUserArgs().Contains("--model-test")) ModelChecks.Run(Check);
+            var sun = new Vector3(-1,0,0);
+            Check(PlanetBackdrop.RingLight(new Vector3(1.5f,0,0),sun) < .3f &&
+                PlanetBackdrop.RingLight(new Vector3(-1.5f,0,0),sun) == 1 &&
+                PlanetBackdrop.RingLight(new Vector3(1.5f,0,1.1f),sun) == 1,
+                "ring shadow only covers rays blocked by the planet");
+            float penumbra = PlanetBackdrop.RingLight(new Vector3(1.5f,0,1),sun);
+            Check(penumbra is > .3f and < 1,"ring shadow softens at the limb");
             Check(game.Settings.Save(),"settings persist without a theme switch");
             using var legacy = new ConfigFile();
             legacy.Load(game.Settings.StoragePath);
             legacy.SetValue("video","dark_theme",false);
+            legacy.SetValue("video","model_pack","Studio");
             legacy.Save(game.Settings.StoragePath);
             var loaded = new SettingsStore { StoragePath = game.Settings.StoragePath }; loaded.LoadSettings();
             Check(ModuleCatalog.Ink.R>.7f && UiKit.Box().BgColor.R<.1f,"old light preference does not change contrast");
@@ -219,6 +226,7 @@ public partial class SystemsChecks : Node
             using var saved = new ConfigFile();
             Check(saved.Load(game.Settings.StoragePath)==Error.Ok && !saved.HasSectionKey("video","dark_theme"),
                 "retired theme option is dropped when saving");
+            Check(!saved.HasSectionKey("video","model_pack"),"legacy PNG pack selection is dropped when saving");
             GD.Print($"ALL {_passed} SYSTEM CHECKS PASSED"); Engine.TimeScale = 1; game.QuitGame();
         }
         catch (Exception ex) { GD.PushError(ex.ToString()); Engine.TimeScale = 1; game.QuitGame(1); }

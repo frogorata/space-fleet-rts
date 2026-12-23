@@ -20,16 +20,10 @@ public partial class SettingsPanel : VBoxContainer
         var controls = UiKit.Column(6);
         var display = UiKit.Button(L.T("Звук и экран"),() => {});
         var keys = UiKit.Button(L.T("Управление"),() => {});
-        var models=UiKit.Column(8);
-        var art=UiKit.Button(L.T("Модели"),()=>{});
-        art.Name="ModelsTab";
-        art.Visible=game.MainMenuOpen;
-        ModelWorkshop? workshop=null;
         display.Pressed += () => ShowTab(0);
         keys.Pressed += () => ShowTab(1);
-        art.Pressed += () => ShowTab(2);
         keys.Name = "ControlsTab";
-        foreach (var button in new[] { display,keys,art })
+        foreach (var button in new[] { display,keys })
         {
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             button.ToggleMode = true;
@@ -41,18 +35,11 @@ public partial class SettingsPanel : VBoxContainer
             RefreshBindings();
             display.SetPressedNoSignal(tab==0);
             keys.SetPressedNoSignal(tab==1);
-            art.SetPressedNoSignal(tab==2);
             general.Visible = tab==0;
             controls.Visible = tab==1;
-            models.Visible = tab==2;
-            if (models.Visible && workshop==null)
-            {
-                workshop=new ModelWorkshop(Scroll(models,410));
-                workshop.Refresh(game.Settings.ModelPackName);
-            }
         }
-        general.SizeFlagsVertical = controls.SizeFlagsVertical = models.SizeFlagsVertical = SizeFlags.ExpandFill;
-        AddChild(general); AddChild(controls); AddChild(models);
+        general.SizeFlagsVertical = controls.SizeFlagsVertical = SizeFlags.ExpandFill;
+        AddChild(general); AddChild(controls);
         var content = Scroll(general,410);
         AddGeneral(game,content);
         _message = UiKit.Label("",14,UiKit.Mint);
@@ -89,21 +76,12 @@ public partial class SettingsPanel : VBoxContainer
         var save=UiKit.Button(L.T("Сохранить и назад"),() =>
         {
             _listening = null;
-            string previous=game.Settings.ModelPackName;
-            if (workshop!=null)
-            {
-                if (!workshop.Validate()) { ShowTab(2); return; }
-                game.Settings.ModelPackName=workshop.Selection;
-            }
             if (!game.Settings.Save())
             {
-                game.Settings.ModelPackName=previous;
                 error.Text = game.Settings.LastError; error.Show();
                 return;
             }
-            if (workshop!=null && (previous!="" || workshop.Selection!=""))
-                Callable.From(game.ReturnToMainMenu).CallDeferred();
-            else back();
+            back();
         },true);
         save.Name="SaveSettings";
         AddChild(save);

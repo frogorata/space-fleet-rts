@@ -1,6 +1,6 @@
 # Contributing to Space Fleet RTS
 
-[Русский](CONTRIBUTING.ru.md) · [Model guide for artists](docs/MODELS.en.md)
+[Русский](CONTRIBUTING.ru.md)
 
 [main](https://github.com/frogorata/space-fleet-rts/tree/main) holds the stable source. [test](https://github.com/frogorata/space-fleet-rts/tree/test) is where we try changes. Windows builds are in [Releases](https://github.com/frogorata/space-fleet-rts/releases). Updating a branch does not publish a release.
 

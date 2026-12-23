@@ -150,7 +150,6 @@ public partial class GameManager : Node
         if (!Network.InMatch && Rules.Positions != null) LocalTeam = (Team)Array.FindIndex(Rules.Positions,p => !p.Bot);
         Settings = new SettingsStore { Name = "Settings",StoragePath = serverArg != null ? "user://server-settings.cfg" : captureMode ? "user://test-capture-settings-v04.cfg" : testing ? (args.Contains("--feature-test") ? "user://test-feature-settings-v04.cfg" : "user://test-settings-v04.cfg") : "user://settings-v04.cfg" }; AddChild(Settings); Settings.LoadSettings();
         L.SetLanguage(testing || captureMode ? (args.Contains("--english") ? "en" : "ru") : Settings.Language);
-        ModelPack.Activate(serverArg==null ? Settings.ModelPackName : "");
         RenderingServer.SetDefaultClearColor(Colors.Black);
         Difficulty = Rules.Strategic ? Rules.Difficulty : Settings.GetDifficulty(levelId);
         if (serverArg == null && (!testing || args.Contains("--window-test")) && !captureMode && !_windowInitialized) { Settings.ApplyWindow(); _windowInitialized = true; }

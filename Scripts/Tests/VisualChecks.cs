@@ -26,31 +26,6 @@ public partial class VisualChecks : Node
             game.Audio.Shutdown();
             game.Settings.Language=L.Language;
             await Frames(20);
-            if (OS.GetCmdlineUserArgs().Contains("--model-preview"))
-            {
-                if (game.Settings.ModelPackName=="")
-                {
-                    game.Menus.ShowSettings(); await Frames(8);
-                    void Press(string name) => ((Button)game.Menus.FindChild(name,true,false)).EmitSignal(Button.SignalName.Pressed);
-                    Press("ModelsTab"); Press("CreatePack");
-                    await Capture("model-workshop");
-                    var group=(OptionButton)game.Menus.FindChild("ModelGroup",true,false);
-                    group.Select(2); group.EmitSignal(OptionButton.SignalName.ItemSelected,2);
-                    await Capture("model-station");
-                    Press("SaveSettings");
-                    return;
-                }
-                if (ModelPack.Active.Count!=SpriteCatalog.Main.Count())
-                {
-                    GD.PushError("Incomplete model pack after reload"); game.QuitGame(1); return;
-                }
-                GD.Print($"ART restored {ModelPack.Active.Count} sprites");
-                ((Button)game.Menus.FindChild("NavDesigner",true,false)).EmitSignal(Button.SignalName.Pressed);
-                await Frames(15);
-                await Capture("model-designer");
-                game.QuitGame();
-                return;
-            }
             await Capture("orbit-home");
             game.Menus.ShowPlayModes(); await Frames(15); await Capture("orbit-play");
             game.Menus.ShowHistory(System.Array.Empty<MatchArchive>()); await Frames(15); await Capture("orbit-history");
@@ -312,6 +287,17 @@ public partial class VisualChecks : Node
                 game.Camera.Focus(landmark);
                 await Frames(80);
                 await Capture($"site-{game.Level.Id}");
+            }
+            if (game.Level.Id == 8)
+            {
+                var fog = game.World.GetChildren().OfType<FogOverlay>().FirstOrDefault();
+                fog?.Hide();
+                game.Hud.Hide();
+                game.Camera.Focus(game.World.MapSize*new Vector2(.46f,.40f));
+                await Frames(60);
+                await Capture("saturn-rings");
+                game.Hud.Show();
+                fog?.Show();
             }
             game.Menus.ShowSetup();
             await Frames(10);

@@ -1,6 +1,6 @@
 # Как участвовать в Space Fleet RTS
 
-[English](CONTRIBUTING.md) · [Модели для художников](docs/MODELS.ru.md)
+[English](CONTRIBUTING.md)
 
 Стабильный код находится в [main](https://github.com/frogorata/space-fleet-rts/tree/main). Новые функции проверяем в [test](https://github.com/frogorata/space-fleet-rts/tree/test). Готовая игра для Windows лежит в [Releases](https://github.com/frogorata/space-fleet-rts/releases). Изменение ветки само по себе не выпускает новую версию.
 

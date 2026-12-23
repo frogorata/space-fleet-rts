@@ -8,7 +8,6 @@ public partial class SettingsStore : Node
 {
     public GameBindings Keys { get; } = new();
     public string Language { get; set; } = "en";
-    public string ModelPackName { get; set; } = "";
     public string StoragePath { get; set; } = "user://settings-v04.cfg";
     public float MasterVolume { get; set; } = .8f;
     public float MusicVolume { get; set; } = .3f;
@@ -32,7 +31,6 @@ public partial class SettingsStore : Node
         // Existing profiles predate localization and used Russian.
         Language = file.GetValue("interface","language","ru").AsString() == "ru" ? "ru" : "en";
         Keys.Load(file);
-        ModelPackName=file.GetValue("video","model_pack","").AsString();
         float Read(string key,float fallback)
         {
             var value = file.GetValue("audio",key,fallback);
@@ -63,7 +61,6 @@ public partial class SettingsStore : Node
     {
         using var file = new ConfigFile();
         Keys.Save(file);
-        file.SetValue("video","model_pack",ModelPackName);
         file.SetValue("interface","language",Language);
         file.SetValue("audio","master",MasterVolume); file.SetValue("audio","music",MusicVolume); file.SetValue("audio","sfx",SfxVolume);
         file.SetValue("video","fullscreen",Fullscreen); file.SetValue("video","resolution",Resolution); file.SetValue("video","effects",EffectsQuality);

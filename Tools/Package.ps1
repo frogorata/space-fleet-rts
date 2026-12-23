@@ -24,6 +24,7 @@ foreach ($file in @('SpaceFleetRTS.dll','GodotSharp.dll','coreclr.dll')) {
 Copy-Item Tools/Windows-Readme.txt "$stage/START_HERE.txt"
 Copy-Item Tools/Playit-Readme.txt "$stage/PLAYIT.txt"
 Copy-Item Tools/Start-Server.cmd $stage
+Copy-Item LICENSE.md,LICENSE.ru.md $stage
 Set-Content "$stage/VERSION.txt" $version -Encoding ASCII
 Invoke-GodotExportStep @('--headless','--path','.','--script','Tools/EngineNotices.gd','--',('"'+$stage+'/GODOT-NOTICES.txt"'))
 if ((Get-Item "$stage/GODOT-NOTICES.txt").Length -lt 10000) { throw 'Missing engine notices.' }

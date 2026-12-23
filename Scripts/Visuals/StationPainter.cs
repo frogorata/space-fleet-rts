@@ -18,7 +18,7 @@ public static class StationPainter
     }
     internal const float Pixel = ModuleCatalog.CellSize/16f;
     private const int Slot=176, Columns=6;
-    internal static int Half(Sprite id) => id switch
+    private static int Half(Sprite id) => id switch
     {
         Sprite.Command or Sprite.CommandGun => 86, Sprite.Command2 or Sprite.CommandGun2 => 88,
         Sprite.Yard3 => 80, Sprite.Yard2 => 66,
@@ -648,8 +648,6 @@ internal sealed partial class ModulePainter
             Structure(id==Sprite.TurretIcon ? Sprite.Gun : Sprite.Emitter,center);
             return;
         }
-        var slot=SpriteCatalog.Stations[id];
-        if (_pack.Stamp(slot,_pixels,_stride,_team,center-slot.Size/2)) return;
         (_x,_y)=(center.X,center.Y);
         _grid = id switch
         {

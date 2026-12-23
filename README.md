@@ -6,9 +6,7 @@
 
 Free noncommercial mods and credited unofficial versions are welcome. Gameplay videos and streams may be monetized. Selling the game or listing builds in stores requires written permission. See section 6 before contributing.
 
-**Experimental source · [test](https://github.com/frogorata/space-fleet-rts/tree/test) · 0.9.16**
-
-The Windows download below is the stable release. To try the latest code, see [Build and contribute](CONTRIBUTING.md). Artists can start with the [PNG model guide](docs/MODELS.en.md).
+**0.9.17** · [Stable source](https://github.com/frogorata/space-fleet-rts/tree/main) · [Test branch](https://github.com/frogorata/space-fleet-rts/tree/test) · [Build and contribute](CONTRIBUTING.md)
 
 Design ships one block at a time, build an economy around asteroid fields, and command your fleet in real time. Face the AI, challenge friends or team up against bots in matches with up to 10 players.
 
@@ -59,7 +57,7 @@ Open **Play → Sandbox**. Press **F2** or click the button below the resource b
 | Open ship designer | Tab |
 | Pan and zoom | WASD or middle-drag, scroll wheel |
 
-Version 0.9.16 uses a single dark theme. In the ship designer, use **All**, **Hull**, **Systems** and **Weapons** to filter parts. Check cell and budget usage on the right.
+The game uses a single dark theme. In the ship designer, use **All**, **Hull**, **Systems** and **Weapons** to filter parts. Check cell and budget usage on the right.
 
 ## New sectors in 0.9.4
 

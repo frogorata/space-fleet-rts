@@ -13,14 +13,10 @@ internal sealed partial class ModulePainter
     private readonly byte[] _pixels;
     private readonly int _stride;
     private int _x, _y;
-    private readonly Color _team;
-    private readonly ModelPack _pack;
-    public ModulePainter(byte[] pixels,int stride,Color team,ModelPack? pack=null)
+    public ModulePainter(byte[] pixels,int stride,Color team)
     {
         _pixels = pixels; _stride = stride;
-        _team=team;
-        _pack=pack ?? ModelPack.Active;
-        (_base,_trim,_dark)=ModelPack.Paints(team);
+        _base = team.Lightened(.11f); _trim = team.Lightened(.53f); _dark = team.Darkened(.45f);
     }
 
     private void Box(int x,int y,int w,int h,Color c)
@@ -222,11 +218,8 @@ internal sealed partial class ModulePainter
 
     public void Tile(ModuleKind kind,Vector2I at,int join,bool close)
     {
-        if (!close && _pack.Stamp(SpriteCatalog.Far[kind],_pixels,_stride,_team,at,join)) return;
-        var body=SpriteCatalog.Bodies[kind];
-        if (_pack.Stamp(body,_pixels,_stride,_team,at,join)) return;
         (_x,_y)=(at.X,at.Y);
-        var size=body.Size;
+        var size=ModuleCatalog.Size(kind)*16;
         int w=size.X,h=size.Y;
         if (ModuleCatalog.IsArmor(kind)) { Armor(kind,w,join,close); return; }
         if (ModuleCatalog.IsHull(kind)) { Frame(w,join,close); return; }
@@ -303,8 +296,6 @@ internal sealed partial class ModulePainter
     public void Head(ModuleKind kind,Vector2I center,int scale)
     {
         (_x,_y)=(center.X,center.Y);
-        var head=SpriteCatalog.Heads[kind];
-        if (_pack.Stamp(head,_pixels,_stride,_team,center-head.Size/2)) return;
         // Keep barrel tips inside the atlas' 24/48 px head slot.
         int r=6*scale;
         Disc(0,0,r,Ink); Disc(0,0,r-1,_dark);

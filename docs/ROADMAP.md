@@ -1,6 +1,6 @@
-# Space Fleet RTS · 0.9.16
+# Space Fleet RTS · 0.9.17
 
-0.9.9 → 0.9.10 → 0.9.11 → 0.9.13 → 0.9.14 → 0.9.15 → 0.9.16 → … → 1.0.0
+0.9.9 → 0.9.10 → 0.9.11 → 0.9.13 → 0.9.14 → 0.9.15 → 0.9.16 → 0.9.17 → … → 1.0.0
 
 ## Дальнейшие планы · идеи
 
@@ -16,10 +16,10 @@
 - An experimental mode where two players share a base and control the same units.
 - 1.0.0 will feature a solo and two-player co-op galactic conquest campaign with research that unlocks groups of modules. Story details are still open.
 
-## Модели · 0.9.16
+## Графика · 0.9.17
 
-- [Наборы PNG](MODELS.ru.md) для кораблей и сооружений. Предпросмотр, палитра команд и шаблоны доступны в настройках главного меню.
-- [PNG packs](MODELS.en.md) for ships and structures. Preview, team palette and templates are available in the main menu settings.
+- Корабли и сооружения используют встроенную графику. Обводка корпуса и брони зависит от соседних блоков. Исправлена тень Сатурна на кольцах.
+- Ships and structures use built-in artwork. Hull and armor edges follow neighboring blocks. Saturn now casts a curved shadow on its rings.
 
 ## Патруль и сооружения · 0.9.15
 

@@ -48,6 +48,24 @@ public partial class PlanetBackdrop : Node2D
         DrawTexture(_texture,-_texture.GetSize()/2,new Color(1,1,1,opacity));
     }
 
+    // The projected minor axis is 1/sqrt(14) of the major axis.
+    // Positive v is the near half of the ring, towards the viewer (+Z).
+    private static readonly float RingSlope = MathF.Sqrt(13);
+
+    private static float RingOpacity(float radius)
+    {
+        if (radius is <= 1.22f or >= 2.32f or > 1.8f and < 1.86f or > 2.2f and < 2.24f) return 0;
+        return (radius < 1.45f || radius > 2.13f ? .36f : .86f) + .1f*MathF.Cos(radius*74);
+    }
+
+    internal static float RingLight(Vector3 point, Vector3 sun)
+    {
+        // Closest point to the planet centre on the ray towards the sun.
+        float distance = MathF.Max(0,-point.Dot(sun));
+        float clearance = (point+sun*distance).Length();
+        return Mathf.Lerp(.27f,1f,Mathf.SmoothStep(.95f,1.05f,clearance));
+    }
+
     private static ImageTexture Bake(int map)
     {
         bool gas = map == 8;
@@ -60,25 +78,27 @@ public partial class PlanetBackdrop : Node2D
         var frost = new Color(map == 5 ? "ffcca2" : "deefff");
         var rim = new Color(map switch { 5 => "ff7848", 8 => "ffc488", _ => "59cdff" });
         var night = new Color(map == 5 ? "1d1225" : "0d1227");
-        var sun = new Vector3(-.78f,-.5f,.28f).Normalized();
+        var sun = (gas ? new Vector3(-.89f,-.24f,.28f) : new Vector3(-.78f,-.5f,.28f)).Normalized();
         float tilt = map switch { 5 => .52f, 7 => -.4f, 8 => .31f, _ => -.22f };
         float sin = MathF.Sin(tilt), cos = MathF.Cos(tilt);
+        var ringNormal = new Vector3(-sin*RingSlope,-cos*RingSlope,1);
+        float sunHeight = ringNormal.Dot(sun);
         for (int j = 0; j < image.GetHeight(); j++)
         for (int i = 0; i < width; i++)
         {
             float x = (i-width/2f)/Radius, y = (j-120f)/Radius;
             float u = x*cos-y*sin, v = y*cos+x*sin;
             float r = MathF.Sqrt(x*x+y*y);
-            float ring = MathF.Sqrt(u*u+v*v*14);
-            float light = -x*.78f-y*.5f;
+            float light = gas ? x*sun.X+y*sun.Y : -x*.78f-y*.5f;
+            float ring = gas ? MathF.Sqrt(u*u+v*v*14) : 0;
+            float opacity = gas && (v > 0 || r > 1) ? RingOpacity(ring) : 0;
             Color color;
-            if (gas && (v > 0 || r > 1) && ring is > 1.22f and < 2.32f
-                && ring is not (> 1.8f and < 1.86f or > 2.2f and < 2.24f))
+            if (opacity > 0)
             {
                 float bands = .5f+.18f*MathF.Sin(ring*51)+.16f*MathF.Cos(ring*93);
-                float shadow = u > .65f && v < .04f && v > -.47f ? .27f : 1;
+                float shadow = RingLight(new Vector3(x,y,v*RingSlope),sun);
                 color = ground.Lerp(frost,bands).Darkened(1-shadow);
-                color.A = (ring < 1.45f || ring > 2.13f ? .36f : .86f) + .1f*MathF.Cos(ring*74);
+                color.A = opacity;
             }
             else if (r > 1)
             {
@@ -112,7 +132,13 @@ public partial class PlanetBackdrop : Node2D
                 float sunlit = sun.Dot(new Vector3(x,y,z))+.035f*n+dither;
                 float shade = MathF.Floor(10*Mathf.SmoothStep(-.16f,.86f,sunlit))/10;
                 color = night.Lerp(color,.09f+shade*.91f);
-                if (gas && v > 0 && v < .26f && u < .35f) color = color.Darkened(.22f);
+                if (gas && sunlit > 0)
+                {
+                    // Project the surface towards the sun onto the same ring plane.
+                    var point = new Vector3(x,y,z);
+                    float t = -point.Dot(ringNormal)/sunHeight;
+                    if (t > 0) color = color.Darkened(.27f*RingOpacity((point+sun*t).Length()));
+                }
                 float edge = MathF.Pow(1-z,3)*Mathf.Clamp(.45f+light,.15f,1);
                 color = color.Lerp(rim,edge);
                 if (r > .984f && light > .05f) color = rim.Lerp(frost,light*.74f);

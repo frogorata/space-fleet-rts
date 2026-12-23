@@ -1,5 +1,14 @@
 # История версий
 
+## 0.9.17 · 23 декабря 2026
+
+- Убраны вкладка «Модели» и загрузка наборов PNG из тестовой версии 0.9.16. Корабли и сооружения используют встроенную графику с автоматической стыковкой обшивки. Сохранённые чертежи и файлы наборов остаются на диске.
+- Исправлена тень Сатурна на кольцах. Направление света и наклон колец теперь определяют форму тени в обе стороны. В просветах между кольцами свет попадает на планету.
+- Архив для Windows включает русскую и английскую версии лицензии сообщества.
+- Removed the experimental Models tab and PNG pack loader from 0.9.16. Ships and structures use built-in art with automatic hull connections. Saved blueprints and pack files remain on disk.
+- Saturn and its rings now cast shadows on each other according to the light direction and ring tilt. Sunlight reaches the planet through gaps in the rings.
+- The Windows archive includes the community license in English and Russian.
+
 ## 0.9.16 · 23 декабря 2026 · Экспериментальная ветка / Experimental branch
 
 - В главном меню откройте «Настройки → Модели», чтобы создать или подключить набор PNG. Можно сравнить оригинал с двумя командными расцветками и проверить стыки обшивки до применения.
