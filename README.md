@@ -2,6 +2,10 @@
 
 **English** · [Русский](README.ru.md)
 
+[Community License 1.0](LICENSE.md) · [Лицензия на русском](LICENSE.ru.md)
+
+Free noncommercial mods and credited unofficial versions are welcome. Gameplay videos and streams may be monetized. Selling the game or listing builds in stores requires written permission. See section 6 before contributing.
+
 Design ships one block at a time, build an economy around asteroid fields, and command your fleet in real time. Face the AI, challenge friends or team up against bots in matches with up to 10 players.
 
 **[Download for Windows x64](https://github.com/frogorata/space-fleet-rts/releases/latest/download/SpaceFleetRTS-Windows-x64.zip)** · [All releases](https://github.com/frogorata/space-fleet-rts/releases) · [Multiplayer guide](docs/MULTIPLAYER.en.md)
