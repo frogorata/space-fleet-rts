@@ -2,6 +2,10 @@
 
 **English** · [Русский](README.ru.md)
 
+[Community License 1.0](LICENSE.md) · [Лицензия на русском](LICENSE.ru.md)
+
+Free noncommercial mods and credited unofficial versions are welcome. Gameplay videos and streams may be monetized. Selling the game or listing builds in stores requires written permission. See section 6 before contributing.
+
 **Experimental source · [test](https://github.com/frogorata/space-fleet-rts/tree/test) · 0.9.16**
 
 The Windows download below is the stable release. To try the latest code, see [Build and contribute](CONTRIBUTING.md). Artists can start with the [PNG model guide](docs/MODELS.en.md).

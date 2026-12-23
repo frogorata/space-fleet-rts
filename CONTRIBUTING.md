@@ -19,6 +19,8 @@ $env:APPDATA = Join-Path $PWD 'TestResults\playtest'
 
 ## Propose a change
 
+Read [section 6 of the Community License](LICENSE.md#6-contributions-to-the-official-project). You keep ownership of your work. Confirm in the pull request that you have the necessary rights and agree to the use of accepted contributions in future commercial versions. Maintainers should record that consent from each rights holder before merging.
+
 - Open an [issue](https://github.com/frogorata/space-fleet-rts/issues) for a suggestion or bug. Include the version, map, steps, expected result and actual result. Add a screenshot for visual issues.
 - [Fork the repository](https://github.com/frogorata/space-fleet-rts/fork) and uncheck **Copy the main branch only** to include `test`. In your fork, create a branch such as `art/new-cockpit` from `test`.
 - Commit your changes and push to your fork. Go to [Pull requests](https://github.com/frogorata/space-fleet-rts/pulls) and select **New pull request → compare across forks**. Choose `frogorata/space-fleet-rts` and **base: test** on the left. Choose your fork and **compare: art/new-cockpit** on the right. Check the file list.
