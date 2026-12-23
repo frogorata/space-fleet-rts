@@ -10,7 +10,7 @@ public static class ModuleCatalog
     public const int MaxModules = 56;
     public static readonly Color Blue = new("2875dc");
     public static readonly Color Red = new("df5364");
-    public static Color Ink => new(VisualStyle.Dark ? "dfe8f5" : "20324c");
+    public static Color Ink => new("dfe8f5");
     private static readonly Dictionary<ModuleKind, ModuleDefinition> Definitions = new();
     private static readonly Color[] SideColors =
     {

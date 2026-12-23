@@ -29,7 +29,8 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     public bool NeedsRepair => Alive && (Modules.Count < Design.Modules.Count || Hp < InitialHp - .05f);
     public float DesignRadius { get; private set; }
     private readonly Queue<ShipCommand> _orders = new();
-    private Vector2 _patrolOrigin;
+    private Vector2[] _patrol = Array.Empty<Vector2>();
+    private int _patrolIndex;
     private float? _arrivalFacing;
     public int PendingOrderCount => _orders.Count;
     public IEnumerable<Vector2> QueuedDestinations => _orders.Select(o => o.Destination);
@@ -42,6 +43,11 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         if (Order is not (OrderKind.Idle or OrderKind.Hold))
             commands = commands.Prepend(new ShipCommand(Order,Destination,AttackTarget));
         else if (_orders.Count == 0) return Array.Empty<RouteMarker>();
+        if (Order == OrderKind.Patrol && _orders.Count == 0)
+        {
+            for (int step=1;step<_patrol.Length;step++)
+                commands = commands.Append(new ShipCommand(OrderKind.Patrol,_patrol[(_patrolIndex+step)%_patrol.Length]));
+        }
         if (_resupplying) commands = commands.Prepend(new ShipCommand(OrderKind.Move,_supplyPoint));
         return commands.Select(command =>
         {
@@ -263,19 +269,26 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
         }
         StartOrder(kind,destination,target,playerAttack,!append);
     }
+    internal void Patrol(Vector2[] route)
+    {
+        StartOrder(OrderKind.Patrol,route[0],null,false,true);
+        _patrol = route;
+        _patrol[0] = Destination;
+    }
     // Moving between work sites must preserve waypoints queued after the job.
     internal void ApproachSite(Vector2 destination) => StartOrder(OrderKind.Move,destination,null,false,false);
 
     private void StartOrder(OrderKind kind,Vector2 destination,ICombatTarget? target,bool playerAttack,bool replace)
     {
         var resolved = _game.World.NavigablePosition(destination, Radius + 5);
-        if (!playerAttack && replace && _orders.Count == 0 && kind == Order && resolved.DistanceTo(Destination) < 20 && ReferenceEquals(target,AttackTarget)) return;
+        if (kind != OrderKind.Patrol && !playerAttack && replace && _orders.Count == 0 && kind == Order && resolved.DistanceTo(Destination) < 20 && ReferenceEquals(target,AttackTarget)) return;
         if (replace) _orders.Clear();
         _playerAttack = playerAttack;
         _routeRetry = 0;
         _resupplying = false;
         _arrivalFacing = null;
-        if (kind == OrderKind.Patrol) _patrolOrigin = Position;
+        _patrolIndex = 0;
+        _patrol = kind == OrderKind.Patrol ? new[] { resolved,Position } : Array.Empty<Vector2>();
         _detourTime = 0; _progressClock = 2; _progressAnchor = Position;
         Order = kind; Destination = resolved; AttackTarget = target; AutoTarget = null; _route.Clear(); _routeGoal = new(-10000,-10000);
     }
@@ -617,9 +630,11 @@ public partial class ShipController : CharacterBody2D, ICombatTarget
     private void ReachDestination()
     {
         if (Order == OrderKind.Repair) return;
-        if (Order == OrderKind.Patrol)
+        if (Order == OrderKind.Patrol && _orders.Count == 0 && _patrol.Length > 1)
         {
-            (Destination,_patrolOrigin) = (_patrolOrigin,Destination);
+            _patrolIndex = (_patrolIndex+1)%_patrol.Length;
+            Destination = _patrol[_patrolIndex];
+            _progressAnchor = Position; _progressClock = 2;
             _route.Clear(); _routeRetry = 0; _detourTime = 0;
             return;
         }

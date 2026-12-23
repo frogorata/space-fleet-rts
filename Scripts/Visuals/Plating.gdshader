@@ -37,6 +37,7 @@ void fragment() {
     // Only plate draws carry the marker byte. Text, glows and bars use regular tint.
     bool module_sheet = abs(TEXTURE_PIXEL_SIZE.x*512.0-1.0)<0.001;
     bool atlas = module_sheet || abs(TEXTURE_PIXEL_SIZE.x*1056.0-1.0)<0.001;
+    float footprint = length(fwidth(UV)/TEXTURE_PIXEL_SIZE);
     // On scorched tiles blue contains the local direction and dimensions.
     bool scorched = module_sheet && (paint.a==250.0 || paint.a==251.0);
     bool remnant = module_sheet && (paint.a==252.0 || paint.a==253.0);
@@ -78,6 +79,8 @@ void fragment() {
             float crossbar = mod(grid.x+(panel>0.5 ? grid.y : -grid.y),span);
             bool rib = grid.x<2.0 || grid.y<2.0 || crossbar<2.0;
             vec3 steel = vec3(0.25,0.36,0.47);
+            // Keep the breach readable when a ship cell spans just a few screen pixels.
+            float distant = building ? 0.0 : smoothstep(1.25,3.8,footprint);
             vec3 frame = rib ? steel*(0.55+noise*0.65+panel*0.25) : vec3(0.034,0.056,0.091);
             if (grid.x==0.0 && grid.y==0.0) frame=vec3(0.7,0.77,0.8);
             if (grid.x==3.0 && grid.y>2.0 && panel<0.7) frame=vec3(0.62,0.24,0.09);
@@ -89,17 +92,25 @@ void fragment() {
             if (building && panel<0.22 && crossbar<3.0 && grid.x>5.0)
                 frame = mix(vec3(0.25,0.13,0.08),vec3(1.0,0.39,0.04),heat);
             col = mix(col*0.6,frame,smoothstep(0.11,0.48,loss));
+            float edge = -1.0;
             if (remnant) {
                 // Leave torn spars opposite the final strike, within the original silhouette.
                 float angle = floor(paint.b/16.0)*0.39269908;
-                float front = dot(p/half_size,vec2(cos(angle),sin(angle)));
-                float tear = front + rough + 0.32*(grain(floor(p/3.0))-0.5);
+                edge = dot(p/half_size,vec2(cos(angle),sin(angle)));
+                float tear = edge + rough + 0.32*(grain(floor(p/3.0))-0.5);
                 vec2 rim = half_size-abs(p);
                 bool girder = rib || min(rim.x,rim.y)<1.9;
                 if (tear>0.23 || (!girder && tear>-0.56)) discard;
                 col = girder ? frame*0.8 : plate.rgb*vec3(0.32,0.25,0.22);
                 if (min(rim.x,rim.y)<1.9) col=steel*(0.6+noise*0.7);
                 if (tear>0.01 && noise>0.59) col=vec3(0.86,0.31,0.09);
+            }
+            if (distant>0.0 && !wreck) {
+                vec3 beam = mix(vec3(0.07,0.13,0.22),vec3(0.29,0.53,0.67),step(0.5,grid.x)*step(grid.x,2.0));
+                if (remnant) {
+                    if (edge>-0.13) beam=vec3(0.92,0.38,0.10);
+                } else if (dist>-0.13) beam=mix(vec3(0.68,0.28,0.08),vec3(1.0,0.62,0.16),heat);
+                col=mix(col,beam,distant*0.8);
             }
             // Fracture the exposed lattice in fixed, contiguous chunks. Missing sections
             // widen with damage, never with time. Keep a few long girders across each hole.

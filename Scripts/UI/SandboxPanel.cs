@@ -53,7 +53,7 @@ internal partial class SandboxPanel : Control
         AddChild(_toggle);
         AddChild(_panel);
         _panel.Hide();
-        _panel.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","dce5f0",10,10));
+        UiKit.Frame(_panel,10);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         _panel.AddChild(scroll);
         var column = UiKit.Column(3);
@@ -91,7 +91,7 @@ internal partial class SandboxPanel : Control
             button.AddThemeColorOverride("font_hover_pressed_color",color);
             var pressed = new StyleBoxFlat { BgColor = new Color(color,.15f),BorderColor = color };
             pressed.SetBorderWidthAll(2);
-            pressed.SetCornerRadiusAll(7);
+            pressed.SetCornerRadiusAll(0);
             button.AddThemeStyleboxOverride("pressed",pressed);
             button.AddThemeStyleboxOverride("hover_pressed",pressed);
             _sides.Add(button);

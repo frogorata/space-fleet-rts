@@ -150,7 +150,8 @@ public partial class GameManager : Node
         if (!Network.InMatch && Rules.Positions != null) LocalTeam = (Team)Array.FindIndex(Rules.Positions,p => !p.Bot);
         Settings = new SettingsStore { Name = "Settings",StoragePath = serverArg != null ? "user://server-settings.cfg" : captureMode ? "user://test-capture-settings-v04.cfg" : testing ? (args.Contains("--feature-test") ? "user://test-feature-settings-v04.cfg" : "user://test-settings-v04.cfg") : "user://settings-v04.cfg" }; AddChild(Settings); Settings.LoadSettings();
         L.SetLanguage(testing || captureMode ? (args.Contains("--english") ? "en" : "ru") : Settings.Language);
-        VisualStyle.SetDark(Settings.DarkTheme);
+        ModelPack.Activate(serverArg==null ? Settings.ModelPackName : "");
+        RenderingServer.SetDefaultClearColor(Colors.Black);
         Difficulty = Rules.Strategic ? Rules.Difficulty : Settings.GetDifficulty(levelId);
         if (serverArg == null && (!testing || args.Contains("--window-test")) && !captureMode && !_windowInitialized) { Settings.ApplyWindow(); _windowInitialized = true; }
         Audio = new AudioService { Name = "AudioService" }; AddChild(Audio); Audio.Initialize(this,serverArg != null);
@@ -191,7 +192,7 @@ public partial class GameManager : Node
             MatchMode.Sandbox => L.T("F2 — панель песочницы. ЛКМ по кораблю — взять управление."),
             _ => L.F("Захватите точки, постройте флот и уничтожьте красную базу. {0} — управление.",Settings.Keys.Label(ShortcutId.Help))
         },9);
-        MainMenuOpen = _forceMainMenu || !IsDesignerTrial && !testing && !captureMode && !_enterMatch && !args.Contains("--play") && !args.Contains("--start-paused");
+        MainMenuOpen = _forceMainMenu || (captureMode && args.Contains("--menu-preview")) || !IsDesignerTrial && !testing && !captureMode && !_enterMatch && !args.Contains("--play") && !args.Contains("--start-paused");
         if (trial!=null) StartTrial(trial);
         if (args.Contains("--trial-check")) HudChecks.VerifyTrial(this);
         if (serverArg != null)

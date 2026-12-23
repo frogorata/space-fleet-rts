@@ -41,7 +41,7 @@ public partial class ShipVisual : Node2D
         _cooling = false;
         if (Detail==0 || !_ship.Alive) return;
         var atlas=ModuleAtlas.Get(ModuleCatalog.ColorFor(_ship.Team));
-        bool damaged = Detail==2 && _ship.Modules.Exists(m => m.Skin.Marks != 0 || m.Scorch != 0);
+        bool damaged = _ship.Modules.Exists(m => m.Skin.Marks != 0 || m.Scorch != 0);
         _body.Material = damaged || _ship.HasFrames ? Plating.Material : null;
         if (_ship.HasFrames)
         {
@@ -61,7 +61,6 @@ public partial class ShipVisual : Node2D
                 _cooling |= m.Skin.Hot;
                 tint=m.Skin.ModuleTint(p,m.Scorch);
             }
-            else if (m.Scorch != 0) tint *= new Color(.65f,.56f,.5f);
             atlas.Body(_body,p.Kind,m.Offset,ModuleCatalog.CellSize,p.Rotation,tint,m.HullMask,Detail==2,p.Mirrored);
         }
     }

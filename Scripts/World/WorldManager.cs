@@ -63,7 +63,7 @@ public partial class WorldManager : Node2D
                 Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://Scripts/Visuals/SectorGrid.gdshader") }
             };
             grid.Draw += () => grid.DrawRect(new Rect2(Vector2.Zero,MapSize),
-                VisualStyle.Dark ? new Color("1a273b") : new Color("dce5f0"));
+                new Color("1a273b"));
             AddChild(grid);
             MoveChild(grid,0);
         }
@@ -383,7 +383,7 @@ public partial class WorldManager : Node2D
     }
     private void DrawFrontier(Node2D edge)
     {
-        var color = VisualStyle.Dark ? new Color("81c7ec",.82f) : new Color("305c88",.88f);
+        var color = new Color("81c7ec",.82f);
         // Negative widths stay one screen pixel across the entire zoom range.
         edge.DrawRect(new Rect2(Vector2.Zero,MapSize),color,false,-1);
         for (int i=0;i<4;i++)
@@ -406,17 +406,8 @@ public partial class WorldManager : Node2D
         // Cover half a viewport beyond every edge at the widest strategic zoom.
         var margin=GetViewportRect().Size/(2*.065f);
         var bounds = new Rect2(-margin,MapSize+margin*2);
-        if (VisualStyle.Dark)
-        {
-            DrawRect(bounds,new Color("040811"));
-            DrawRect(new Rect2(Vector2.Zero,MapSize),Colors.Black);
-        }
-        else
-        {
-            DrawTextureRect(VisualStyle.Background,bounds,false);
-            VisualStyle.Glow(this,MapSize * new Vector2(.25f,.3f),MapSize.Y * .5f,new Color("b2d7fc"),.12f);
-            VisualStyle.Glow(this,MapSize * new Vector2(.8f,.75f),MapSize.Y * .4f,VisualStyle.Violet,.07f);
-        }
+        DrawRect(bounds,new Color("040811"));
+        DrawRect(new Rect2(Vector2.Zero,MapSize),Colors.Black);
         var font = ThemeDB.FallbackFont;
         for (int x = 0; x < Mathf.CeilToInt(MapSize.X / 1000); x++)
         {

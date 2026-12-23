@@ -15,7 +15,7 @@ public partial class DesignerGrid : Control
         {
             _blueprint=value;
             _undo.Clear(); _redo.Clear(); EndStroke();
-            _origin=Vector2.Zero; Cell=36;
+            _origin=Vector2.Zero; Cell=BaseCell;
             Hover(Outside);
         }
     }
@@ -34,11 +34,11 @@ public partial class DesignerGrid : Control
     {
         ClipContents=true;
         TextureFilter=TextureFilterEnum.Nearest;
-        CustomMinimumSize = new Vector2(396,396); MouseDefaultCursorShape = CursorShape.Cross; FocusMode = FocusModeEnum.Click;
+        CustomMinimumSize = new Vector2(Extent,Extent); MouseDefaultCursorShape = CursorShape.Cross; FocusMode = FocusModeEnum.Click;
         _info = UiKit.Label("",13);
         _info.Name = "PartInfo";
         _info.MouseFilter = MouseFilterEnum.Ignore;
-        _info.AddThemeStyleboxOverride("normal",UiKit.Box("ffffff","99b9e8",6,8));
+        _info.AddThemeStyleboxOverride("normal",UiKit.Box("081a29","388499",8));
         AddChild(_info); _info.Hide();
         _delay = new Timer { OneShot=true, WaitTime=1.5, IgnoreTimeScale=true, ProcessMode=ProcessModeEnum.Always };
         AddChild(_delay);
@@ -68,7 +68,7 @@ public partial class DesignerGrid : Control
         var corner = _origin + (Vector2)(_inspect.Cell + Vector2I.One*5)*Cell;
         float y = corner.Y - _info.Size.Y - 6;
         if (y < 0) y = corner.Y + _inspect.Size.Y * Cell + 6;
-        _info.Position = new Vector2(Mathf.Clamp(corner.X,0,396-_info.Size.X),Mathf.Clamp(y,0,396-_info.Size.Y));
+        _info.Position = new Vector2(Mathf.Clamp(corner.X,0,Extent-_info.Size.X),Mathf.Clamp(y,0,Extent-_info.Size.Y));
         _info.Show();
     }
     private ModulePlacement? At(Vector2I cell) => Blueprint.Modules.FirstOrDefault(m => m.Bounds.HasPoint(cell));
@@ -139,15 +139,17 @@ public partial class DesignerGrid : Control
         EndStroke();
         Hover(Outside);
     }
-    private int Cell=36;
+    internal const int BaseCell=44, Extent=BaseCell*11;
+    internal static Vector2 GridCenter=>Vector2.One*(Extent/2);
+    private int Cell=BaseCell;
     private Vector2 _origin;
     private Vector2I CellAt(Vector2 p) => (Vector2I)((p-_origin)/Cell).Floor()-Vector2I.One*5;
     private void Zoom(Vector2 cursor,int change)
     {
-        int next=Mathf.Clamp(Cell+change,36,84);
+        int next=Mathf.Clamp(Cell+change,BaseCell,92);
         var origin=cursor-(cursor-_origin)*next/Cell;
         Cell=next;
-        _origin=origin.Clamp(Vector2.One*(396-11*Cell),Vector2.Zero).Round();
+        _origin=origin.Clamp(Vector2.One*(Extent-11*Cell),Vector2.Zero).Round();
         Hover(CellAt(cursor));
     }
     private readonly List<List<ModulePlacement>> _undo=new(), _redo=new();
@@ -291,17 +293,29 @@ public partial class DesignerGrid : Control
     public override void _Draw()
     {
         bool preview=_layer==Layer.Preview;
-        DrawRect(new Rect2(0,0,396,396),preview ? new Color("060b15") : VisualStyle.Surface("f5f8fc"));
+        DrawRect(new Rect2(0,0,Extent,Extent),preview ? new Color("060b15") : new Color("04101b"));
         if (!preview)
         {
             for(int i=0;i<=11;i++)
             {
-                var c=VisualStyle.Surface("dce5f0");
+                var c=new Color("153449");
                 DrawLine(_origin+new Vector2(i*Cell,0),_origin+new Vector2(i*Cell,11*Cell),c);
                 DrawLine(_origin+new Vector2(0,i*Cell),_origin+new Vector2(11*Cell,i*Cell),c);
             }
-            DrawLine(_origin+new Vector2(5.5f*Cell,0),_origin+new Vector2(5.5f*Cell,11*Cell),new Color("cedced"));
-            DrawLine(_origin+new Vector2(0,5.5f*Cell),_origin+new Vector2(11*Cell,5.5f*Cell),Symmetry ? VisualStyle.Cyan : new Color("cedced"),Symmetry ? 2 : 1);
+            DrawLine(_origin+new Vector2(5.5f*Cell,0),_origin+new Vector2(5.5f*Cell,11*Cell),new Color("326177"));
+            DrawLine(_origin+new Vector2(0,5.5f*Cell),_origin+new Vector2(11*Cell,5.5f*Cell),Symmetry ? VisualStyle.Cyan : new Color("326177"),Symmetry ? 2 : 1);
+        }
+        if (!preview)
+        {
+            for (int x=1;x<11;x++)
+            for (int y=1;y<11;y++)
+                DrawRect(new Rect2(_origin+new Vector2(x*Cell-1,y*Cell-1),Vector2.One*3),new Color("315369"));
+            for (int i=0;i<4;i++)
+            {
+                bool left=i%2==0,top=i<2;
+                DrawRect(new Rect2(left?0:Extent-19,top?0:Extent-3,19,3),UiKit.Mint);
+                DrawRect(new Rect2(left?0:Extent-3,top?0:Extent-19,3,19),UiKit.Mint);
+            }
         }
         var atlas=ModuleAtlas.Get(ModuleCatalog.Blue);
         var parts=Blueprint.Modules;
@@ -310,9 +324,9 @@ public partial class DesignerGrid : Control
         if (preview && parts.Count>0)
         {
             var bounds=parts.Select(m=>m.Bounds).Aggregate((a,b)=>a.Merge(b));
-            scale=Mathf.Min(80,352/Mathf.Max(bounds.Size.X,bounds.Size.Y));
+            scale=Mathf.Min(90,(Extent-BaseCell)/Mathf.Max(bounds.Size.X,bounds.Size.Y));
         }
-        Vector2 Center(ModulePlacement p) => preview ? Vector2.One*198+(p.Center-pivot)*scale : _origin+(p.Center+Vector2.One*5.5f)*Cell;
+        Vector2 Center(ModulePlacement p) => preview ? GridCenter+(p.Center-pivot)*scale : _origin+(p.Center+Vector2.One*5.5f)*Cell;
         foreach(var m in parts)
             atlas.Body(this,m.Kind,Center(m),scale,m.Rotation,Colors.White,ModulePainter.Join(m,parts),mirrored:m.Mirrored);
         foreach(var m in parts)
@@ -331,7 +345,7 @@ public partial class DesignerGrid : Control
         void Outline(ModulePlacement part)
         {
             var rect = new Rect2(_origin+((Vector2)part.Cell + Vector2.One*5)*Cell,(Vector2)part.Size*Cell)
-                .Intersection(new Rect2(0,0,396,396));
+                .Intersection(new Rect2(0,0,Extent,Extent));
             if ((existing == null || replace) && part.Inside)
                 atlas.Preview(this,part.Kind,Center(part),Cell,part.Rotation,new Color(1,1,1,.6f),part.Mirrored);
             DrawRect(rect,new Color(color,.15f)); DrawRect(rect,color,false,2);

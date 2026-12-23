@@ -1,5 +1,32 @@
 # История версий
 
+## 0.9.16 · 23 декабря 2026 · Экспериментальная ветка / Experimental branch
+
+- В главном меню откройте «Настройки → Модели», чтобы создать или подключить набор PNG. Можно сравнить оригинал с двумя командными расцветками и проверить стыки обшивки до применения.
+- Первый формат включает 69 шаблонов, палитру команд и необязательные изображения для дальнего вида. Моды меняют только внешний вид. Параметры оружия, размеры блоков и физика прежние.
+- Open Settings → Models from the main menu to create or load a PNG pack. Compare the original with two team colors and inspect hull connections before applying.
+- Format 1 includes 69 templates, a team palette and optional distant views. Visual mods leave weapon stats, module footprints and physics unchanged.
+
+## 0.9.15 · 23 декабря 2026 · Экспериментальная ветка / Experimental branch
+
+- «Патруль» позволяет выбрать от 2 до 16 точек на карте и мини-карте. Первый и последний клики задают концы маршрута, Shift+ЛКМ добавляет промежуточные точки. Корабли возвращаются к первой точке и повторяют маршрут.
+- Обновлены пиксельные модели штабов, станций, шахт и турелей. Шахты показывают процесс добычи. Ствол артиллерийской турели возвращается после выстрела за 0,42 с вместо 0,16 с. Перезарядка прежняя.
+- При отдалении на повреждённых модулях сохраняются следы попаданий и обгоревшие края каркаса.
+- Шахта T1 стоит 180 сплава. Улучшения добычи T2 и T3 стоят 380 и 1450 соответственно. Доход и цены защитных улучшений сохранены.
+- Patrol now loops through 2–16 points on the map or minimap. Left-click the first and last points and Shift-click to add intermediate waypoints.
+- Updated headquarters, station, mine and turret sprites. Mines show extraction in motion. Artillery turret recoil now lasts 0.42 s instead of 0.16 s, with the same reload time.
+- Impact scars and burned frame edges remain visible at lower zoom levels.
+- T1 mines cost 180 alloy. T2 and T3 production upgrades cost 380 and 1,450 respectively. Income and defensive upgrade costs are unchanged.
+
+## 0.9.14 · 22 декабря 2026 · Экспериментальная ветка / Experimental branch
+
+- Конструктор получил увеличенную сетку 11×11, фильтры модулей, отдельную колонку цен и шкалы клеток и бюджета. Описание выбранной детали остаётся на экране при прокрутке.
+- В меню, настройках, истории матчей, лобби и интерфейсе боя используется единое тёмное оформление с бирюзовой подсветкой. Старые настройки светлой темы игнорируются.
+- «Новая игра» зарезервирована для сюжетной кампании и пока недоступна. Для игры с ИИ выберите «Сражение», для игры с друзьями — «Мультиплеер». Отдельная кнопка кооператива убрана.
+- The designer has a larger 11×11 grid, module filters, a price column and meters for cells and budget. Selected part details stay visible while scrolling.
+- Menus, settings, match history, lobbies and the in-game interface share a dark palette with turquoise highlights. Older light theme preferences are ignored.
+- New game is reserved for the upcoming campaign. Use Skirmish for AI matches and Multiplayer to play with friends. The separate Co-op button was removed.
+
 ## 0.9.13 · 22 декабря 2026 · Экспериментальная ветка / Experimental branch
 
 - Главное меню получило пиксельную планету с рассветом, движущейся пылью и вихрем. При запуске меняются палитра и рельеф. Слева подсвечивается выбранный раздел, справа открываются режимы, история матчей и настройки.

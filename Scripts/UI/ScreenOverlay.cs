@@ -142,12 +142,14 @@ public partial class ScreenOverlay : Control
             var from = collecting ? tail.End : canvas * ship.Position;
             int index = collecting ? tail.Number : 0;
             var markers = ship.RouteMarkers();
+            Vector2? loopStart = null;
             // The approach point belongs to the job. Only show subsequent player waypoints.
             if (collecting && ship.Order == OrderKind.Move) markers = markers.Skip(1);
             foreach (var marker in markers)
             {
                 var to = Game.World.GetCanvasTransform() * marker.Position;
-                var color = marker.Attack ? ModuleCatalog.Red : ModuleCatalog.Blue;
+                if (ship.Order==OrderKind.Patrol && ship.PendingOrderCount==0) loopStart ??= to;
+                var color = marker.Attack ? ModuleCatalog.Red : loopStart.HasValue ? UiKit.Mint : ModuleCatalog.Blue;
                 DrawDashedLine(from,to,new Color(color,marker.Attack ? .65f : .35f),1.2f,8);
                 index++;
                 if (marker.Attack && markedTargets.Add(marker.Position))
@@ -170,6 +172,8 @@ public partial class ScreenOverlay : Control
                 }
                 from = to;
             }
+            if (loopStart is { } first && index>2 && from.DistanceTo(first)>1)
+                DrawDashedLine(from,first,new Color(UiKit.Mint,.35f),1.2f,8);
         }
         if (input.BuildYardMode)
         {
@@ -196,6 +200,24 @@ public partial class ScreenOverlay : Control
             DrawArc(at,8 + progress * 15,0,Mathf.Tau,32,new Color(ModuleCatalog.Blue,1 - progress),2,true);
             DrawLine(at - Vector2.Right * 5,at + Vector2.Right * 5,ModuleCatalog.Blue,1,true);
             DrawLine(at - Vector2.Down * 5,at + Vector2.Down * 5,ModuleCatalog.Blue,1,true);
+        }
+        if (input.PatrolMode && input.PatrolPoints.Count > 0)
+        {
+            var transform = Game.World.GetCanvasTransform();
+            var cursor = GetLocalMousePosition();
+            var first = transform * input.PatrolPoints[0];
+            var previous = first;
+            for (int i=0;i<input.PatrolPoints.Count;i++)
+            {
+                var point = transform * input.PatrolPoints[i];
+                if (i>0) DrawDashedLine(previous,point,UiKit.Mint,2,7);
+                DrawCircle(point,6,UiKit.Mint);
+                DrawString(ThemeDB.FallbackFont,point+new Vector2(9,-8),(i+1).ToString(),HorizontalAlignment.Left,-1,15,UiKit.Mint);
+                previous = point;
+            }
+            if (previous.DistanceTo(cursor)>1) DrawDashedLine(previous,cursor,UiKit.Mint,1.5f,7);
+            if (input.PatrolPoints.Count>1 && first.DistanceTo(cursor)>1)
+                DrawDashedLine(cursor,first,new Color(UiKit.Mint,.45f),1,6);
         }
         if (input.AttackMode || input.RallyMode || input.PatrolMode || input.DismantleMode)
         {

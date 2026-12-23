@@ -192,9 +192,17 @@ public partial class Installation : Node2D, ICombatTarget
         QueueRedraw();
     }
 
+    private int _extractionFrame = -1;
     public override void _PhysicsProcess(double delta)
     {
-        if (System.Game.Finished || System.Game.Network.IsClient) return;
+        if (System.Game.Finished) return;
+        if (Kind==InstallationKind.Mine)
+        {
+            int frame = Alive && Team!=Team.Neutral && System.Game.Camera.Zoom.X>=.42f
+                ? ((int)(System.Game.Elapsed * (Upgrade==InstallationUpgrade.MineOutput3 ? 9 : 6))+Serial)%3 : -1;
+            if (frame!=_extractionFrame) { _extractionFrame=frame; QueueRedraw(); }
+        }
+        if (System.Game.Network.IsClient) return;
         if (Countdown >= 0)
         {
             Countdown -= (float)delta;
@@ -385,8 +393,9 @@ public partial class Installation : Node2D, ICombatTarget
         {
             var color = Team == Team.Neutral ? VisualStyle.Amber : ModuleCatalog.ColorFor(Team);
             float kick=HasGun && _cooldown>0 && System.Game.Camera.Zoom.X>=.48f
-                ? ProjectileArt.Recoil(Weapon.Reload-_cooldown,Weapon.Range>=1300 ? 6 : 3) : 0;
-            StationPainter.Building(this,Kind,Upgrade,color,TurretAngle,ShieldCapacity > 0 ? Shield / ShieldCapacity : 0,kick);
+                ? ProjectileArt.Recoil(Weapon.Reload-_cooldown,Weapon.Range>=1300 ? 6 : 3,
+                    Upgrade is InstallationUpgrade.Artillery or InstallationUpgrade.Artillery2 ? .42f : .16f) : 0;
+            StationPainter.Building(this,Kind,Upgrade,color,TurretAngle,ShieldCapacity > 0 ? Shield / ShieldCapacity : 0,kick,_extractionFrame);
             DrawString(ThemeDB.FallbackFont,new Vector2(-120,-68),(Team == Team.Neutral ? L.T("Страж") : Title).ToUpperInvariant(),HorizontalAlignment.Center,240,15,ModuleCatalog.Ink);
         }
         float barY = Yard == null ? 80 : Yard.LabelY+12;

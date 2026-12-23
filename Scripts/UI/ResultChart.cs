@@ -71,8 +71,8 @@ public partial class ResultChart : Control
             var tab = _tabs[i];
             if (i == metric)
             {
-                tab.AddThemeStyleboxOverride("normal",UiKit.Box("2875dc","2875dc",8,8));
-                tab.AddThemeColorOverride("font_color",Colors.White);
+                tab.AddThemeStyleboxOverride("normal",UiKit.Box("124453","54dcd9",8));
+                tab.AddThemeColorOverride("font_color",UiKit.Mint);
             }
             else
             {
@@ -106,7 +106,7 @@ public partial class ResultChart : Control
         if (plot.Size.X <= 0) return;
         var grid = new Color(UiKit.Muted,.23f);
         var ink = ModuleCatalog.Ink;
-        DrawRect(new Rect2(Vector2.Zero,Size),new Color(VisualStyle.Dark ? "0e1624" : "f4f8fe"));
+        DrawRect(new Rect2(Vector2.Zero,Size),new Color("0e1624"));
         void Text(float x,float y,string value,Color color,int width,HorizontalAlignment align = HorizontalAlignment.Left,int size=13) =>
             DrawString(ThemeDB.FallbackFont,new Vector2(x,y),value,align,width,size,color);
         float duration = Math.Max(.001f,_report.Final.Time);
@@ -139,7 +139,7 @@ public partial class ResultChart : Control
         foreach (int i in Enumerable.Range(0,_names.Length).OrderByDescending(i => current.Sides[i].Metric(_metric)))
         {
             var color = ModuleCatalog.ColorFor((Team)i);
-            if (VisualStyle.Dark) color = color.Lightened(.17f);
+            color = color.Lightened(.17f);
             var points = _report.History.Select(sample => At(sample,i)).ToArray();
             if (points.Length > 1) DrawPolyline(points,color,i == _local ? 3f : 2f,true);
             DrawCircle(At(current,i),4,color,true,-1,true);

@@ -8,9 +8,9 @@ internal static class ProjectileArt
     internal enum Sprite { Tracer, Shell, Siege, Plasma, Rocket, Flash }
     private const int W=32,H=16;
     private static ImageTexture? _atlas;
-    internal static float Recoil(float age,float distance)
+    internal static float Recoil(float age,float distance,float duration=.16f)
     {
-        float remaining=1-Mathf.Clamp(age/.16f,0,1);
+        float remaining=1-Mathf.Clamp(age/duration,0,1);
         return distance*remaining*remaining;
     }
     internal static void Release() { _atlas?.Dispose(); _atlas=null; }

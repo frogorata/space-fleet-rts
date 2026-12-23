@@ -27,7 +27,7 @@ internal sealed class ModuleAtlas
     private ModuleAtlas(Color color)
     {
         int count=0;
-        static int Masks(ModuleKind k) => ModuleCatalog.IsHull(k) || ModuleCatalog.IsArmor(k) ? 16 : 1;
+        static int Masks(ModuleKind k) => SpriteCatalog.Bodies[k].Grid==4 ? 16 : 1;
         int slots=ModuleCatalog.Kinds.Sum(k=>2*Masks(k)+(ModuleCatalog.Rotating(k)?1:0));
         int height=Slot*((slots+Columns-1)/Columns);
         var pixels=new byte[Stride*height*4];
@@ -44,13 +44,13 @@ internal sealed class ModuleAtlas
             {
                 var at=Next();
                 painter.Tile(k,at,mask,detail==1);
-                _tiles[(k,mask,detail==1)]=new Rect2(at,ModuleCatalog.Size(k)*16);
+                _tiles[(k,mask,detail==1)]=new Rect2(at,SpriteCatalog.Bodies[k].Size);
             }
             if (!ModuleCatalog.Rotating(k)) continue;
             var center=Next()+new Vector2I(24,24);
             int scale=ModuleCatalog.Size(k).X;
             painter.Head(k,center,scale);
-            var half=new Vector2I(12,12)*scale;
+            var half=SpriteCatalog.Heads[k].Size/2;
             _heads[k]=new Rect2(center-half,half*2);
         }
         using var img=Image.CreateFromData(Stride,height,false,Image.Format.Rgba8,pixels);

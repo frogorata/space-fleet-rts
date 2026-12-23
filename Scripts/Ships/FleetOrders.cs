@@ -23,7 +23,8 @@ public static class FleetOrders
             cursor += half * 2;
         }
     }
-    public static void Issue(IEnumerable<ShipController> fleet, OrderKind kind, Vector2 target, ICombatTarget? enemy = null,bool append = false,bool playerAttack = false)
+    public const int MaxPatrolPoints = 16;
+    public static void Issue(IEnumerable<ShipController> fleet, OrderKind kind, Vector2 target, ICombatTarget? enemy = null,bool append = false,bool playerAttack = false,Vector2[]? patrol = null)
     {
         var ships = fleet.Where(s => s.Alive).ToList();
         if (ships.Count == 0) return;
@@ -41,7 +42,16 @@ public static class FleetOrders
             ships.Remove(closest);
             var destination = kind is OrderKind.Hold or OrderKind.Idle ? closest.Position : closest.World.FleetSlot(target + offset,closest.Radius,reserved);
             reserved.Add((destination,closest.Radius));
-            closest.GiveOrder(kind,destination,enemy,append,playerAttack); slot++;
+            if (kind == OrderKind.Patrol && patrol != null)
+            {
+                var route = new Vector2[patrol.Length];
+                route[0] = destination;
+                for (int i=1;i<route.Length;i++)
+                    route[i] = closest.World.NavigablePosition(patrol[i]+offset,closest.Radius+5);
+                closest.Patrol(route);
+            }
+            else closest.GiveOrder(kind,destination,enemy,append,playerAttack);
+            slot++;
         }
     }
 }

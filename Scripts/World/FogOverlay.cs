@@ -57,6 +57,6 @@ public partial class FogOverlay : Node2D
     public override void _Draw()
     {
         if (_mask != null) DrawTextureRect(_mask,new Rect2(Vector2.Zero,Game.World.MapSize),false,
-            VisualStyle.Dark ? new Color("080d16") : new Color("98abc2"));
+            new Color("080d16"));
     }
 }

@@ -6,36 +6,21 @@ namespace SpaceFleet;
 
 public static class VisualStyle
 {
-    public static bool Dark { get; private set; }
-    public static Color Surface(string hex)
-    {
-        var color = new Color(hex);
-        if (!Dark) return color;
-        float light = (color.R + color.G + color.B) / 3;
-        if (light < .65f) return color;
-        var mapped = light > .97f ? new Color("131b28") : light > .91f ? new Color("192333") : light > .82f ? new Color("253247") : new Color("35465f");
-        mapped.A = color.A; return mapped;
-    }
-    public static void SetDark(bool dark)
-    {
-        if (Dark == dark) return;
-        Dark = dark; _background = null;
-        RenderingServer.SetDefaultClearColor(dark ? Colors.Black : new Color("f9fbfd"));
-    }
     public static readonly Color Cyan = new("53dfeb"), Amber = new("f2ba62"), Violet = new("9d8ce8"), Navy = new("233e60");
     private static readonly Dictionary<uint,Texture2D> Glows = new();
-    private static Texture2D? _background;
-    private static Texture2D? _knob;
-    public static Texture2D SliderKnob => _knob ??= new GradientTexture2D
+    private static Texture2D? _knob,_on,_off;
+    public static Texture2D SliderKnob => _knob ??= Handle(null);
+    public static Texture2D Switch(bool enabled) => enabled ? _on ??= Handle(true) : _off ??= Handle(false);
+    private static Texture2D Handle(bool? enabled)
     {
-        Width = 18,Height = 18,Fill = GradientTexture2D.FillEnum.Radial,FillFrom = new Vector2(.5f,.5f),FillTo = new Vector2(1,.5f),
-        Gradient = new Gradient { Offsets = new[] { 0f,.58f,.66f,.86f,1f },Colors = new[] { Colors.White,Colors.White,ModuleCatalog.Blue,ModuleCatalog.Blue,new Color(ModuleCatalog.Blue,0) } }
-    };
-    public static Texture2D Background => _background ??= new GradientTexture2D
-    {
-        Width = 256,Height = 256,FillFrom = Vector2.Zero,FillTo = Vector2.One,
-        Gradient = new Gradient { Offsets = new[] { 0f,.5f,1f },Colors = Dark ? new[] { new Color("080d15"),new Color("101925"),new Color("121321") } : new[] { new Color("edf7ff"),new Color("f9fbff"),new Color("f1eefb") } }
-    };
+        int w=enabled.HasValue ? 34 : 14;
+        using var img=Image.CreateEmpty(w,16,false,Image.Format.Rgba8);
+        var edge=enabled==false ? new Color("536779") : UiKit.Mint;
+        img.Fill(edge);
+        img.FillRect(new Rect2I(2,2,w-4,12),new Color("071523"));
+        img.FillRect(new Rect2I(enabled==true ? w-12 : 4,4,8,8),enabled==false ? UiKit.Muted : UiKit.Mint);
+        return ImageTexture.CreateFromImage(img);
+    }
     public static void Glow(CanvasItem canvas,Vector2 at,float radius,Color color,float opacity = .3f)
     {
         uint key = color.ToRgba32() >> 8;
@@ -59,6 +44,7 @@ public static class VisualStyle
     public static void ReleaseResources()
     {
         BattleArt.Release(); ProjectileArt.Release(); Plating.Release(); ModuleAtlas.Release(); StationPainter.Release(); BlueprintIcons.Release();
-        foreach (var texture in Glows.Values) texture.Dispose(); Glows.Clear(); _background?.Dispose(); _background = null; _knob?.Dispose(); _knob = null;
+        foreach (var texture in Glows.Values) texture.Dispose(); Glows.Clear(); _knob?.Dispose(); _knob = null;
+        _on?.Dispose(); _off?.Dispose(); _on=_off=null;
     }
 }

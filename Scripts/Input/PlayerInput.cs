@@ -16,6 +16,8 @@ public partial class PlayerInput : Node
     public bool FormationMode { get; private set; }
     public bool FormationDragging { get; private set; }
     public bool PatrolMode { get; private set; }
+    private readonly List<Vector2> _patrolPoints = new();
+    public IReadOnlyList<Vector2> PatrolPoints => _patrolPoints;
     public Vector2 FormationCenter { get; private set; }
     public float FormationFacing { get; private set; }
     private readonly List<Shipyard> _selectedYards = new();
@@ -174,6 +176,7 @@ public partial class PlayerInput : Node
     public void CancelMode()
     {
         _game.Sandbox?.Cancel();
+        _patrolPoints.Clear();
         AttackMode = RallyMode = BuildYardMode = Dragging = FormationMode = FormationDragging = PatrolMode = false;
         _placing = null;
         DismantleMode = false;
@@ -201,7 +204,22 @@ public partial class PlayerInput : Node
     {
         if (Selected.Count == 0) return;
         CancelMode(); PatrolMode = true;
-        _game.Hud.Notify(L.T("Укажите вторую точку патруля левой кнопкой."));
+        _game.Hud.Notify(L.T("Патруль · ЛКМ — первая точка. ПКМ или Esc — отмена."));
+    }
+    public void AddPatrolPoint(Vector2 world,bool extend)
+    {
+        if (!PatrolMode) return;
+        world = _game.World.ClampPosition(world,0);
+        if (_patrolPoints.Count > 0 && _patrolPoints[^1].DistanceTo(world) < 20) return;
+        _patrolPoints.Add(world);
+        if (_patrolPoints.Count == 1 || extend && _patrolPoints.Count < FleetOrders.MaxPatrolPoints)
+        {
+            _game.Hud.Notify(L.T("Патруль · Shift+ЛКМ — ещё точка. ЛКМ — последняя. ПКМ — отмена."));
+            return;
+        }
+        _game.Network.Patrol(Selected,_patrolPoints);
+        CancelMode();
+        _game.Hud.Notify(L.T("Патруль начат."));
     }
     public void SetAttackMode() { CancelMode(); AttackMode = true; _game.Hud.Notify(L.T("Укажите цель или точку атаки левой кнопкой. Esc — отмена.")); }
     public void SetRallyMode() { CancelMode(); RallyMode = true; _game.Hud.Notify(L.T("Укажите общую точку сбора выбранных верфей.")); }
@@ -435,8 +453,8 @@ public partial class PlayerInput : Node
             }
             if (PatrolMode)
             {
-                _game.Network.Order(Selected,OrderKind.Patrol,world);
-                CancelMode(); GetViewport().SetInputAsHandled(); return;
+                AddPatrolPoint(world,b.ShiftPressed);
+                GetViewport().SetInputAsHandled(); return;
             }
             if (_placing is { } kind)
             {
@@ -461,7 +479,7 @@ public partial class PlayerInput : Node
         }
         if (b.ButtonIndex == MouseButton.Right)
         {
-            if (_placing != null || DismantleMode || SalvageMode || AssistMode) CancelMode();
+            if (PatrolMode || _placing != null || DismantleMode || SalvageMode || AssistMode) CancelMode();
             else if ((SelectedBase!=null || _structures.Any(s=>s.HasGun)) &&
                 _game.World.TargetAt(_game.LocalTeam,world) is { } hostile)
                 _game.Network.TurretOrder(_structures,hostile,b.ShiftPressed,SelectedBase!=null);

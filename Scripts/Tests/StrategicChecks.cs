@@ -129,7 +129,7 @@ public partial class StrategicChecks : Node
             Engine.TimeScale = 6;
             Check(game.Economy.Resources(Team.Player) == playerFunds && game.Strategy.ConstructionPlan(Team.Enemy).Length == 1,
                 "both plans can coexist without reserving the deposit or charging resources");
-            await Advance(11);
+            await Advance(StrategicEconomy.Price(InstallationKind.Mine)/(float)builder.BuildPower+1);
             var mine = game.Strategy.Installations.Single();
             Check(mine.Team == Team.Player && !game.Strategy.Busy(competitor) && game.Economy.Resources(Team.Enemy) > enemyFunds,
                 "first builder to start displaces the other plan without charging the losing side");
@@ -141,7 +141,7 @@ public partial class StrategicChecks : Node
             Check(mine.UpgradeProgress is > 0 and < 1 && mine.Income == 8,"mine keeps the old output during the upgrade");
             await Wait(8,() => mine.Pending == null);
             Check(game.Economy.Income(Team.Player) == 23 && !mine.Improve(InstallationUpgrade.MineArmor),"mine upgrade paths are exclusive");
-            game.Economy.Refund(Team.Player,1200);
+            game.Economy.Refund(Team.Player,1450);
             Check(Finish(mine,InstallationUpgrade.MineOutput3) && mine.Income==28 && !mine.HasGun &&
                 Revert(mine) && mine.Income==18,"industrial mine upgrades and rolls back to the output branch");
             var enemy = game.World.SpawnShip(Team.Enemy,plans[1],mine.Position + Vector2.Right * 150);
@@ -689,9 +689,10 @@ public partial class StrategicChecks : Node
                     network.Formation(new[] { ship },target,-Mathf.Pi / 2);
                     await Wait(8,() => ship.Order == OrderKind.Move && ship.Destination.DistanceTo(target) < 90);
                     Check(ship.Destination.DistanceTo(target) < 90,"client formation command reaches the host");
-                    network.Order(new[] { ship },OrderKind.Patrol,ship.Position + Vector2.Up * 300);
+                    network.Patrol(new[] { ship },new[] { ship.Position+Vector2.Up*180,
+                        ship.Position+new Vector2(-190,-300),ship.Position+Vector2.Left*210 });
                     await Wait(8,() => ship.Order == OrderKind.Patrol);
-                    Check(ship.Order == OrderKind.Patrol,"client patrol is synchronized");
+                    Check(ship.Order == OrderKind.Patrol && ship.RouteMarkers().Count()==3,"client patrol loop is synchronized");
                     await Wait(8,() => network.Contacts.Any(c => c.Kind == TacticalEvent.Battle && c.Message == "Сетевой тест"));
                     Check(network.Contacts.Any(c => c.Message == "Сетевой тест"),"client receives team tactical alert");
                 }
@@ -845,6 +846,10 @@ public partial class StrategicChecks : Node
             GD.Print($"ALL {_passed} NETWORK CHECKS PASSED");
             game.QuitGame();
         }
-        catch (Exception ex) { GD.PushError(ex.ToString()); game.QuitGame(1); }
+        catch (Exception ex)
+        {
+            GD.PushError($"{game.Network.Status} ({game.Network.Connected}/{game.Network.RequiredPlayers}) {ex}");
+            game.QuitGame(1);
+        }
     }
 }

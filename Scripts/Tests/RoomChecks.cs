@@ -29,20 +29,6 @@ public partial class RoomChecks : Node
         {
             await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             var net = game.Network;
-            if (args.Contains("--room-test-quick"))
-            {
-                if (game.Rules.Mode==MatchMode.Attrition)
-                {
-                    Check(game.Rules.Fog && game.Rules.PositionCount==2 && game.AI.Enabled,
-                        "quick start enters a two-side match against the AI");
-                    game.QuitGame();
-                    return;
-                }
-                game.Menus.ShowMain();
-                ButtonNamed(game,L.T("Играть")).EmitSignal(Button.SignalName.Pressed);
-                ButtonNamed(game,L.T("Новая игра")).EmitSignal(Button.SignalName.Pressed);
-                return;
-            }
             if (args.Contains("--room-test-sandbox"))
             {
                 if (game.Sandbox == null)
@@ -116,13 +102,11 @@ public partial class RoomChecks : Node
                     "history and settings retain the navigation column");
                 game.Menus.HandleEscape();
                 ButtonNamed(game,L.T("Играть")).EmitSignal(Button.SignalName.Pressed);
-                ButtonNamed(game,L.T("Кооператив")).EmitSignal(Button.SignalName.Pressed);
-                ButtonNamed(game,L.T("Создать комнату")).EmitSignal(Button.SignalName.Pressed);
-                Check(net.LocalRoom && net.LobbyRules.Positions is [{ Group:0,Bot:false },{ Group:0,Bot:false },
-                    { Group:1,Bot:true },{ Group:1,Bot:true }],"co-op room starts with two allied humans against two bots");
-                game.Menus.HandleEscape();
-                game.Menus.HandleEscape();
-                Check(ButtonNamed(game,"Сюжетный режим · в разработке").Disabled,"campaign is marked as a future mode");
+                var campaign=ButtonNamed(game,L.T("Новая игра"));
+                Check(campaign.Disabled && campaign.GetChildren().OfType<Label>().Any(l=>l.Text==L.T("Сюжетный режим · в разработке")),
+                    "campaign is disabled with an in-development caption");
+                Check(!game.Menus.FindChildren("*","Button",true,false).OfType<Button>().Any(b=>b.Text=="Кооператив"),
+                    "only one multiplayer entry");
                 ButtonNamed(game,"Мультиплеер").EmitSignal(Button.SignalName.Pressed);
                 ButtonNamed(game,"Войти по коду").EmitSignal(Button.SignalName.Pressed);
                 var join = (ConfirmationDialog)game.Menus.FindChild("ConnectionDialog",true,false);

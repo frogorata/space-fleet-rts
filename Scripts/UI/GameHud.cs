@@ -53,7 +53,7 @@ public partial class GameHud : CanvasLayer
         _squads = squads; _battle.AddChild(squads); squads.Initialize(game);
         _alerts = new TacticalAlerts { Position = new Vector2(16,123),MouseFilter = Control.MouseFilterEnum.Ignore };
         _battle.AddChild(_alerts); _alerts.Initialize(game);
-        _notice = UiKit.Label("",14,ModuleCatalog.Blue);
+        _notice = UiKit.Label("",14,UiKit.Mint);
         _notice.Position = new Vector2(17,77); _notice.Size = new Vector2(700,42);
         _notice.AutowrapMode = TextServer.AutowrapMode.WordSmart; _battle.AddChild(_notice);
         if (game.Sandbox is { } sandbox)
@@ -85,13 +85,13 @@ public partial class GameHud : CanvasLayer
         _top = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore,
             OffsetLeft = 16,OffsetTop = 12 };
         _battle.AddChild(_top);
-        _top.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","dce5f0",8,8));
+        UiKit.Frame(_top,8);
         var row = UiKit.Row(9);
         row.MouseFilter = Control.MouseFilterEnum.Ignore; _top.AddChild(row);
         var menu = UiKit.Button(L.T("Меню"),() => _game.Menus.OpenMatchMenu());
         menu.TooltipText = L.T("Меню матча") + " [Esc]";
         row.AddChild(menu);
-        _resources = UiKit.Label("",18,ModuleCatalog.Blue); row.AddChild(_resources);
+        _resources = UiKit.Label("",18,UiKit.Mint); row.AddChild(_resources);
         _income = UiKit.Label("",12,UiKit.Muted); row.AddChild(_income);
         _territory = UiKit.Label("",14); row.AddChild(_territory);
         _fleet = UiKit.Label("",12,UiKit.Muted); row.AddChild(_fleet);
@@ -106,7 +106,7 @@ public partial class GameHud : CanvasLayer
         var tempo = UiKit.Row(4); row.AddChild(tempo);
         _slower = UiKit.Button("−",() => _game.ChangeSpeed(-1));
         _faster = UiKit.Button("+",() => _game.ChangeSpeed(1));
-        _speed = UiKit.Label("×1",15,ModuleCatalog.Blue);
+        _speed = UiKit.Label("×1",15,UiKit.Mint);
         _speed.HorizontalAlignment = HorizontalAlignment.Center;
         _speed.CustomMinimumSize = new Vector2(54,0);
         _pauseButton = UiKit.Button(L.T("Пауза"),_game.TogglePause);
@@ -123,7 +123,7 @@ public partial class GameHud : CanvasLayer
         _game.Settings.Keys.Track(help,() => help.Text = _game.Settings.Keys.Label(ShortcutId.Help));
         row.AddChild(help);
         _vote = new PanelContainer { OffsetLeft = 16,OffsetTop = 78,Visible = false };
-        _vote.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","2875dc",8,7));
+        _vote.AddThemeStyleboxOverride("panel",UiKit.Box("081a29","388499",7));
         _battle.AddChild(_vote);
         var voteRow = UiKit.Row(9); _vote.AddChild(voteRow);
         _voteText = UiKit.Label("",15); voteRow.AddChild(_voteText);
@@ -161,7 +161,7 @@ public partial class GameHud : CanvasLayer
     {
         _context = new PanelContainer { Name = "SelectionActions",AnchorLeft = 1,AnchorRight = 1,
             GrowHorizontal = Control.GrowDirection.Begin,OffsetTop = 75,OffsetRight = -16 };
-        _context.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","dce5f0",8,9));
+        UiKit.Frame(_context,9);
         _battle.AddChild(_context);
         var sidebar = UiKit.Column(6); _context.AddChild(sidebar);
         _contextTitle = UiKit.Label("",18);
@@ -198,7 +198,7 @@ public partial class GameHud : CanvasLayer
     private void BuildMap()
     {
         _mapCard = new PanelContainer { AnchorLeft = 1,AnchorRight = 1,AnchorTop = 1,AnchorBottom = 1,OffsetRight = -16,OffsetBottom = -14 };
-        _mapCard.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","dce5f0",8,6)); _battle.AddChild(_mapCard);
+        UiKit.Frame(_mapCard,6); _battle.AddChild(_mapCard);
         var mapColumn = UiKit.Column(3); _mapCard.AddChild(mapColumn);
         var mapHeading = UiKit.Row(4); mapColumn.AddChild(mapHeading);
         var home = UiKit.Button(L.T("База"),() =>
@@ -444,7 +444,7 @@ public partial class GameHud : CanvasLayer
         foreach (var design in designs)
         {
             var card = new PanelContainer { CustomMinimumSize = new Vector2(234,120),SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-            card.AddThemeStyleboxOverride("panel",UiKit.Box("f6f8fc",design.Id == current.Id ? "699fdb" : "dce5f0",8,8));
+            card.AddThemeStyleboxOverride("panel",UiKit.Box("0a1e2d",design.Id == current.Id ? "67f9ee" : "24506a",8));
             cards.AddChild(card);
             var column = UiKit.Column(4); card.AddChild(column);
             var heading = UiKit.Row(6); column.AddChild(heading);
@@ -479,13 +479,15 @@ public partial class GameHud : CanvasLayer
         Designer.Hide(); _modal.Hide(); _game.SetModal(false); _root.GetViewport().GuiReleaseFocus();
         back?.Invoke();
     }
-    private VBoxContainer Modal(string title, Vector2 size)
+    private VBoxContainer Modal(string? title, Vector2 size,bool pixel=false)
     {
         Designer.Hide(); UiKit.Clear(_modal); _modal.Show(); _game.SetModal(true); _game.InputController.CancelMode();
         var shade = new ColorRect { Color = new Color("20324c70") }; _modal.AddChild(shade); UiKit.Fill(shade);
         var center = new CenterContainer(); _modal.AddChild(center); UiKit.Fill(center);
-        var panel = new PanelContainer { CustomMinimumSize = size }; panel.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","d3deed",16,28)); center.AddChild(panel);
-        var column = UiKit.Column(16); panel.AddChild(column); column.AddChild(UiKit.Label(title,30)); return column;
+        var panel = new PanelContainer { CustomMinimumSize = size }; UiKit.Frame(panel,28); center.AddChild(panel);
+        var column = UiKit.Column(16); panel.AddChild(column);
+        if (title!=null) column.AddChild(pixel ? UiKit.Heading(title) : UiKit.Label(title,30));
+        return column;
     }
     internal void ConfirmSpeed(int index,bool pause)
     {
@@ -525,7 +527,7 @@ public partial class GameHud : CanvasLayer
     {
         if (_game.Finished) return;
         string K(ShortcutId id) => _game.Settings.Keys.Label(id);
-        var body = Modal(L.T("Командование флотом"),new Vector2(760,620));
+        var body = Modal(L.T("Командование флотом"),new Vector2(760,620),true);
         if (_game.Rules.Strategic)
         {
             string goal = _game.Rules.Mode == MatchMode.Sandbox
@@ -539,7 +541,7 @@ public partial class GameHud : CanvasLayer
                 L.F("\n\n{0} — тактическая пауза. На паузе можно перемещать камеру и отдавать приказы. {1} и {2} меняют скорость от ×0,25 до ×16. Esc — меню матча. В сети паузу и скорость подтверждают все игроки.",K(ShortcutId.Pause),K(ShortcutId.Slower),K(ShortcutId.Faster)) +
                 L.T("\n\nПри прямом приказе атаковать корабли остаются у цели даже без боезапаса. Для пополнения отправьте их к своей базе, верфи или ремонтной станции. При автоматическом выборе цели корабль может вернуться за боезапасом сам.") +
                 L.F("\n\nЛКМ или рамка — выделить. Двойной щелчок по кораблю выбирает видимые корабли того же проекта. ПКМ — приказ, Shift+ПКМ — добавить приказ. {0} и ЛКМ — атака в пути. {1} — удержание, {2} — стоп.",K(ShortcutId.Attack),K(ShortcutId.Hold),K(ShortcutId.Stop)) +
-                L.F("\n\nВыделите несколько кораблей, коротко удержите ЛКМ на свободном месте и потяните в сторону, куда должен смотреть строй. {0} включает эту команду сразу. {1}, затем ЛКМ — патруль между текущей позицией и указанной точкой.",K(ShortcutId.Formation),K(ShortcutId.Patrol)) +
+                L.F("\n\nВыделите несколько кораблей, коротко удержите ЛКМ на свободном месте и потяните в сторону, куда должен смотреть строй. {0} включает эту команду сразу. {1} — патруль. ЛКМ задайте первую и последнюю точки. Между ними добавляйте точки через Shift+ЛКМ. Корабли повторяют маршрут по кругу.",K(ShortcutId.Formation),K(ShortcutId.Patrol)) +
                 L.F("\n\nShift+1…9 — записать отряд, 1…9 — выбрать, дважды — приблизить камеру к отряду. {0} или средняя кнопка — камера, колесо — масштаб. Двойной щелчок по тревоге слева переносит камеру к событию.",_game.Settings.Keys.CameraKeys) +
                 L.F("\n\nНа базе можно заказать сборщиков. Боевые корабли выпускают верфи, которые строит сборщик. Сначала возведите T1, затем T2 и T3. На панели производства можно указать количество кораблей. ПКМ по карте с выбранной верфью задаёт точку сбора. {0} — конструктор. Без выделенного строителя {1} открывает верфь.",K(ShortcutId.Designer),K(ShortcutId.Build)) +
                 L.T("\n\nКнопка ∞ у чертежа повторяет его после обычной очереди на выбранных верфях этого уровня. Каждая верфь ждёт сплав на следующий корабль. Нажмите ∞ ещё раз для остановки. При смене уровня верфи повтор выключается. В конструкторе клавиша R поворачивает деталь или кисть.") +
@@ -567,15 +569,12 @@ public partial class GameHud : CanvasLayer
     public void ShowResult(bool victory)
     {
         if (_game.Network.Dedicated) return;
-        var body = Modal(victory ? L.T("Победа") : L.T("Поражение"),new Vector2(960,0));
+        var body = Modal(null,new Vector2(960,0));
         body.AddThemeConstantOverride("separation",10);
-        var title = body.GetChild<Label>(0);
-        body.RemoveChild(title);
+        var title = L.T(victory ? "Победа" : "Поражение");
         var header = UiKit.Row(18);
         body.AddChild(header);
-        header.AddChild(title);
-        title.AddThemeColorOverride("font_color",victory ? new Color(VisualStyle.Dark ? "56dfbb":"158066") : ModuleCatalog.Red);
-        title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        header.AddChild(UiKit.Heading(title,3,victory ? UiKit.Mint : ModuleCatalog.Red));
         header.AddChild(UiKit.Label($"{L.T(_game.Level.Title)}    /    {ResultChart.Clock(_game.Elapsed)}",16,UiKit.Muted));
         float score = _game.World.Bases.Where(b => _game.Rules.Allied(b.Team,_game.LocalTeam)).Sum(b => _game.Strategy.Score[(int)b.Team]);
         string reason = _game.Rules.Mode == MatchMode.Control ? L.F("Контроль сектора   ·   Ваша команда набрала {0:0} очков",score)

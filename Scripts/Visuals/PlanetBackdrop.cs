@@ -44,7 +44,7 @@ public partial class PlanetBackdrop : Node2D
 
     public override void _Draw()
     {
-        float opacity = VisualStyle.Dark ? (_gasGiant ? .36f : .51f) : (_gasGiant ? .32f : .41f);
+        float opacity = _gasGiant ? .36f : .51f;
         DrawTexture(_texture,-_texture.GetSize()/2,new Color(1,1,1,opacity));
     }
 

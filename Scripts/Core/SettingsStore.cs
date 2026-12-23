@@ -8,6 +8,7 @@ public partial class SettingsStore : Node
 {
     public GameBindings Keys { get; } = new();
     public string Language { get; set; } = "en";
+    public string ModelPackName { get; set; } = "";
     public string StoragePath { get; set; } = "user://settings-v04.cfg";
     public float MasterVolume { get; set; } = .8f;
     public float MusicVolume { get; set; } = .3f;
@@ -17,7 +18,6 @@ public partial class SettingsStore : Node
     public int EffectsQuality { get; set; } = 1;
     public static readonly int[] FrameLimits = { -1,30,45,60,75,90,100,120,0 };
     public int FrameLimit { get; private set; } = -1;
-    public bool DarkTheme { get; set; }
     public float HudScale { get; set; } = .85f;
     public bool CompactHud { get; set; } = true;
     public bool WarnFastSpeed { get; set; } = true;
@@ -32,6 +32,7 @@ public partial class SettingsStore : Node
         // Existing profiles predate localization and used Russian.
         Language = file.GetValue("interface","language","ru").AsString() == "ru" ? "ru" : "en";
         Keys.Load(file);
+        ModelPackName=file.GetValue("video","model_pack","").AsString();
         float Read(string key,float fallback)
         {
             var value = file.GetValue("audio",key,fallback);
@@ -44,7 +45,6 @@ public partial class SettingsStore : Node
         var quality = file.GetValue("video","effects",1); if (quality.VariantType == Variant.Type.Int) EffectsQuality = Mathf.Clamp((int)quality,0,2);
         var limit = file.GetValue("video","frame_limit",-1);
         FrameLimit = limit.VariantType == Variant.Type.Int && Array.IndexOf(FrameLimits,(int)limit) >= 0 ? (int)limit : -1;
-        var dark = file.GetValue("video","dark_theme",false); if (dark.VariantType == Variant.Type.Bool) DarkTheme = (bool)dark;
         var hudScale = file.GetValue("video","hud_scale",.85f);
         if (hudScale.VariantType is Variant.Type.Float or Variant.Type.Int && float.IsFinite((float)hudScale))
             HudScale = Mathf.Clamp((float)hudScale,.65f,1.15f);
@@ -63,10 +63,10 @@ public partial class SettingsStore : Node
     {
         using var file = new ConfigFile();
         Keys.Save(file);
+        file.SetValue("video","model_pack",ModelPackName);
         file.SetValue("interface","language",Language);
         file.SetValue("audio","master",MasterVolume); file.SetValue("audio","music",MusicVolume); file.SetValue("audio","sfx",SfxVolume);
         file.SetValue("video","fullscreen",Fullscreen); file.SetValue("video","resolution",Resolution); file.SetValue("video","effects",EffectsQuality);
-        file.SetValue("video","dark_theme",DarkTheme);
         file.SetValue("video","frame_limit",FrameLimit);
         file.SetValue("video","hud_scale",HudScale); file.SetValue("video","compact_hud",CompactHud);
         file.SetValue("video","warn_fast_speed",WarnFastSpeed);

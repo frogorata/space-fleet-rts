@@ -35,7 +35,7 @@ public partial class TacticalAlerts : VBoxContainer
         {
             var button = new Button { CustomMinimumSize = new Vector2(42,40),FocusMode = FocusModeEnum.None,TooltipText = contact.Message,
                 MouseDefaultCursorShape = CursorShape.PointingHand };
-            button.AddThemeStyleboxOverride("normal",UiKit.Box("f6f8fc","dce5f0",7,4));
+            button.AddThemeStyleboxOverride("normal",UiKit.Box("0a1e2d","204052",4));
             button.Draw += () => DrawMarker(button,button.Size / 2,contact.Kind,1.3f);
             button.GuiInput += input =>
             {

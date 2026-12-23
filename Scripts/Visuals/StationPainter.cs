@@ -14,11 +14,11 @@ public static class StationPainter
         Station, Repair, Hospital, Shield, ShieldArray, Mount, HeavyMount,
         Gun, Cannon, Cannon2, Missile, Missile2, Laser, Laser2,
         Interceptor, Emitter, Artillery, Artillery2, TurretIcon, InterceptorIcon, Command2, CommandGun2,
-        IndustrialMine, FortressMine, LightGun
+        IndustrialMine, FortressMine, LightGun, Drill0, Drill1, Drill2
     }
     internal const float Pixel = ModuleCatalog.CellSize/16f;
     private const int Slot=176, Columns=6;
-    private static int Half(Sprite id) => id switch
+    internal static int Half(Sprite id) => id switch
     {
         Sprite.Command or Sprite.CommandGun => 86, Sprite.Command2 or Sprite.CommandGun2 => 88,
         Sprite.Yard3 => 80, Sprite.Yard2 => 66,
@@ -140,11 +140,13 @@ public static class StationPainter
             _ => kind==InstallationKind.Mine ? Sprite.Mine : Sprite.Station
         },null);
     }
-    public static void Building(CanvasItem c,InstallationKind kind,InstallationUpgrade upgrade,Color team,float heading,float charge,float kick=0)
+    public static void Building(CanvasItem c,InstallationKind kind,InstallationUpgrade upgrade,Color team,float heading,float charge,float kick=0,int extractionFrame=-1)
     {
         VisualStyle.Glow(c,Vector2.Zero,80,team,.18f);
         var (hull,head) = Parts(kind,upgrade);
         Draw(c,team,hull);
+        if (kind==InstallationKind.Mine && extractionFrame>=0)
+            Draw(c,team,Sprite.Drill0+extractionFrame);
         if (head is { } gun) Draw(c,team,gun,heading,kick:kick);
         if (charge>0) VisualStyle.Glow(c,Vector2.Zero,40,VisualStyle.Cyan,.58f*charge);
         if (upgrade is InstallationUpgrade.MineOutput or InstallationUpgrade.MineOutput3)
@@ -293,30 +295,55 @@ internal sealed partial class ModulePainter
 
     private void Extractor(bool fast,bool armored)
     {
-        if (armored) Panel(-23,-23,46,46,Steel,10);
-        if (fast)
+        // Twin ore lifts feed the smelter above and below the bore.
+        Panel(-18,-19,36,38,armored ? Steel : _dark,8);
+        Hub(19,_base);
+        for (int s=-1;s<=1;s+=2)
         {
-            Hub(23,Amber);
-            Corners(16,Amber);
-        }
-        FrameArms(22,fast ? Amber : Gold);
-        if (armored)
-        {
-            for (int sx=-1;sx<=1;sx+=2)
-            for (int sy=-1;sy<=1;sy+=2)
+            int x=s*18;
+            Panel(x-6,-15,12,30,armored ? Steel : _base,4);
+            Panel(x-4,-10,8,20,Night,2);
+            for (int i=-2;i<=2;i++)
             {
-                Panel(16*sx-7,16*sy-7,14,14,_base,4);
-                PlateBox(16*sx-3,16*sy-2,6,3,_dark);
+                PlateBox(x-3,i*3-1,6,2,fast ? Amber : Shadow);
+                PlateBox(x-3,i*3-1,5,1,fast ? Gold : Rim);
+            }
+            int y=s*20;
+            Panel(-11,y-6,22,12,Steel,4);
+            Panel(-8,y-5,16,10,_dark,2);
+            PlateBox(-6,y-3,12,6,Ink);
+            for (int i=-1;i<=1;i++) PlateBox(4*i-1,y-2,2,4,fast ? Amber : Gold);
+            for (int v=-1;v<=1;v+=2)
+            {
+                int a=16*v,b=16*s;
+                Panel(a-6,b-6,12,12,armored ? Steel : _base,3);
+                Panel(a-4,b-4,8,8,armored ? _base : Night,2);
+                PlateBox(a-2,b-2,4,3,armored ? Shadow : Ice);
+                PlateBox(a-2,b-2,3,1,Light);
+                if (armored) Panel(a-7,b+s*6-3,14,6,Steel,2);
             }
         }
-        Hub(18,_base);
-        for (int i=0;i<8;i++)
+        Hub(15,_trim);
+        Ring(0,0,11,fast ? Amber : Steel);
+        Ring(0,0,10,Ink); Ring(0,0,8,new Color("803b24")); Ring(0,0,6,Night);
+        Diamond(5,Amber,Gold);
+    }
+
+    private void OreFlow(int phase)
+    {
+        // Three atlas frames, on the same damage mask as the stationary extractor.
+        for (int i=0;i<6;i++)
         {
-            var p=Vector2.Right.Rotated(i*Mathf.Pi/4)*11;
-            PlateBox(Mathf.RoundToInt(p.X)-1,Mathf.RoundToInt(p.Y)-1,2,2,fast ? Amber : Gold);
+            var p=Vector2.Right.Rotated(Mathf.Tau*(i*3+phase)/18)*9;
+            int x=Mathf.RoundToInt(p.X),y=Mathf.RoundToInt(p.Y);
+            PlateBox(x-1,y-1,3,3,Amber); PlateBox(x-1,y-1,2,2,Gold);
         }
-        Ring(0,0,9,fast ? Amber : Shadow); Ring(0,0,8,Night);
-        Diamond(6,fast ? Amber : new Color("ad562a"),Gold);
+        for (int s=-1;s<=1;s+=2)
+        {
+            int y=s*(16+phase*2);
+            PlateBox(-4,y-1,8,2,Gold);
+            PlateBox(-2,y-1,4,1,Light);
+        }
     }
 
     private void Service(bool large)
@@ -324,6 +351,17 @@ internal sealed partial class ModulePainter
         if (large) { Hub(25,Mint); Corners(16,Mint); }
         FrameArms(21,Mint);
         Hub(17,Mint);
+        for (int s=-1;s<=1;s+=2)
+        {
+            for (int v=-1;v<=1;v+=2)
+            {
+                int x=s*13,y=v*13;
+                Panel(x-5,y-5,10,10,Steel,3);
+                PlateBox(x-3,y-2,6,4,Ink); PlateBox(x-2,y-1,4,2,Mint);
+            }
+            Panel(s*21-5,-9,10,18,_base,3);
+            for (int j=-1;j<=1;j++) PlateBox(s*21-3,4*j-1,6,2,Mint);
+        }
         Panel(-10,-10,20,20,Jade,5);
         PlateBox(-3,-8,6,16,Mint); PlateBox(-8,-3,16,6,Mint);
         PlateBox(-2,-6,4,12,Light); PlateBox(-6,-2,12,4,Light);
@@ -339,6 +377,11 @@ internal sealed partial class ModulePainter
             var p=Vector2.Up.Rotated(Mathf.Tau*i/count)*23;
             Pod(Mathf.RoundToInt(p.X),Mathf.RoundToInt(p.Y),Ice);
         }
+        for (int i=0;i<16;i++)
+        {
+            var p=Vector2.Right.Rotated(Mathf.Tau*i/16)*16;
+            PlateBox(Mathf.RoundToInt(p.X)-1,Mathf.RoundToInt(p.Y)-1,2,2,i%2==0 ? Ice : Steel);
+        }
         Hub(15,_trim);
         Ring(0,0,9,_dark);
         Diamond(8,_base,Ice);
@@ -346,30 +389,65 @@ internal sealed partial class ModulePainter
 
     private void Mount(bool heavy)
     {
-        Panel(-19,-19,38,38,Shadow,9);
-        if (heavy) FrameArms(21,Gold);
-        Corners(heavy ? 16 : 13,heavy ? Gold : Ice);
-        Hub(heavy ? 19 : 16,_base);
-        Ring(0,0,heavy ? 13 : 10,Night);
+        // Recessed azimuth bearing, with four load-bearing outriggers.
+        Panel(-19,-19,38,38,_dark,9);
+        Hub(heavy ? 23 : 19,Steel);
+        for (int s=-1;s<=1;s+=2)
+        {
+            if (heavy)
+            {
+                Panel(-9,22*s-4,18,8,_base,3);
+                for (int k=-1;k<=1;k++) PlateBox(4*k-1,22*s-2,2,3,Gold);
+            }
+            for (int v=-1;v<=1;v+=2)
+            {
+                int x=s*(heavy ? 17 : 14),y=v*(heavy ? 17 : 14);
+                Panel(x-6,y-6,12,12,Steel,3);
+                Panel(x-5,y-5,10,10,_base,3);
+                PlateBox(x-3,y-2,6,4,Ink);
+                PlateBox(x-2,y-1,4,2,heavy ? Gold : Ice);
+            }
+        }
+        Hub(heavy ? 18 : 15,_base);
+        Ring(0,0,heavy ? 12 : 9,Night);
+    }
+
+    private void RocketRack(bool heavy)
+    {
+        // Rockets point along +X. Individual rails and rear exhausts show the firing direction.
+        Panel(-14,-10,26,20,Shadow,5);
+        Panel(-15,-5,32,10,_base,3);
+        PlateBox(-11,-3,19,6,Ink); PlateBox(-9,-2,7,4,_dark);
+        PlateBox(1,-2,5,4,Amber); PlateBox(2,-1,4,2,Gold);
+        PlateBox(11,-2,5,4,Night); PlateBox(13,-1,3,2,Ice);
+        for (int side=-1;side<=1;side+=2)
+        {
+            int y=side*(heavy ? 11 : 9),r=heavy ? 9 : 7;
+            Panel(-17,y-r,33,2*r,Steel,4);
+            Panel(-14,y-r+1,28,2*r-2,_base,3);
+            PlateBox(-12,y-r+2,25,2*r-4,Ink);
+            for (int j=0;j<(heavy ? 3 : 2);j++)
+            {
+                int h=y+5*j-(heavy ? 5 : 2);
+                PlateBox(-16,h-1,5,3,Night);
+                PlateBox(-15,h-1,2,2,Amber);
+                PlateBox(-10,h-2,3,5,_base);
+                PlateBox(-7,h-1,12,3,Steel);
+                PlateBox(-7,h-1,12,1,Light);
+                PlateBox(-3,h-1,2,3,Shadow);
+                PlateBox(5,h-2,2,5,Amber);
+                PlateBox(7,h-1,3,3,Gold);
+                PlateBox(10,h,2,1,Light);
+            }
+            PlateBox(-11,y+side*(r-1),20,1,_trim);
+        }
     }
 
     private void Battery(StationPainter.Sprite id)
     {
         if (id is Sprite.Missile or Sprite.Missile2)
         {
-            bool large=id==Sprite.Missile2;
-            Panel(-9,-12,18,24,_base,4);
-            for (int s=-1;s<=1;s+=2)
-            {
-                int y=8*s;
-                Panel(large ? -13 : -10,y-7,large ? 28 : 22,14,Steel,3);
-                PlateBox(large ? -10 : -7,y-5,large ? 22 : 16,9,Ink);
-                for (int i=0;i<(large ? 3 : 2);i++)
-                {
-                    int x=(large ? -7 : -4)+i*8;
-                    Ring(x,y,3,Amber); Ring(x,y-1,2,Gold); PlateBox(x-1,y-2,2,1,Light);
-                }
-            }
+            RocketRack(id==Sprite.Missile2);
             return;
         }
         bool laser=id is Sprite.Laser or Sprite.Laser2 or Sprite.CommandGun;
@@ -401,11 +479,70 @@ internal sealed partial class ModulePainter
                 PlateBox(length-4,y-width+1,2,2*width-2,Gold);
             }
         }
+        for (int side=-1;side<=1;side+=2)
+        {
+            int y=side*(heavy ? 12 : 9);
+            Panel(-9,y-3,heavy ? 22 : 18,7,_dark,2);
+            PlateBox(-6,y-1,10,3,Steel);
+            PlateBox(5,y-1,3,3,laser ? Violet : Amber);
+        }
         int r=heavy ? 13 : 10;
         Panel(-r,-r,r+8,r*2,_base,4);
         Panel(-r+3,-r+4,11,r*2-8,Steel);
         for (int y=-r+7;y<r-5;y+=3) PlateBox(-r+5,y,6,2,Ink);
         PlateBox(4,-4,2,8,laser ? Ice : Gold);
+    }
+
+    private void CommandDeck()
+    {
+        // Four radial docking bays share a segmented pressure ring.
+        Hub(70,_dark);
+        Ring(0,0,62,Steel); Ring(0,0,60,Night);
+        Ring(0,0,54,Ink); Ring(0,0,50,Shadow); Ring(0,0,48,Ink);
+        for (int i=0;i<48;i++)
+        {
+            var p=Vector2.Right.Rotated(Mathf.Tau*i/48)*57;
+            int x=Mathf.RoundToInt(p.X),y=Mathf.RoundToInt(p.Y);
+            PlateBox(x-2,y-2,4,4,_dark);
+            PlateBox(x-1,y-1,2,2,i%3==0 ? Gold : Ice);
+        }
+        for (int side=-1;side<=1;side+=2)
+        {
+            int x=side*60;
+            Panel(x-16,-23,32,46,_base,7);
+            Panel(x-11,-17,22,34,Steel,5);
+            Panel(x-9,-14,18,28,Night,3);
+            for (int k=-2;k<=2;k++)
+            {
+                PlateBox(x-7,k*5-2,14,4,Ink);
+                PlateBox(x-6,k*5-2,12,2,k==0 ? Gold : Steel);
+            }
+            int y=side*61;
+            Panel(-22,y-15,44,30,_base,7);
+            Panel(-15,y-11,30,22,Shadow,4);
+            PlateBox(-12,y-8,24,16,Ink);
+            for (int k=-2;k<=2;k++)
+            {
+                PlateBox(k*5-1,y-6,3,12,Jade);
+                PlateBox(k*5-1,y-6,3,8,Ice);
+                PlateBox(k*5-1,y-6,3,2,Light);
+            }
+            for (int v=-1;v<=1;v+=2)
+            {
+                x=side*41; y=v*41;
+                Panel(x-13,y-13,26,26,_dark,7);
+                Panel(x-10,y-10,20,20,_base,5);
+                Panel(x-7,y-6,14,12,Night,3);
+                PlateBox(x-5,y-3,10,5,Amber); PlateBox(x-4,y-3,8,2,Gold);
+            }
+        }
+        Hub(45,_base); Ring(0,0,38,Steel); Ring(0,0,36,Shadow);
+        Ring(0,0,33,Ink); Ring(0,0,30,Jade); Ring(0,0,28,Ice); Ring(0,0,26,Night);
+        for (int i=0;i<16;i++)
+        {
+            var p=Vector2.Right.Rotated(Mathf.Tau*i/16)*37;
+            Panel(Mathf.RoundToInt(p.X)-4,Mathf.RoundToInt(p.Y)-4,9,9,_base,2);
+        }
     }
 
     private void Citadel()
@@ -447,6 +584,18 @@ internal sealed partial class ModulePainter
                 Panel(x-9,side*33-7,18,14,Steel,4);
                 PlateBox(x-5,side*33-2,10,4,Ink);
                 PlateBox(x-4,side*33-1,8,2,Gold);
+            }
+            // T2 extends the four bays with shielded power trunks and perimeter radiators.
+            for (int v=-1;v<=1;v+=2)
+            {
+                int a=33*v,b=66*s;
+                Panel(a-9,b-11,18,22,_dark,5);
+                Panel(a-6,b-8,12,16,Steel,3);
+                for (int j=-1;j<=1;j++) PlateBox(a-4,b+j*4-1,8,2,Night);
+                int u=v*68,w=s*43;
+                Panel(u-8,w-8,16,16,_base,4);
+                Panel(u-6,w-5,12,10,Night,3);
+                PlateBox(u-4,w-2,8,4,Amber); PlateBox(u-4,w-2,8,2,Gold);
             }
             Panel(27,s*45-17,31,34,_base,8);
             Panel(32,s*45-12,21,24,Shadow,4);
@@ -493,18 +642,24 @@ internal sealed partial class ModulePainter
 
     public void Structure(Sprite id,Vector2I center)
     {
+        if (id is Sprite.TurretIcon or Sprite.InterceptorIcon)
+        {
+            Structure(id==Sprite.TurretIcon ? Sprite.Mount : Sprite.Interceptor,center);
+            Structure(id==Sprite.TurretIcon ? Sprite.Gun : Sprite.Emitter,center);
+            return;
+        }
+        var slot=SpriteCatalog.Stations[id];
+        if (_pack.Stamp(slot,_pixels,_stride,_team,center-slot.Size/2)) return;
         (_x,_y)=(center.X,center.Y);
         _grid = id switch
         {
             Sprite.Yard1 or Sprite.Yard2 or Sprite.Yard3 or Sprite.Command2 or Sprite.CommandGun2 => 1,
-            Sprite.Command or Sprite.CommandGun => 3/StationPainter.Pixel,
+            Sprite.Command => 1, Sprite.CommandGun => 2.45f/StationPainter.Pixel,
             Sprite.Interceptor or Sprite.Emitter or Sprite.InterceptorIcon => 1.55f/StationPainter.Pixel,
             _ => 2/StationPainter.Pixel
         };
         switch (id)
         {
-            case Sprite.TurretIcon: Mount(false); Battery(Sprite.Gun); break;
-            case Sprite.InterceptorIcon: Structure(Sprite.Interceptor,center); Structure(Sprite.Emitter,center); break;
             case Sprite.Interceptor:
                 Hub(20,Jade); Corners(15,Mint); Hub(16,_base);
                 break;
@@ -520,6 +675,9 @@ internal sealed partial class ModulePainter
                 Panel(-8,-6,37,12,Steel);
                 PlateBox(6,-3,20,5,Shadow); PlateBox(8,-2,16,2,Light);
                 Panel(22,-7,9,14,Shadow); PlateBox(26,-5,2,10,Gold);
+                PlateBox(29,-3,2,6,Ink);
+                Panel(-4,-7,14,14,_dark,3);
+                for (int i=0;i<3;i++) PlateBox(-2+i*4,-4,2,8,Steel);
                 for (int s=-1;s<=1;s+=2)
                 {
                     int y = s*10;
@@ -532,12 +690,10 @@ internal sealed partial class ModulePainter
             case Sprite.Command2: Citadel(); break;
             case Sprite.CommandGun2: CitadelGun(); break;
             case Sprite.Command:
-                Hub(28,_trim);
-                Corners(18,Gold);
-                FrameArms(25,Ice);
-                Hub(20,_base);
-                Ring(0,0,13,Steel);
-                Ring(0,0,11,Ice);
+                CommandDeck();
+                break;
+            case Sprite.Drill0: case Sprite.Drill1: case Sprite.Drill2:
+                OreFlow(id-Sprite.Drill0);
                 break;
             case Sprite.IndustrialMine:
                 Extractor(true,false);
@@ -588,7 +744,15 @@ internal sealed partial class ModulePainter
                     Panel(x-9,y-7,18,14,_base,4);
                     PlateBox(x-5,y-3,10,5,Night); PlateBox(x-3,y-2,6,2,Gold);
                 }
-                Hub(12,_trim); Ring(0,0,5,_base); Ring(0,0,2,Ice);
+                for (int i=0;i<3;i++)
+                {
+                    var p=Vector2.Down.Rotated(i*Mathf.Tau/3)*17;
+                    int x=Mathf.RoundToInt(p.X),y=Mathf.RoundToInt(p.Y);
+                    Panel(x-6,y-5,12,10,Steel,3);
+                    PlateBox(x-4,y-3,8,6,Ink);
+                    PlateBox(x-3,y-2,6,3,_base); PlateBox(x-2,y-2,4,1,Ice);
+                }
+                Hub(13,_trim); Ring(0,0,7,_base); Ring(0,0,5,Night); Diamond(4,Jade,Ice);
                 break;
             case Sprite.Repair: case Sprite.Hospital: Service(id==Sprite.Hospital); break;
             case Sprite.Shield: case Sprite.ShieldArray: Projector(id==Sprite.ShieldArray); break;

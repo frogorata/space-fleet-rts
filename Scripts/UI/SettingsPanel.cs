@@ -7,7 +7,6 @@ public partial class SettingsPanel : VBoxContainer
 {
     private GameManager _game = null!;
     private CheckButton _fullscreen = null!;
-    private CheckButton _darkTheme = null!;
     private ShortcutId? _listening;
     private Label _message = null!;
     private readonly System.Collections.Generic.Dictionary<ShortcutId,Button> _buttons = new();
@@ -15,37 +14,48 @@ public partial class SettingsPanel : VBoxContainer
     {
         _game = game;
         AddThemeConstantOverride("separation",6);
-        AddChild(UiKit.Label(L.T("Настройки"),30));
+        AddChild(UiKit.Heading(L.T("Настройки")));
         var tabs = UiKit.Row(6); AddChild(tabs);
         var general = UiKit.Column(6);
         var controls = UiKit.Column(6);
         var display = UiKit.Button(L.T("Звук и экран"),() => {});
         var keys = UiKit.Button(L.T("Управление"),() => {});
-        display.Pressed += () => ShowTab(false);
-        keys.Pressed += () => ShowTab(true);
+        var models=UiKit.Column(8);
+        var art=UiKit.Button(L.T("Модели"),()=>{});
+        art.Name="ModelsTab";
+        art.Visible=game.MainMenuOpen;
+        ModelWorkshop? workshop=null;
+        display.Pressed += () => ShowTab(0);
+        keys.Pressed += () => ShowTab(1);
+        art.Pressed += () => ShowTab(2);
         keys.Name = "ControlsTab";
-        foreach (var button in new[] { display,keys })
+        foreach (var button in new[] { display,keys,art })
         {
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             button.ToggleMode = true;
-            button.AddThemeStyleboxOverride("pressed",UiKit.Box("2875dc","2875dc",7,10));
-            button.AddThemeColorOverride("font_pressed_color",Colors.White);
             tabs.AddChild(button);
         }
-        void ShowTab(bool bindings)
+        void ShowTab(int tab)
         {
             _listening = null;
             RefreshBindings();
-            display.SetPressedNoSignal(!bindings);
-            keys.SetPressedNoSignal(bindings);
-            general.Visible = !bindings;
-            controls.Visible = bindings;
+            display.SetPressedNoSignal(tab==0);
+            keys.SetPressedNoSignal(tab==1);
+            art.SetPressedNoSignal(tab==2);
+            general.Visible = tab==0;
+            controls.Visible = tab==1;
+            models.Visible = tab==2;
+            if (models.Visible && workshop==null)
+            {
+                workshop=new ModelWorkshop(Scroll(models,410));
+                workshop.Refresh(game.Settings.ModelPackName);
+            }
         }
-        general.SizeFlagsVertical = controls.SizeFlagsVertical = SizeFlags.ExpandFill;
-        AddChild(general); AddChild(controls);
+        general.SizeFlagsVertical = controls.SizeFlagsVertical = models.SizeFlagsVertical = SizeFlags.ExpandFill;
+        AddChild(general); AddChild(controls); AddChild(models);
         var content = Scroll(general,410);
         AddGeneral(game,content);
-        _message = UiKit.Label("",14,ModuleCatalog.Blue);
+        _message = UiKit.Label("",14,UiKit.Mint);
         controls.AddChild(_message);
         var list = Scroll(controls,340);
         foreach (var item in GameBindings.Actions)
@@ -74,14 +84,29 @@ public partial class SettingsPanel : VBoxContainer
         });
         reset.Name = "ResetKeys";
         controls.AddChild(reset);
-        ShowTab(false);
+        ShowTab(0);
         var error = UiKit.Label("",12,ModuleCatalog.Red); error.Hide(); AddChild(error);
-        AddChild(UiKit.Button(L.T("Сохранить и назад"),() =>
+        var save=UiKit.Button(L.T("Сохранить и назад"),() =>
         {
             _listening = null;
-            if (game.Settings.Save()) back();
-            else { error.Text = game.Settings.LastError; error.Show(); }
-        },true));
+            string previous=game.Settings.ModelPackName;
+            if (workshop!=null)
+            {
+                if (!workshop.Validate()) { ShowTab(2); return; }
+                game.Settings.ModelPackName=workshop.Selection;
+            }
+            if (!game.Settings.Save())
+            {
+                game.Settings.ModelPackName=previous;
+                error.Text = game.Settings.LastError; error.Show();
+                return;
+            }
+            if (workshop!=null && (previous!="" || workshop.Selection!=""))
+                Callable.From(game.ReturnToMainMenu).CallDeferred();
+            else back();
+        },true);
+        save.Name="SaveSettings";
+        AddChild(save);
     }
 
     private static VBoxContainer Scroll(Control parent,int height)
@@ -148,8 +173,6 @@ public partial class SettingsPanel : VBoxContainer
         frameLimit.Select(Array.IndexOf(SettingsStore.FrameLimits,game.Settings.FrameLimit));
         frameLimit.ItemSelected += index => game.Settings.SetFrameLimit(SettingsStore.FrameLimits[(int)index]);
         AddRow(content,L.T("Лимит FPS"),frameLimit);
-        var dark = new CheckButton { Text = L.T("Чёрная тема"),ButtonPressed = game.Settings.DarkTheme,FocusMode = FocusModeEnum.None }; _darkTheme = dark; content.AddChild(dark);
-        dark.Toggled += value => { game.Settings.DarkTheme = value; UiKit.ApplyTheme(game.GetTree().Root,value); };
         var icons = new CheckButton { Name = "TacticalIcons",Text = L.T("Заменять корабли значками при отдалении"),ButtonPressed = game.Settings.TacticalIcons,FocusMode = FocusModeEnum.None }; content.AddChild(icons);
         icons.Toggled += value => game.Settings.TacticalIcons = value;
         var warning = new CheckButton { Text=L.T("Предупреждать при ускорении ×8 и ×16"),
@@ -169,14 +192,13 @@ public partial class SettingsPanel : VBoxContainer
         var scale = new HSlider { MinValue = 65,MaxValue = 115,Step = 5,Value = game.Settings.HudScale * 100,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,CustomMinimumSize = new Vector2(180,30) };
         scaleRow.AddChild(scale);
-        var scaleLabel = UiKit.Label($"{scale.Value:0}%",14,ModuleCatalog.Blue); scaleRow.AddChild(scaleLabel);
+        var scaleLabel = UiKit.Label($"{scale.Value:0}%",14,UiKit.Mint); scaleRow.AddChild(scaleLabel);
         scale.ValueChanged += value => { game.Settings.HudScale = (float)value / 100; scaleLabel.Text = $"{value:0}%"; game.Hud.ApplyHudLayout(); };
         content.AddChild(scaleRow);
     }
     public override void _Process(double delta)
     {
         if (_game != null && _fullscreen.ButtonPressed != _game.Settings.Fullscreen) _fullscreen.SetPressedNoSignal(_game.Settings.Fullscreen);
-        if (_game != null && _darkTheme.ButtonPressed != _game.Settings.DarkTheme) _darkTheme.SetPressedNoSignal(_game.Settings.DarkTheme);
     }
     private void AddRow(VBoxContainer content,string title,Control control)
     {
@@ -187,7 +209,7 @@ public partial class SettingsPanel : VBoxContainer
         var row = UiKit.Row(12); content.AddChild(row);
         var label = UiKit.Label(title,16); label.CustomMinimumSize = new Vector2(230,0); row.AddChild(label);
         var slider = new HSlider { MinValue = 0,MaxValue = 100,Step = 1,Value = initial * 100,CustomMinimumSize = new Vector2(260,32),SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        row.AddChild(slider); var value = UiKit.Label($"{initial * 100:0}%",14,ModuleCatalog.Blue); value.CustomMinimumSize = new Vector2(45,0); row.AddChild(value);
+        row.AddChild(slider); var value = UiKit.Label($"{initial * 100:0}%",14,UiKit.Mint); value.CustomMinimumSize = new Vector2(45,0); row.AddChild(value);
         slider.ValueChanged += number => { set((float)number / 100); value.Text = $"{number:0}%"; game.Settings.ApplyAudio(); };
     }
 }

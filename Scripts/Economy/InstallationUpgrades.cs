@@ -16,9 +16,9 @@ public static class InstallationUpgrades
     }
     private static readonly Option[] Mine =
     {
-        new(InstallationUpgrade.MineOutput,InstallationUpgrade.None,"Улучшенная шахта",320,"18 спл./с. При уничтожении взрывается через 5 секунд."),
+        new(InstallationUpgrade.MineOutput,InstallationUpgrade.None,"Улучшенная шахта",380,"18 спл./с. При уничтожении взрывается через 5 секунд."),
         new(InstallationUpgrade.MineArmor,InstallationUpgrade.None,"Укреплённая шахта",240,"1100 HP · 10 спл./с."),
-        new(InstallationUpgrade.MineOutput3,InstallationUpgrade.MineOutput,"Промышленная шахта T3",1200,"28 спл./с. При уничтожении взрывается через 5 секунд."),
+        new(InstallationUpgrade.MineOutput3,InstallationUpgrade.MineOutput,"Промышленная шахта T3",1450,"28 спл./с. При уничтожении взрывается через 5 секунд."),
         new(InstallationUpgrade.MineFortress,InstallationUpgrade.MineArmor,"Оборонная шахта T3",1050,"1800 HP · 13 спл./с. Мини-пушка · дальность 360, урон 12.")
     };
     private static readonly Option[] Yard =

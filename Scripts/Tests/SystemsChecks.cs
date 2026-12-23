@@ -207,15 +207,18 @@ public partial class SystemsChecks : Node
             while (supplyShip.TryConsume(ModuleKind.Turret)) { }
             game.AI.Enabled = true; await Advance(6); game.AI.Enabled = false;
             Check(supplyShip.Ammo > 0 && supplyShip.Destination.DistanceTo(game.World.Bases[1].Position) < 390,"AI retreats to replenish empty magazines"); supplyShip.DestroyShip();
-            bool initialTheme = game.Settings.DarkTheme;
-            game.Settings.DarkTheme = true; UiKit.ApplyTheme(GetTree().Root,true);
-            Check(VisualStyle.Dark && ModuleCatalog.Ink.R > .7f,"dark theme updates existing UI and text contrast");
-            Check(game.Settings.Save(),"dark theme persists");
+            if (OS.GetCmdlineUserArgs().Contains("--model-test")) ModelChecks.Run(Check);
+            Check(game.Settings.Save(),"settings persist without a theme switch");
+            using var legacy = new ConfigFile();
+            legacy.Load(game.Settings.StoragePath);
+            legacy.SetValue("video","dark_theme",false);
+            legacy.Save(game.Settings.StoragePath);
             var loaded = new SettingsStore { StoragePath = game.Settings.StoragePath }; loaded.LoadSettings();
-            Check(loaded.DarkTheme,"dark theme reloads from settings"); loaded.Free();
-            game.Settings.DarkTheme = false; UiKit.ApplyTheme(GetTree().Root,false);
-            Check(!VisualStyle.Dark && ModuleCatalog.Ink.R < .3f,"light theme can be restored live");
-            game.Settings.DarkTheme = initialTheme; UiKit.ApplyTheme(GetTree().Root,initialTheme); game.Settings.Save();
+            Check(ModuleCatalog.Ink.R>.7f && UiKit.Box().BgColor.R<.1f,"old light preference does not change contrast");
+            loaded.Save(); loaded.Free();
+            using var saved = new ConfigFile();
+            Check(saved.Load(game.Settings.StoragePath)==Error.Ok && !saved.HasSectionKey("video","dark_theme"),
+                "retired theme option is dropped when saving");
             GD.Print($"ALL {_passed} SYSTEM CHECKS PASSED"); Engine.TimeScale = 1; game.QuitGame();
         }
         catch (Exception ex) { GD.PushError(ex.ToString()); Engine.TimeScale = 1; game.QuitGame(1); }

@@ -536,6 +536,9 @@ public partial class MatchNetwork : Node
 
     public void Order(IEnumerable<ShipController> ships,OrderKind order,Vector2 at,bool append = false)
         => Send("order",(int)order,at,ships.Select(s => s.Serial).ToArray(),append);
+    public void Patrol(IEnumerable<ShipController> ships,IReadOnlyList<Vector2> points)
+        => Send("patrol",0,points[0],ships.Select(s => s.Serial).ToArray(),
+            data:JsonSerializer.Serialize(points.Skip(1).SelectMany(p => new[] { p.X,p.Y }).ToArray()));
     public void Formation(IEnumerable<ShipController> ships,Vector2 at,float facing)
         => Send("formation",Mathf.RoundToInt(facing * 10000),at,ships.Select(s => s.Serial).ToArray());
     public void Build(ShipController ship,InstallationKind kind,Vector2 at,bool append = false)
@@ -857,6 +860,21 @@ public partial class MatchNetwork : Node
         {
             var station = _game.Strategy.Installations.Find(s => s.Serial == value && s.Team == team && s.Alive);
             if (station != null && _game.Strategy.Dismantle(ships,station,append)) Notice(team,"Разбор добавлен в очередь.");
+            return;
+        }
+        if (action == "patrol")
+        {
+            float[]? coords;
+            try { coords = JsonSerializer.Deserialize<float[]>(data); }
+            catch (JsonException) { return; }
+            if (coords == null || coords.Length < 2 || coords.Length % 2 != 0 ||
+                coords.Length > 2*(FleetOrders.MaxPatrolPoints-1) || !coords.All(float.IsFinite)) return;
+            var route = new Vector2[1+coords.Length/2];
+            route[0] = world.ClampPosition(at,0);
+            for (int i=1;i<route.Length;i++)
+                route[i] = world.ClampPosition(new Vector2(coords[2*i-2],coords[2*i-1]),0);
+            foreach (var ship in ships) _game.Strategy.Cancel(ship);
+            FleetOrders.Issue(ships,OrderKind.Patrol,route[0],patrol:route);
             return;
         }
         if (action == "formation")

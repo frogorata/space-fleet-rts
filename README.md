@@ -2,6 +2,10 @@
 
 **English** · [Русский](README.ru.md)
 
+**Experimental source · [test](https://github.com/frogorata/space-fleet-rts/tree/test) · 0.9.16**
+
+The Windows download below is the stable release. To try the latest code, see [Build and contribute](CONTRIBUTING.md). Artists can start with the [PNG model guide](docs/MODELS.en.md).
+
 Design ships one block at a time, build an economy around asteroid fields, and command your fleet in real time. Face the AI, challenge friends or team up against bots in matches with up to 10 players.
 
 **[Download for Windows x64](https://github.com/frogorata/space-fleet-rts/releases/latest/download/SpaceFleetRTS-Windows-x64.zip)** · [All releases](https://github.com/frogorata/space-fleet-rts/releases) · [Multiplayer guide](docs/MULTIPLAYER.en.md)
@@ -18,7 +22,7 @@ New installations start in English. Older profiles keep Russian. To switch, go t
 
 ## Your first match
 
-In experimental 0.9.13, **Play → New game** starts Attrition against the AI. **Play → Co-op → Create room** sets up two allied seats against two bots, with a separate base for each player. Use Skirmish to choose a map and teams. Match history and settings open on the right. Esc returns to the previous screen.
+Use **Play → Skirmish** to choose a map, teams and AI difficulty. To play together, open **Play → Multiplayer** and put allies on the same team in the lobby. **New game** is reserved for the upcoming campaign. Match history and settings open on the right. Esc returns to the previous screen.
 
 Burnt struts mark where a module was lost and show the direction of impact. The module stops working until repaired.
 
@@ -51,7 +55,7 @@ Open **Play → Sandbox**. Press **F2** or click the button below the resource b
 | Open ship designer | Tab |
 | Pan and zoom | WASD or middle-drag, scroll wheel |
 
-Choose the dark theme for black space on the battlefield, minimap and map previews. The light theme keeps a pale sky.
+Version 0.9.16 uses a single dark theme. In the ship designer, use **All**, **Hull**, **Systems** and **Weapons** to filter parts. Check cell and budget usage on the right.
 
 ## New sectors in 0.9.4
 
@@ -82,7 +86,8 @@ An amber magazine marks 20% ammo or less. Red means the ship cannot fire its amm
 
 - Select builders, press **Assist** and left-click another builder to join all remaining construction sites in its plan. Hold Shift to append the plan after current work. Each structure is paid for once.
 - Right-click a wreck, then Shift + right-click more wrecks and a destination. Numbered rings show the queue. Builders fly to the destination after salvaging. Destroyed buildings yield 25% of their cost including upgrades. HQs yield 340 alloy and guards yield 110.
-- Salvage a destroyed mine before rebuilding on its deposit. T1 yields 8 alloy per second. The production branch yields 18 at T2 and 28 at T3 (1,200 to upgrade) and explodes five seconds after destruction. The defense branch yields 10 at T2 and 13 at T3 (1,050 to upgrade). The T3 defense mine has 1,800 HP and a small gun with 360 range.
+- Select ships and press **P** or **Patrol**. Left-click the first and last points on the map or minimap. Shift-click between them to add waypoints (up to 16 points total). Ships repeat the loop. Right-click or Esc cancels placement. Stop ends the patrol.
+- Salvage a destroyed mine before rebuilding on its deposit. T1 costs 180 and yields 8 alloy per second. The production branch yields 18 at T2 (380 to upgrade) and 28 at T3 (1,450 to upgrade) and explodes five seconds after destruction. The defense branch yields 10 at T2 and 13 at T3 (1,050 to upgrade). The T3 defense mine has 1,800 HP and a small gun with 360 range.
 - Double-click to select matching buildings on screen. Shift + left-click adds or removes a building. Mixed shipyard groups show separate upgrade buttons for each tier. Prices include only eligible yards. Upgrade buttons turn gray when alloy is short. The cyan bar shows weapon reload progress.
 - Turrets track targets while reloading. Flak needs two hits to destroy a full-health missile and reloads in 0.42 seconds. Missile hits scorch adjacent blocks without reducing their HP.
 - Select an HQ or turrets to see their range. Right-click a visible enemy in range to focus fire. Shift + right-click adds targets in order, up to 16. Right-click empty space to resume automatic fire.

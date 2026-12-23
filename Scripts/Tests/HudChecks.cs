@@ -170,9 +170,19 @@ public partial class HudChecks : Node
             var designer=game.Hud.Designer;
             designer.Open(new Blueprint { Tier=3, Name="Footprint" });
             var grid=designer.FindChildren("*","",true,false).OfType<DesignerGrid>().Single();
+            void PickTool(string name) => ((Button)designer.FindChild(name,true,false)).EmitSignal(Button.SignalName.Pressed);
+            PickTool("PartsTab3");
+            Check(grid.Brush==ModuleKind.Turret && !designer.FindChild("PartHull",true,false).GetParent<Control>().Visible,
+                "weapons filter selects a gun and hides hull parts");
+            PickTool("PartRailgun");
+            PickTool("PartsTab2");
+            Check(grid.Brush==ModuleKind.Engine,"systems filter switches the current brush");
+            PickTool("PartsTab3");
+            Check(grid.Brush==ModuleKind.Railgun && grid.Blueprint.CellCount==0,"switching tabs restores the last brush without changing the draft");
+            PickTool("PartsTab0");
             void ClickCell(int x,int y,MouseButton button)
             {
-                var cursor=new Vector2(198+x*36,198+y*36);
+                var cursor=DesignerGrid.GridCenter+new Vector2(x,y)*DesignerGrid.BaseCell;
                 using var motion=new InputEventMouseMotion { Position=cursor };
                 using var click=new InputEventMouseButton { Position=cursor,ButtonIndex=button,Pressed=true };
                 grid._GuiInput(motion);
@@ -237,16 +247,16 @@ public partial class HudChecks : Node
             Check(grid.Brush==ModuleKind.Cockpit,"sample existing part");
             grid.Brush=ModuleKind.Armor;
             ClickCell(1,0,MouseButton.Left);
-            using (var drag=new InputEventMouseMotion { Position=new Vector2(342,198),ButtonMask=MouseButtonMask.Left }) grid._GuiInput(drag);
+            using (var drag=new InputEventMouseMotion { Position=DesignerGrid.GridCenter+Vector2.Right*(4*DesignerGrid.BaseCell),ButtonMask=MouseButtonMask.Left }) grid._GuiInput(drag);
             Check(grid.Blueprint.CellCount==6,"continuous brush stroke fills skipped cells");
             grid.History(false);
             Check(grid.Blueprint.CellCount==2,"undo restores an entire stroke");
             grid.Brush=ModuleKind.ArmorSlope;
-            using (var replacement=new InputEventMouseButton { Position=new Vector2(198,198),ButtonIndex=MouseButton.Left,Pressed=true,ShiftPressed=true })
+            using (var replacement=new InputEventMouseButton { Position=DesignerGrid.GridCenter,ButtonIndex=MouseButton.Left,Pressed=true,ShiftPressed=true })
                 grid._GuiInput(replacement);
             Check(grid.Blueprint.Modules.Any(m=>m.Kind==ModuleKind.ArmorSlope) && grid.Blueprint.CellCount==2,"replace a matching footprint without overlap");
             grid.History(false);
-            using (var zoom=new InputEventMouseButton { Position=new Vector2(198,198),ButtonIndex=MouseButton.WheelUp,Pressed=true })
+            using (var zoom=new InputEventMouseButton { Position=DesignerGrid.GridCenter,ButtonIndex=MouseButton.WheelUp,Pressed=true })
                 grid._GuiInput(zoom);
             ClickCell(0,0,MouseButton.Middle);
             Check(grid.Brush==ModuleKind.Hull,"cursor keeps its cell on zoom");
@@ -348,14 +358,32 @@ public partial class HudChecks : Node
             input.Select(new[] { lead });
             using (var key = new InputEventKey { Keycode = Key.P,Pressed = true }) input._Input(key);
             Check(input.PatrolMode,"P activates patrol placement");
-            var patrolPoint = game.World.GetCanvasTransform() * (start + Vector2.Right * 260);
-            using (var click = new InputEventMouseButton { ButtonIndex = MouseButton.Left,Pressed = true,Position = patrolPoint }) input._UnhandledInput(click);
-            await Wait(8,() => lead.Position.DistanceTo(start) > 180);
-            await Wait(8,() => lead.Position.DistanceTo(start) < 85);
-            Check(lead.Order == OrderKind.Patrol,"patrol returns and continues");
+            void PatrolClick(float dx,bool shift=false,MouseButton button=MouseButton.Left)
+            {
+                var point = game.World.GetCanvasTransform() * (start + Vector2.Right * dx);
+                using var click = new InputEventMouseButton { ButtonIndex=button,Pressed=true,Position=point,ShiftPressed=shift };
+                input._UnhandledInput(click);
+            }
+            PatrolClick(90);
+            Check(input.PatrolPoints.Count==1 && lead.Order==OrderKind.Idle,"first patrol click only sets the start");
+            PatrolClick(100,false,MouseButton.Right);
+            Check(!input.PatrolMode && input.PatrolPoints.Count==0 && lead.Order==OrderKind.Idle,"right-click cancels patrol planning");
+            input.StartPatrol(); PatrolClick(90); PatrolClick(175,true); PatrolClick(280);
+            Check(!input.PatrolMode && lead.Order==OrderKind.Patrol && lead.RouteMarkers().Count()==3 &&
+                lead.Destination.DistanceTo(start+Vector2.Right*90)<20,"patrol starts at chosen waypoint and retains Shift points");
+            await Wait(8,() => lead.Position.DistanceTo(start) > 220);
+            Check(lead.Position.DistanceTo(start)>220,"patrol reaches last point");
+            await Wait(8,() => lead.Position.DistanceTo(start) < 130);
+            Check(lead.Order == OrderKind.Patrol && lead.Position.DistanceTo(start)<130,"patrol returns and continues");
             input.Stop();
             Check(lead.Order == OrderKind.Idle,"stop cancels patrol");
 
+            input.Select(new[] { lead,escort });
+            input.StartPatrol(); PatrolClick(90); PatrolClick(280);
+            Check(input.Selected.All(s=>s.Order==OrderKind.Patrol && s.RouteMarkers().Count()==2) &&
+                lead.Destination.DistanceTo(escort.Destination)>lead.Radius+escort.Radius,
+                "two clicks assign separate patrol slots to a fleet");
+            input.Stop();
             var point = game.World.Points.First();
             var hostile = game.Strategy.Spawn(InstallationKind.Mine,Team.Enemy,point.Position);
             escort.Position = point.Position + new Vector2(260,0);
@@ -729,7 +757,9 @@ public partial class HudChecks : Node
             "an unaffordable single build warns the player and stays in the queue");
         await Wait(4,() => game.Strategy.ConstructionPlan(game.LocalTeam).Single().Waiting);
         Check(game.Strategy.Installations.All(s => s.Kind != InstallationKind.Mine),"an ordinary build waits at the site without funds");
-        game.Economy.Refund(game.LocalTeam,45);
+        int mineCost=StrategicEconomy.Price(InstallationKind.Mine);
+        int part=mineCost*3/10;
+        game.Economy.Refund(game.LocalTeam,part);
         await Wait(4,() => game.Strategy.ConstructionPlan(game.LocalTeam).Single().Progress > .25f && game.Economy.Resources(game.LocalTeam) < 1);
         Check(game.Strategy.ConstructionPlan(game.LocalTeam).Single().Progress < .35f &&
             game.Economy.Resources(game.LocalTeam) < 1,"partial funding advances the blueprint and drains only the available alloy");
@@ -741,7 +771,7 @@ public partial class HudChecks : Node
             "Shift queues differing structures for one builder in order");
         Check(MatchSnapshot.Read(game,game.LocalTeam).Construction?.Length == 2,"snapshot keeps the construction queue");
         input.CancelMode();
-        game.Economy.Refund(game.LocalTeam,105);
+        game.Economy.Refund(game.LocalTeam,mineCost-part);
         await Wait(22,() => game.Strategy.ConstructionPlan(game.LocalTeam).Any(p => p.Waiting && p.Kind == InstallationKind.Defense));
         Check(game.Strategy.Installations.Count(s => s.Kind == InstallationKind.Mine) == 1 &&
             game.Strategy.Installations.All(s => s.Kind != InstallationKind.Defense),"first structure completes while the second waits");

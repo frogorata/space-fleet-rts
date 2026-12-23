@@ -8,21 +8,20 @@ public partial class LevelPreview : Control
     public LevelDefinition Level { get; set; } = null!;
     public MatchRules? Rules { get; set; }
     public bool Thumbnail { get; set; }
-    private readonly StyleBoxFlat _box = UiKit.Box("edf4fd","d4e2f4",14,0);
-    private readonly StyleBoxFlat _night = UiKit.Box("000000","34445e",14,0);
+    private readonly StyleBoxFlat _night = UiKit.Box("000000","24506a",0);
     public override void _Draw()
     {
         if (Level == null) return;
-        DrawStyleBox(VisualStyle.Dark ? _night : _box,new Rect2(Vector2.Zero,Size));
+        DrawStyleBox(_night,new Rect2(Vector2.Zero,Size));
         var area = Thumbnail ? new Rect2(Vector2.One * 10,Size - Vector2.One * 20)
             : new Rect2(new Vector2(24,34),Size - new Vector2(48,68));
         Vector2 Map(Vector2 p) => area.Position + p / Level.MapSize * area.Size;
-        for (int i = 1; i < 8; i++) DrawLine(new Vector2(area.Position.X + area.Size.X * i / 8,area.Position.Y),new Vector2(area.Position.X + area.Size.X * i / 8,area.End.Y),new Color(VisualStyle.Dark ? "223149" : "dfe9f7"),1,true);
+        for (int i = 1; i < 8; i++) DrawLine(new Vector2(area.Position.X + area.Size.X * i / 8,area.Position.Y),new Vector2(area.Position.X + area.Size.X * i / 8,area.End.Y),new Color("223149"),1,true);
         var starts = Rules == null ? System.Array.Empty<Vector2>() : System.Linq.Enumerable.Range(0,Rules.PositionCount)
             .Select(i => Rules.StartAt(Level,i)).ToArray();
         foreach (var rock in Level.AsteroidLayout())
             if (!starts.Any(start => start.DistanceTo(rock.Position) < rock.Radius + 680))
-                DrawCircle(Map(rock.Position),Mathf.Max(1.5f,rock.Radius / Level.MapSize.X * area.Size.X),new Color(VisualStyle.Dark ? "637087" : "a1adbe"));
+                DrawCircle(Map(rock.Position),Mathf.Max(1.5f,rock.Radius / Level.MapSize.X * area.Size.X),new Color("637087"));
         foreach (var site in Level.Ruins())
             DrawRect(new Rect2(Map(site)-Vector2.One*2,Vector2.One*4),UiKit.Muted,false);
         var points = Level.CapturePositions();

@@ -63,7 +63,7 @@ public sealed class ShipModule
         skin.UpdateHeat(Skin,known && value < Hp);
         if (known && value>0 && value<Hp && skin.Fracture>Skin.Fracture) Ship.ShedPlate(this,skin);
         Hp = value;
-        if (Wear != wear || Ship.Visual.Detail==2 && Skin.Marks != skin.Marks) Ship.Visual.RefreshHull();
+        if (Wear != wear || Ship.Visual.Detail>0 && Skin.Marks != skin.Marks) Ship.Visual.RefreshHull();
         Skin = skin;
     }
 }

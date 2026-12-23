@@ -1,82 +1,105 @@
 using Godot;
 using System;
-using System.Collections.Generic;
 
 namespace SpaceFleet;
 
 public static class UiKit
 {
-    public static Color Muted => new(VisualStyle.Dark ? "9aabc3" : "6c809d");
-    private static readonly List<(WeakReference<StyleBoxFlat> Box,string Fill,string Border)> Boxes = new();
-    public static StyleBoxFlat Box(string color = "ffffff", string border = "dce5f0", int radius = 12, int margin = 14)
+    public static readonly Color Muted=new("94b2c7"), Mint=new("67f9ee"), OnMint=new("042332");
+    public static StyleBoxFlat Box(string color="081722",string border="24506a",int margin=10)
     {
-        var box = new StyleBoxFlat { BgColor = VisualStyle.Surface(color), BorderColor = VisualStyle.Surface(border), BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
-            CornerRadiusTopLeft = radius, CornerRadiusTopRight = radius, CornerRadiusBottomLeft = radius, CornerRadiusBottomRight = radius,
-            ContentMarginLeft = margin, ContentMarginRight = margin, ContentMarginTop = margin, ContentMarginBottom = margin };
-        Boxes.Add((new WeakReference<StyleBoxFlat>(box),color,border)); return box;
+        var box=new StyleBoxFlat { BgColor=new Color(color), BorderColor=new Color(border),
+            ContentMarginLeft=margin,ContentMarginRight=margin,ContentMarginTop=margin,ContentMarginBottom=margin };
+        box.SetBorderWidthAll(1);
+        return box;
     }
-    public static void ApplyTheme(Node root,bool dark)
+
+    public static void Frame(PanelContainer panel,int margin)
     {
-        Color oldInk = ModuleCatalog.Ink,oldMuted = Muted;
-        VisualStyle.SetDark(dark);
-        Boxes.RemoveAll(entry => !entry.Box.TryGetTarget(out var box) || !GodotObject.IsInstanceValid(box));
-        foreach (var entry in Boxes) if (entry.Box.TryGetTarget(out var box)) { box.BgColor = VisualStyle.Surface(entry.Fill); box.BorderColor = VisualStyle.Surface(entry.Border); }
-        var theme = MakeTheme();
-        void Visit(Node node)
+        panel.AddThemeStyleboxOverride("panel",Box("071523fa","28536a",margin));
+        panel.Draw+=()=>
         {
-            if (node is Control control)
-            {
-                if (control.Theme != null) control.Theme = theme;
-                foreach (string name in new[] { "font_color","font_hover_color","font_pressed_color" })
-                    if (control.HasThemeColorOverride(name))
-                    {
-                        var color = control.GetThemeColor(name);
-                        if (color == oldInk) control.AddThemeColorOverride(name,ModuleCatalog.Ink);
-                        else if (color == oldMuted) control.AddThemeColorOverride(name,Muted);
-                    }
-            }
-            if (node is CanvasItem canvas) canvas.QueueRedraw();
-            foreach (var child in node.GetChildren()) Visit(child);
-        }
-        Visit(root);
+            var end=panel.Size;
+            panel.DrawRect(new Rect2(0,0,42,3),Mint);
+            panel.DrawRect(new Rect2(0,3,3,12),Mint);
+            for (int i=0;i<3;i++)
+                panel.DrawRect(new Rect2(end.X-12-i*9,0,6,3),new Color("428296"));
+            panel.DrawRect(new Rect2(end.X-24,end.Y-3,24,3),new Color("428296"));
+        };
     }
+
+    // Only fixed headings use the display face. Keep player names and body text in the UI font.
+    public static Control Heading(string title,int pitch=3,Color? ink=null)
+    {
+        var h=new Control { MouseFilter=Control.MouseFilterEnum.Ignore,SizeFlagsHorizontal=Control.SizeFlags.ExpandFill };
+        int width=title.Length*6*pitch;
+        h.CustomMinimumSize=new Vector2(width,7*pitch+10);
+        h.Draw+=()=>
+        {
+            float y=Mathf.Floor(h.Size.Y/2);
+            MenuBackdrop.Letters(h,title,new Vector2(0,y-3*pitch),pitch,ink ?? (pitch>=3 ? ModuleCatalog.Ink : Mint));
+            if (h.Size.X>width+22)
+                h.DrawRect(new Rect2(width+12,y,h.Size.X-width-12,1),new Color("28536a"));
+        };
+        return h;
+    }
+
     public static Theme MakeTheme()
     {
         var theme = new Theme { DefaultFontSize = 15 };
         theme.SetColor("font_color","Label",ModuleCatalog.Ink);
-        theme.SetColor("font_color","Button",ModuleCatalog.Ink);
-        theme.SetColor("font_hover_color","Button",ModuleCatalog.Blue);
-        theme.SetColor("font_pressed_color","Button",ModuleCatalog.Blue);
-        theme.SetColor("font_disabled_color","Button",new Color("9ba9bb"));
-        theme.SetStylebox("normal","Button",Box("f6f8fc","dce5f0",7,10));
-        theme.SetStylebox("hover","Button",Box("eaf2fe","99b9e8",7,10));
-        theme.SetStylebox("pressed","Button",Box("dceafd","6d9fe2",7,10));
-        theme.SetStylebox("disabled","Button",Box("f3f5f8","e7ecf3",7,10));
-        theme.SetStylebox("focus","Button",Box("ffffff00","8bb0e4",7,0));
-        theme.SetStylebox("normal","LineEdit",Box("f6f8fc","dce5f0",7,10));
-        theme.SetColor("font_color","LineEdit",ModuleCatalog.Ink);
-        theme.SetColor("caret_color","LineEdit",ModuleCatalog.Blue);
-        theme.SetStylebox("panel","PanelContainer",Box());
-        theme.SetStylebox("background","ProgressBar",Box("edf2f8","edf2f8",4,0));
-        theme.SetStylebox("fill","ProgressBar",Box("2875dc","2875dc",4,0));
-        theme.SetColor("font_color","OptionButton",ModuleCatalog.Ink);
-        theme.SetStylebox("normal","OptionButton",Box("f6f8fc","dce5f0",7,10));
-        theme.SetStylebox("hover","OptionButton",Box("eaf2fe","99b9e8",7,10));
-        theme.SetStylebox("panel","PopupMenu",Box());
-        theme.SetColor("font_color","PopupMenu",ModuleCatalog.Ink);
-        // A checked switch under the cursor has its own style and font color in Godot.
-        foreach (var state in new[] { "normal","pressed","hover","hover_pressed" })
+        var normal=Box("0c2233","214258");
+        normal.BorderWidthLeft=3;
+        var hover=Box("123c4c","367183");
+        hover.BorderWidthLeft=3;
+        var active=Box("124453","54dcd9");
+        active.BorderWidthLeft=3;
+        var disabled=Box("101e29","24323c");
+        foreach (string type in new[]{"Button","CheckButton","OptionButton"})
         {
-            string font=state=="normal" ? "font_color" : $"font_{state}_color";
-            theme.SetColor(font,"CheckButton",ModuleCatalog.Ink);
-            theme.SetStylebox(state,"CheckButton",state=="hover_pressed"
-                ? Box("c9e2ff","5e93db",7,10) : theme.GetStylebox(state,"Button"));
+            theme.SetStylebox("normal",type,normal);
+            theme.SetStylebox("hover",type,hover);
+            theme.SetStylebox("pressed",type,active);
+            theme.SetStylebox("hover_pressed",type,active);
+            theme.SetStylebox("disabled",type,disabled);
+            theme.SetStylebox("focus",type,Box("00000000","67f9ee",0));
+            theme.SetColor("font_color",type,ModuleCatalog.Ink);
+            theme.SetColor("font_hover_color",type,Mint);
+            theme.SetColor("font_pressed_color",type,Mint);
+            theme.SetColor("font_hover_pressed_color",type,Mint);
+            theme.SetColor("font_disabled_color",type,new Color("8193a1"));
         }
-        var rail = Box("e3ebf6","e3ebf6",4,0); rail.ContentMarginTop = rail.ContentMarginBottom = 3;
-        var fill = Box("4388e5","4388e5",4,0); fill.ContentMarginTop = fill.ContentMarginBottom = 3;
-        theme.SetStylebox("slider","HSlider",rail); theme.SetStylebox("grabber_area","HSlider",fill); theme.SetStylebox("grabber_area_highlight","HSlider",fill);
-        theme.SetIcon("grabber","HSlider",VisualStyle.SliderKnob); theme.SetIcon("grabber_highlight","HSlider",VisualStyle.SliderKnob);
-        theme.SetStylebox("separator","HSeparator",new StyleBoxLine { Color = new Color("dce5f2"),Thickness = 1 });
+        theme.SetStylebox("normal","LineEdit",Box("040e18","27495f"));
+        theme.SetStylebox("focus","LineEdit",Box("00000000","67f9ee"));
+        theme.SetColor("font_color","LineEdit",ModuleCatalog.Ink);
+        theme.SetColor("caret_color","LineEdit",Mint);
+        theme.SetColor("selection_color","LineEdit",new Color("246274"));
+        theme.SetStylebox("panel","PanelContainer",Box(margin:14));
+        theme.SetStylebox("background","ProgressBar",Box("04111d","193749",0));
+        theme.SetStylebox("fill","ProgressBar",Box("45dfda","67f9ee",0));
+        theme.SetStylebox("panel","PopupMenu",Box());
+        theme.SetStylebox("hover","PopupMenu",hover);
+        theme.SetColor("font_color","PopupMenu",ModuleCatalog.Ink);
+        theme.SetColor("font_hover_color","PopupMenu",Mint);
+        theme.SetStylebox("panel","TooltipPanel",Box("061320","388090",8));
+        theme.SetColor("font_color","TooltipLabel",ModuleCatalog.Ink);
+        theme.SetIcon("checked","CheckButton",VisualStyle.Switch(true));
+        theme.SetIcon("unchecked","CheckButton",VisualStyle.Switch(false));
+        var rail=Box("122f42","122f42",0);
+        rail.ContentMarginTop=rail.ContentMarginBottom=3;
+        var fill=Box("4de0db","4de0db",0);
+        theme.SetStylebox("slider","HSlider",rail);
+        theme.SetStylebox("grabber_area","HSlider",fill);
+        theme.SetStylebox("grabber_area_highlight","HSlider",fill);
+        theme.SetIcon("grabber","HSlider",VisualStyle.SliderKnob);
+        theme.SetIcon("grabber_highlight","HSlider",VisualStyle.SliderKnob);
+        var track=Box("04111b","102635",0);
+        track.ContentMarginLeft=track.ContentMarginRight=5;
+        theme.SetStylebox("scroll","VScrollBar",track);
+        theme.SetStylebox("grabber","VScrollBar",Box("327388","327388",0));
+        theme.SetStylebox("grabber_highlight","VScrollBar",fill);
+        theme.SetStylebox("grabber_pressed","VScrollBar",fill);
+        theme.SetStylebox("separator","HSeparator",new StyleBoxLine { Color = new Color("28536a"),Thickness = 1 });
         return theme;
     }
     public static Label Label(string text, int size = 15, Color? color = null)
@@ -90,12 +113,12 @@ public static class UiKit
         button.Pressed += () => { AudioService.Instance?.Play(SoundCue.Click); onClick(); };
         if (primary)
         {
-            button.AddThemeStyleboxOverride("normal",Box("2875dc","2875dc",7,10));
-            button.AddThemeStyleboxOverride("hover",Box("1f65c3","1f65c3",7,10));
-            button.AddThemeStyleboxOverride("pressed",Box("1955aa","1955aa",7,10));
-            button.AddThemeColorOverride("font_color",Colors.White);
-            button.AddThemeColorOverride("font_hover_color",Colors.White);
-            button.AddThemeColorOverride("font_pressed_color",Colors.White);
+            button.AddThemeStyleboxOverride("normal",Box("59e9e2","67f9ee"));
+            button.AddThemeStyleboxOverride("hover",Box("adfff9","e4ffff"));
+            button.AddThemeStyleboxOverride("pressed",Box("39c1c6","67f9ee"));
+            button.AddThemeColorOverride("font_color",OnMint);
+            button.AddThemeColorOverride("font_hover_color",OnMint);
+            button.AddThemeColorOverride("font_pressed_color",OnMint);
         }
         return button;
     }

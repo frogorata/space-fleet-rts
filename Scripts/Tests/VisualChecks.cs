@@ -23,21 +23,53 @@ public partial class VisualChecks : Node
         game.Menus.ShowMain();
         if (OS.GetCmdlineUserArgs().Contains("--menu-preview"))
         {
+            game.Audio.Shutdown();
             game.Settings.Language=L.Language;
             await Frames(20);
+            if (OS.GetCmdlineUserArgs().Contains("--model-preview"))
+            {
+                if (game.Settings.ModelPackName=="")
+                {
+                    game.Menus.ShowSettings(); await Frames(8);
+                    void Press(string name) => ((Button)game.Menus.FindChild(name,true,false)).EmitSignal(Button.SignalName.Pressed);
+                    Press("ModelsTab"); Press("CreatePack");
+                    await Capture("model-workshop");
+                    var group=(OptionButton)game.Menus.FindChild("ModelGroup",true,false);
+                    group.Select(2); group.EmitSignal(OptionButton.SignalName.ItemSelected,2);
+                    await Capture("model-station");
+                    Press("SaveSettings");
+                    return;
+                }
+                if (ModelPack.Active.Count!=SpriteCatalog.Main.Count())
+                {
+                    GD.PushError("Incomplete model pack after reload"); game.QuitGame(1); return;
+                }
+                GD.Print($"ART restored {ModelPack.Active.Count} sprites");
+                ((Button)game.Menus.FindChild("NavDesigner",true,false)).EmitSignal(Button.SignalName.Pressed);
+                await Frames(15);
+                await Capture("model-designer");
+                game.QuitGame();
+                return;
+            }
             await Capture("orbit-home");
             game.Menus.ShowPlayModes(); await Frames(15); await Capture("orbit-play");
-            UiKit.ApplyTheme(GetTree().Root,true);
-            game.Settings.DarkTheme=true;
             game.Menus.ShowHistory(System.Array.Empty<MatchArchive>()); await Frames(15); await Capture("orbit-history");
             game.Menus.ShowSettings(); await Frames(15); await Capture("orbit-settings");
+            ((Button)game.Menus.FindChild("NavDesigner",true,false)).EmitSignal(Button.SignalName.Pressed);
+            var workshop=game.Hud.Designer;
+            await Frames(10); await Capture("hangar-builder");
+            workshop.Open(FleetCatalogue.Defaults()[9]);
+            ((Button)workshop.FindChild("PartsTab3",true,false)).EmitSignal(Button.SignalName.Pressed);
+            ((Button)workshop.FindChild("PartCannon",true,false)).EmitSignal(Button.SignalName.Pressed);
+            await Frames(10); await Capture("hangar-weapons");
+            game.Hud.CloseModal();
+            game.Menus.ShowSetup(); await Frames(10); await Capture("orbit-setup");
             game.QuitGame();
             return;
         }
         await Capture("00-main-menu");
         game.Menus.ShowLevels(); await Capture("00-levels");
         game.Menus.ShowMain(); game.Menus.ShowSettings(); await Capture("00-settings");
-        game.Settings.DarkTheme = true; UiKit.ApplyTheme(GetTree().Root,true); await Capture("11-dark-settings");
         game.Menus.ShowLevels(); await Capture("12-dark-levels"); game.Menus.ShowSettings();
         game.Menus.CloseToMatch();
         Vector2 station = game.World.Bases[0].Position;
@@ -46,7 +78,6 @@ public partial class VisualChecks : Node
         await Capture("01-battlefield");
         await Capture("13-dark-battlefield");
         game.Camera.Focus(game.World.MapSize / 2); await Frames(40); await Capture("14-dark-asteroid-belt"); game.Camera.Focus(station + new Vector2(560,0)); await Frames(30);
-        game.Settings.DarkTheme = false; UiKit.ApplyTheme(GetTree().Root,false);
         game.TogglePause(); await Capture("02-pause");
         using var zoomOut = new InputEventMouseButton { ButtonIndex = MouseButton.WheelDown,Pressed = true };
         using var zoomIn = new InputEventMouseButton { ButtonIndex = MouseButton.WheelUp,Pressed = true };
@@ -78,10 +109,42 @@ public partial class VisualChecks : Node
     public async void RunStrategy(GameManager game)
     {
         game.AI.Enabled = false;
+        if (OS.GetCmdlineUserArgs().Contains("--station-preview"))
+        {
+            DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
+            game.Hud.Hide();
+            game.Audio.Shutdown();
+            var displayCenter=game.Home.Position+Vector2.Right*360;
+            game.Camera.Focus(displayCenter);
+            game.Camera.SetProcess(false);
+            game.Camera.Position=displayCenter;
+            game.Camera.Zoom=Vector2.One*1.30f;
+            foreach (var unit in game.World.Ships) unit.Position=displayCenter+Vector2.Right*1200;
+            game.Economy.Refund(game.LocalTeam,50000);
+            var variants=new[] { InstallationUpgrade.None,InstallationUpgrade.MineOutput,InstallationUpgrade.MineOutput3,
+                InstallationUpgrade.Missile2,InstallationUpgrade.Artillery2,InstallationUpgrade.Laser2,
+                InstallationUpgrade.MineFortress,InstallationUpgrade.Cannon2,InstallationUpgrade.Missile };
+            for (int i=0;i<variants.Length;i++)
+            {
+                var stage=variants[i];
+                var kind=i<3 || i==6 ? InstallationKind.Mine : InstallationKind.Defense;
+                var model=game.Strategy.Spawn(kind,game.LocalTeam,game.Home.Position+new Vector2(230+265*(i%3),220*(i/3-1)));
+                if (stage==InstallationUpgrade.None) continue;
+                var parent=InstallationUpgrades.For(kind).Single(o=>o.Id==stage).Parent;
+                if (parent!=InstallationUpgrade.None) { model.Improve(parent); model.AdvanceUpgrade(model.UpgradeRemaining); }
+                model.Improve(stage); model.AdvanceUpgrade(model.UpgradeRemaining);
+            }
+            await Frames(15);
+            await Capture("stations-t1");
+            game.Home.ApplyReplica(game.Home.MaxHp*1.5f,-.35f,tier:2);
+            await Frames(9);
+            await Capture("stations-t2");
+            game.QuitGame();
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--fleet-preview"))
         {
             DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
-            UiKit.ApplyTheme(GetTree().Root,true);
             game.Hud.Hide();
             // The paused gallery forces destruction outside simulation ticks.
             game.Audio.Shutdown();
@@ -108,6 +171,9 @@ public partial class VisualChecks : Node
             fleet[8].Modules.Single(p=>p.Definition.Kind==ModuleKind.HeavyArmor).Damage(5000,Vector2.Right.Rotated(-.7f));
             fleet[9].Modules.Single(p=>p.Definition.Kind==ModuleKind.Railgun).Damage(5000,Vector2.Right);
             await Capture("orbit-frames");
+            game.Camera.Zoom=Vector2.One*.55f;
+            await Capture("orbit-frames-distant");
+            game.Camera.Zoom=Vector2.One*3;
             fleet[8].DestroyShip();
             fleet[9].DestroyShip();
             await Capture("orbit-wrecks");
@@ -119,8 +185,6 @@ public partial class VisualChecks : Node
             DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
             game.Menus.ShowMain();
             game.Menus.ShowSettings();
-            game.Settings.DarkTheme=false;
-            UiKit.ApplyTheme(GetTree().Root,false);
             var toggle=(CheckButton)game.Menus.FindChild("TacticalIcons",true,false);
             toggle.ButtonPressed=true;
             await Frames(5);
@@ -137,11 +201,9 @@ public partial class VisualChecks : Node
                     GetViewport().PushInput(hoverSwitch,true);
                 }
             }
-            await Capture("settings-hover-light");
+            await Capture("settings-hover");
             GD.Print($"QA switch {toggle.GetDrawMode()} · {toggle.Text} · {GetWindow().Size}");
             game.Menus.CloseToMatch();
-            game.Settings.DarkTheme=true;
-            UiKit.ApplyTheme(GetTree().Root,true);
             game.InputController.Select(new[]{game.World.Ships.First(s=>s.Team==game.LocalTeam && s.CanBuild)});
             var sidebar=(PanelContainer)game.Hud.FindChild("SelectionActions",true,false);
             var assist=(Button)sidebar.FindChild("AssistBuilder",true,false);
@@ -161,13 +223,13 @@ public partial class VisualChecks : Node
             }
             var editor=game.Hud.Designer;
             editor.Open(FleetCatalogue.Defaults()[8]);
-            await Capture("designer-0911");
+            await Capture("designer-0914");
             var layers=(OptionButton)editor.FindChild("DesignLayer",true,false);
             foreach (var layer in new[]{1,2,3,4})
             {
                 layers.Select(layer);
                 layers.EmitSignal(OptionButton.SignalName.ItemSelected,layer);
-                await Capture($"designer-0911-{layer}");
+                await Capture($"designer-0914-{layer}");
             }
             var sample=FleetCatalogue.Design("QA",2,"  HH"," EBHHH","EHHAHT>"," ECHHH","  HH");
             sample.Id="qa-ramp";
@@ -188,7 +250,6 @@ public partial class VisualChecks : Node
         if (OS.GetCmdlineUserArgs().Contains("--weapons-preview"))
         {
             DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
-            UiKit.ApplyTheme(GetTree().Root,true);
             game.Hud.Hide();
             var origin=game.Home.Position+Vector2.Right*850;
             game.Camera.Focus(origin);
@@ -226,7 +287,6 @@ public partial class VisualChecks : Node
         if (OS.GetCmdlineUserArgs().Contains("--map-preview"))
         {
             DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
-            UiKit.ApplyTheme(GetTree().Root,true);
             await Frames(15);
             await Capture($"planet-{game.Level.Id}");
             if (OS.GetCmdlineUserArgs().Contains("--frontier-preview"))
@@ -241,9 +301,7 @@ public partial class VisualChecks : Node
                 game.Camera.Focus(game.World.MapSize/2);
                 await Frames(70);
                 await Capture($"orbit-{game.Level.Id}");
-                UiKit.ApplyTheme(GetTree().Root,false);
                 await Frames(10);
-                await Capture($"orbit-light-{game.Level.Id}");
                 game.QuitGame();
                 return;
             }
@@ -255,8 +313,6 @@ public partial class VisualChecks : Node
                 await Frames(80);
                 await Capture($"site-{game.Level.Id}");
             }
-            UiKit.ApplyTheme(GetTree().Root,false);
-            await Capture($"light-{game.Level.Id}");
             game.Menus.ShowSetup();
             await Frames(10);
             await Capture($"sectors-{game.Level.Id}");
@@ -266,7 +322,6 @@ public partial class VisualChecks : Node
         if (OS.GetCmdlineUserArgs().Contains("--tempo-preview"))
         {
             DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
-            UiKit.ApplyTheme(GetTree().Root,true);
             game.ChangeSpeed(-1); game.ChangeSpeed(-1);
             game.TogglePause();
             await Frames(18);
@@ -275,7 +330,6 @@ public partial class VisualChecks : Node
             await Capture("match-menu");
             game.Menus.CloseToMatch();
             game.TogglePause();
-            UiKit.ApplyTheme(GetTree().Root,false);
             await Capture("slow-motion");
             game.QuitGame();
             return;
@@ -295,7 +349,6 @@ public partial class VisualChecks : Node
         if (OS.GetCmdlineUserArgs().Contains("--report-preview"))
         {
             await Frames(3);
-            UiKit.ApplyTheme(GetTree().Root,true);
             game.Economy.Refund(game.LocalTeam,3000);
             game.Network.Headquarters(game.Home);
             game.Home.TickDefense(18);
@@ -370,9 +423,7 @@ public partial class VisualChecks : Node
         await Capture("settings-controls");
         game.Menus.CloseToMatch();
         await Capture("hud-builder");
-        UiKit.ApplyTheme(GetTree().Root,true);
         await Capture("hud-builder-dark");
-        UiKit.ApplyTheme(GetTree().Root,false);
         game.InputController.TrySelectStructure(game.Home.Position);
         await Capture("hq-production");
         var firstYard = game.Strategy.Spawn(InstallationKind.Yard1,game.LocalTeam,game.Home.Position + new Vector2(175,200)).Yard!;
@@ -391,11 +442,11 @@ public partial class VisualChecks : Node
         var grid = designer.FindChildren("*","",true,false).OfType<DesignerGrid>().Single();
         ((Button)designer.FindChild("Symmetry",true,false)).ButtonPressed = true;
         grid.Brush = ModuleKind.ArmorFin;
-        using var hover = new InputEventMouseMotion { Position = new Vector2(198,198) };
+        using var hover = new InputEventMouseMotion { Position = DesignerGrid.GridCenter };
         grid._GuiInput(hover);
         await ToSignal(GetTree().CreateTimer(1.65,true,false,true),SceneTreeTimer.SignalName.Timeout);
         await Capture("designer-info");
-        hover.Position = new Vector2(198+4*36,198-3*36);
+        hover.Position = DesignerGrid.GridCenter+new Vector2(4,-3)*DesignerGrid.BaseCell;
         grid._GuiInput(hover);
         await Capture("designer-symmetry");
         palette.ScrollVertical = 0;
@@ -482,7 +533,6 @@ public partial class VisualChecks : Node
         game.InputController.SelectStructures(game.InputController.Structures.Append(support));
         await Frames(25); await Capture("stacked-structures");
         game.InputController.Select(System.Array.Empty<ShipController>());
-        UiKit.ApplyTheme(GetTree().Root,true);
         var center = game.Home.Position + new Vector2(2600,1700);
         game.Camera.Focus(center);
         game.Economy.Refund(Team.Player,50000);
@@ -530,7 +580,6 @@ public partial class VisualChecks : Node
         game.Camera._UnhandledInput(away); game.Camera._UnhandledInput(away);
         game.Camera.Focus(center);
         await Frames(110); await Capture("pixel-combat");
-        UiKit.ApplyTheme(GetTree().Root,game.Settings.DarkTheme);
         game.QuitGame();
     }
 
@@ -540,7 +589,6 @@ public partial class VisualChecks : Node
         game.Hud.Hide();
         DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
         game.InputController.Select(System.Array.Empty<ShipController>());
-        UiKit.ApplyTheme(GetTree().Root,true);
         game.Economy.Refund(game.LocalTeam,30000);
         var center = game.Home.Position + Vector2.Right*1400;
         using var zoom = new InputEventMouseButton { ButtonIndex=MouseButton.WheelUp,Pressed=true };
@@ -593,9 +641,6 @@ public partial class VisualChecks : Node
         }
         await Frames(15);
         await Capture("plating-ships");
-        UiKit.ApplyTheme(GetTree().Root,false);
-        await Capture("plating-light");
-        UiKit.ApplyTheme(GetTree().Root,true);
         await Frames(255);
         await Capture("plating-cooled");
         ships[2].DestroyShip();
@@ -604,7 +649,6 @@ public partial class VisualChecks : Node
         await Capture("plating-burst");
         await Frames(18);
         await Capture("plating-aftershock");
-        UiKit.ApplyTheme(GetTree().Root,game.Settings.DarkTheme);
     }
 
     private async Task DamageMotion(GameManager game,Installation[] yards,Installation[] stations,ShipController[] ships)
@@ -651,7 +695,6 @@ public partial class VisualChecks : Node
         DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("res://Artifacts"));
         await Frames(3);
         game.InputController.Select(System.Array.Empty<ShipController>());
-        UiKit.ApplyTheme(GetTree().Root,true);
         game.Economy.Refund(game.LocalTeam,30000);
         var center = game.Home.Position+Vector2.Right*1400;
         game.Camera.Focus(center);
@@ -700,6 +743,5 @@ public partial class VisualChecks : Node
         }
         foreach (var yard in yards) yard.CancelProduction();
         await Capture("yard-idle");
-        UiKit.ApplyTheme(GetTree().Root,game.Settings.DarkTheme);
     }
 }

@@ -52,6 +52,7 @@ public partial class MenuBackdrop : Control
         ['Ю']="1215151d151512", ['Я']="0f11110f050911", ['Ж']="1515150e151515",
         ['Б']="1f10101e11111e", ['З']="1e01010e01011e", ['Л']="07090909090911",
         ['Э']="1e01010701011e", ['Ц']="12121212121f01", ['Ш']="1515151515151f",
+        ['Щ']="15151515151f01", ['Ъ']="1810101e11111e", ['Ё']="0a001f101e101f",
         ['Ф']="040e1515150e04", ['0']="0e11131519110e", ['1']="040c040404040e",
         ['2']="0e11010204081f", ['3']="1e01010e01011e", ['4']="02060a121f0202",
         ['5']="1f10101e01011e", ['6']="0e10101e11110e", ['7']="1f010204080808",
@@ -126,7 +127,7 @@ public partial class MenuBackdrop : Control
         Tween? tween=null;
         void Sync()
         {
-            if (!button.IsInsideTree()) return;
+            if (!button.IsInsideTree() || button.Disabled) return;
             tween?.Kill();
             tween=button.CreateTween().SetPauseMode(Tween.TweenPauseMode.Process);
             tween.TweenMethod(Callable.From<float>(v=>{highlight=v;button.QueueRedraw();}),highlight,
@@ -137,6 +138,13 @@ public partial class MenuBackdrop : Control
         button.Draw+=()=>
         {
             float w=button.Size.X, h=button.Size.Y;
+            if (button.Disabled)
+            {
+                button.DrawRect(new Rect2(0,0,w,h),new Color("151f2a"));
+                button.DrawRect(new Rect2(0,0,4,h),new Color("657686"));
+                Letters(button,text,new Vector2(20,7),3,new Color("8594a2"));
+                return;
+            }
             float shift=Mathf.Round(highlight*6);
             bool down=button.GetDrawMode()==BaseButton.DrawMode.Pressed;
             var fill=new Color("071726").Lerp(down ? Paper : Mint,highlight);

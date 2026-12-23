@@ -70,7 +70,7 @@ public partial class YardCards : VBoxContainer
         {
             int slot = i;
             var design = designs[i];
-            var card = new PanelContainer(); card.AddThemeStyleboxOverride("panel",UiKit.Box("f6f8fc","dce5f0",7,5)); _cards.AddChild(card);
+            var card = new PanelContainer(); card.AddThemeStyleboxOverride("panel",UiKit.Box("0a1e2d","204052",5)); _cards.AddChild(card);
             var column = UiKit.Column(2); card.AddChild(column);
             var heading = UiKit.Row(6); column.AddChild(heading);
             heading.AddChild(new TextureRect { Texture = BlueprintIcons.Get(design),CustomMinimumSize = new Vector2(34,28),
@@ -88,8 +88,6 @@ public partial class YardCards : VBoxContainer
                 });
                 repeat.ToggleMode = true;
                 repeat.TooltipText = L.F("Бесконечно выпускать «{0}» после очереди. Нажмите ещё раз, чтобы остановить.",design.DisplayName);
-                repeat.AddThemeStyleboxOverride("pressed",UiKit.Box("2875dc","2875dc",7,10));
-                repeat.AddThemeColorOverride("font_pressed_color",Colors.White);
                 heading.AddChild(repeat); _repeatButtons.Add((repeat,design));
                 var edit = UiKit.Button("✎",() => _game.Hud.EditYardSlot(design,yard.Tier,slot));
                 edit.TooltipText = L.F("Редактировать «{0}»",design.DisplayName); heading.AddChild(edit);

@@ -66,7 +66,6 @@ public partial class FleetPerformance : Node
         game.AI.Enabled = false;
         Engine.MaxFps = 0;
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
-        UiKit.ApplyTheme(GetTree().Root,true);
         async System.Threading.Tasks.Task Sample(string name,int seconds)
         {
             var ticks = new List<double>(4096);

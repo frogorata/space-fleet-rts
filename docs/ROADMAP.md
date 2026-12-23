@@ -1,6 +1,6 @@
-# Space Fleet RTS · 0.9.13
+# Space Fleet RTS · 0.9.16
 
-0.9.9 → 0.9.10 → 0.9.11 → 0.9.13 → … → 1.0.0
+0.9.9 → 0.9.10 → 0.9.11 → 0.9.13 → 0.9.14 → 0.9.15 → 0.9.16 → … → 1.0.0
 
 ## Дальнейшие планы · идеи
 
@@ -15,6 +15,21 @@
 - Balance the economy, weapons and AI. Optimize large battles.
 - An experimental mode where two players share a base and control the same units.
 - 1.0.0 will feature a solo and two-player co-op galactic conquest campaign with research that unlocks groups of modules. Story details are still open.
+
+## Модели · 0.9.16
+
+- [Наборы PNG](MODELS.ru.md) для кораблей и сооружений. Предпросмотр, палитра команд и шаблоны доступны в настройках главного меню.
+- [PNG packs](MODELS.en.md) for ships and structures. Preview, team palette and templates are available in the main menu settings.
+
+## Патруль и сооружения · 0.9.15
+
+- Маршруты патруля, новые модели сооружений, анимация добычи и повышение стоимости шахт.
+- Patrol routes, updated structure sprites, animated extraction and higher mine costs.
+
+## Интерфейс · 0.9.14
+
+- Общая тёмная тема и новый конструктор. «Новая игра» откроет кампанию в 1.0.0.
+- Unified dark theme and updated ship designer. New game will open the campaign in 1.0.0.
 
 ## Эксперимент · 0.9.13
 

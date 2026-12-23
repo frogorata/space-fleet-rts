@@ -33,7 +33,7 @@ public partial class RoomSetup : VBoxContainer
             : _rules with { Map = map };
         if (online) _rules = game.Network.LobbyRules;
         AddThemeConstantOverride("separation",10);
-        AddChild(UiKit.Label(online ? L.T("Онлайн-комната") : sandbox ? L.T("Песочница") : L.T("Сражение"),28));
+        AddChild(UiKit.Heading(online ? L.T("Онлайн-комната") : sandbox ? L.T("Песочница") : L.T("Сражение")));
         AddMaps();
 
         var row = UiKit.Row(14);

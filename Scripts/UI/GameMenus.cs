@@ -24,9 +24,9 @@ public partial class GameMenus : CanvasLayer
         _pause = new ColorRect { Color = new Color("07122248") }; _root.AddChild(_pause); UiKit.Fill(_pause);
         var card = new PanelContainer { OffsetLeft = 24,OffsetTop = 100,OffsetRight = 350 };
         _pause.AddChild(card);
-        card.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","b5cdec",14,20));
+        UiKit.Frame(card,20);
         var column = UiKit.Column(10); card.AddChild(column);
-        column.AddChild(UiKit.Label(L.T("Меню матча"),27));
+        column.AddChild(UiKit.Heading(L.T("Меню матча")));
         column.AddChild(UiKit.Label(game.Network.InMatch ? L.T("Меню не останавливает сетевой матч") : L.T("Игра приостановлена"),13,UiKit.Muted));
         column.AddChild(UiKit.Button(L.T("Вернуться к игре") + " [Esc]",CloseToMatch,true));
         column.AddChild(UiKit.Button(L.T("Настройки"),ShowSettings));
@@ -39,7 +39,7 @@ public partial class GameMenus : CanvasLayer
         UiKit.Clear(_full); _full.Show(); _pause.Hide();
         var backdrop = new MenuBackdrop(); _full.AddChild(backdrop); UiKit.Fill(backdrop);
         var center = new CenterContainer(); _full.AddChild(center); UiKit.Fill(center);
-        var panel = new PanelContainer { CustomMinimumSize = size }; panel.AddThemeStyleboxOverride("panel",UiKit.Box("ffffffed","d6e3f3",20,30)); center.AddChild(panel);
+        var panel = new PanelContainer { CustomMinimumSize = size }; UiKit.Frame(panel,30); center.AddChild(panel);
         var column = UiKit.Column(18); panel.AddChild(column); return column;
     }
     private Control Front(string active)
@@ -86,7 +86,7 @@ public partial class GameMenus : CanvasLayer
         area.OffsetLeft=358;
         area.OffsetRight=-25;
         var panel=new PanelContainer { CustomMinimumSize=new Vector2(width,height) };
-        panel.AddThemeStyleboxOverride("panel",UiKit.Box("fffffff9","99b9e8",3,24));
+        UiKit.Frame(panel,24);
         area.AddChild(panel);
         var column=UiKit.Column(14);
         panel.AddChild(column);
@@ -109,7 +109,7 @@ public partial class GameMenus : CanvasLayer
     {
         CurrentScreen = "History";
         var body = FrontPanel("History",940,640);
-        body.AddChild(UiKit.Label(L.T("История матчей"),32));
+        body.AddChild(UiKit.Heading(L.T("История матчей")));
         body.AddChild(UiKit.Label(L.T(games.Length == 0 ? "Завершённые матчи появятся здесь." :
             "Последние 20 матчей на этом устройстве. Выберите матч, чтобы открыть графики."),15,UiKit.Muted));
         var scroll = new ScrollContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill,
@@ -118,10 +118,9 @@ public partial class GameMenus : CanvasLayer
         var list = UiKit.Column(8);
         list.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         scroll.AddChild(list);
-        foreach (var match in games)
+        void AddRow(MatchArchive? item)
         {
-            var row = UiKit.Button("",() => ShowHistoryEntry(match));
-            row.CustomMinimumSize = new Vector2(0,54);
+            var row = UiKit.Button("",()=>{ if (item!=null) ShowHistoryEntry(item); });
             var cells = UiKit.Row(12);
             row.AddChild(cells);
             UiKit.Fill(cells);
@@ -130,23 +129,40 @@ public partial class GameMenus : CanvasLayer
             cells.MouseFilter = Control.MouseFilterEnum.Ignore;
             void Cell(string text,int width,Color color)
             {
-                var label = UiKit.Label(text,16,color);
+                var label = UiKit.Label(text,item==null ? 13 : 15,color);
                 label.CustomMinimumSize = new Vector2(width,0);
-                label.ClipText = true; label.TooltipText = text;
+                label.ClipText = true;
                 label.VerticalAlignment = VerticalAlignment.Center;
-                label.MouseFilter = Control.MouseFilterEnum.Ignore;
                 if (width==0) label.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
                 cells.AddChild(label);
             }
+            list.AddChild(row);
+            if (item is not { } match)
+            {
+                row.Flat=true;
+                row.MouseFilter=Control.MouseFilterEnum.Ignore;
+                row.CustomMinimumSize=new Vector2(0,32);
+                Cell(L.T("Дата"),145,UiKit.Muted);
+                Cell(L.T("Итог"),100,UiKit.Muted);
+                Cell(L.T("Карта"),0,UiKit.Muted);
+                Cell(L.T("Режим"),122,UiKit.Muted);
+                Cell(L.T("Тип игры"),135,UiKit.Muted);
+                Cell(L.T("Время"),74,UiKit.Muted);
+                return;
+            }
+            row.CustomMinimumSize=new Vector2(0,54);
+            row.TooltipText=L.T(match.Map);
+            row.Draw+=()=>row.DrawRect(new Rect2(0,0,3,row.Size.Y),match.Victory ? UiKit.Mint : ModuleCatalog.Red);
             Cell(match.Played.ToString("dd.MM.yyyy   HH:mm"),145,UiKit.Muted);
-            Cell(L.T(match.Victory ? "Победа" : "Поражение"),100,match.Victory ? ModuleCatalog.Blue : ModuleCatalog.ColorFor(Team.Enemy));
+            Cell(L.T(match.Victory ? "Победа" : "Поражение"),100,match.Victory ? UiKit.Mint : ModuleCatalog.ColorFor(Team.Enemy));
             Cell(L.T(match.Map),0,ModuleCatalog.Ink);
             Cell(L.T(match.Mode switch { MatchMode.Attrition => "Истощение", MatchMode.Control => "Захват точек",
                 MatchMode.Sandbox => "Песочница", _ => "Сражение" }),122,UiKit.Muted);
             Cell(L.T(match.Online ? "Мультиплеер" : "Одиночная игра"),135,UiKit.Muted);
             Cell(ResultChart.Clock(match.Report.Final.Time),74,ModuleCatalog.Ink);
-            list.AddChild(row);
         }
+        if (games.Length>0) AddRow(null);
+        foreach (var match in games) AddRow(match);
         body.AddChild(UiKit.Button(L.T("Назад"),ShowMain));
     }
 
@@ -155,7 +171,10 @@ public partial class GameMenus : CanvasLayer
         CurrentScreen = "HistoryDetail";
         var body = FrontPanel("History",940,650);
         var title = L.T(match.Victory ? "Победа" : "Поражение");
-        body.AddChild(UiKit.Label($"{title}    /    {L.T(match.Map)}    /    {ResultChart.Clock(match.Report.Final.Time)}",28));
+        var header=UiKit.Row(18);
+        header.AddChild(UiKit.Heading(title,3,match.Victory ? UiKit.Mint : ModuleCatalog.Red));
+        header.AddChild(UiKit.Label($"{L.T(match.Map)}    /    {ResultChart.Clock(match.Report.Final.Time)}",16,UiKit.Muted));
+        body.AddChild(header);
         body.AddChild(UiKit.Label(match.Played.ToString("dd.MM.yyyy   HH:mm"),14,UiKit.Muted));
         ResultChart.Populate(body,match);
         body.AddChild(UiKit.Button(L.T("История матчей"),ShowHistory));
@@ -173,10 +192,8 @@ public partial class GameMenus : CanvasLayer
         branch.OffsetTop=-46; branch.OffsetBottom=380;
         var links=new (string title,System.Action action,string tip)[]
         {
-            (L.T("Новая игра"),()=>_game.StartMatch(new MatchRules(_selectedLevel,MatchMode.Attrition,true,1)),
-                L.T("Быстрый старт против ИИ на выбранной карте.")),
+            (L.T("Новая игра"),()=>{},L.T("Сюжетный режим · в разработке")),
             (L.T("Сражение"),ShowSetup,L.T("Карта, режим, команды и сложность ИИ.")),
-            (L.T("Кооператив"),()=>OpenMultiplayer(true),L.T("Два союзника против двух ботов. Состав комнаты можно изменить.")),
             (L.T("Мультиплеер"),ShowMultiplayer,""),
             (L.T("Песочница"),()=>OpenSetup(true),"")
         };
@@ -184,7 +201,7 @@ public partial class GameMenus : CanvasLayer
         {
             Color line=new("53c7d4");
             branch.DrawRect(new Rect2(0,-1,30,2),line);
-            branch.DrawRect(new Rect2(29,-67,2,266),line);
+            branch.DrawRect(new Rect2(29,-67,2,(links.Length-1)*66+2),line);
             for (int i=0;i<links.Length;i++)
             {
                 int y=(i-1)*66;
@@ -198,15 +215,17 @@ public partial class GameMenus : CanvasLayer
             var option=MenuBackdrop.Choice(title,action,child:true);
             option.Position=new Vector2(60,(i-1)*66-28);
             option.TooltipText=tip;
+            if (i==0)
+            {
+                option.Disabled=true;
+                option.FocusMode=Control.FocusModeEnum.None;
+                option.MouseDefaultCursorShape=Control.CursorShape.Arrow;
+                var note=UiKit.Label(tip,12,new Color("a4b2be"));
+                note.Position=new Vector2(20,30);
+                option.AddChild(note);
+            }
             branch.AddChild(option);
         }
-        var campaign=UiKit.Button(L.T("Сюжетный режим · в разработке"),()=>{});
-        campaign.Disabled=true;
-        campaign.Position=new Vector2(60,238);
-        campaign.CustomMinimumSize=new Vector2(294,42);
-        campaign.AddThemeStyleboxOverride("disabled",UiKit.Box("0b1825","26384a",0,6));
-        campaign.AddThemeColorOverride("font_disabled_color",new Color("a5bacd"));
-        branch.AddChild(campaign);
         Reveal(branch);
     }
 
@@ -232,20 +251,16 @@ public partial class GameMenus : CanvasLayer
         room.Initialize(_game,this,_selectedLevel,true);
     }
 
-    private bool _cooperative;
-    public void ShowMultiplayer() => OpenMultiplayer(false);
     internal void LeaveLobby()
     {
         _game.Network.Close();
-        OpenMultiplayer(_cooperative);
+        ShowMultiplayer();
     }
-    private void OpenMultiplayer(bool cooperative)
+    public void ShowMultiplayer()
     {
-        _cooperative=cooperative;
         CurrentScreen = "Multiplayer";
         var body = FrontPanel("Play",580,365);
-        body.AddChild(UiKit.Label(L.T(cooperative ? "Кооператив" : "Мультиплеер"),30));
-        if (cooperative) body.AddChild(UiKit.Label(L.T("Два союзника против двух ботов. Состав комнаты можно изменить."),14,UiKit.Muted));
+        body.AddChild(UiKit.Heading(L.T("Мультиплеер")));
         body.AddChild(UiKit.Button(L.T("Создать через Playit"),HostTunnel,true));
         body.AddChild(UiKit.Button(L.T("Создать комнату"),HostOnThisPc));
         body.AddChild(UiKit.Button(L.T("Войти по коду"),() => Connect(ConnectionKind.Code)));
@@ -263,9 +278,7 @@ public partial class GameMenus : CanvasLayer
     private Label? _hostStatus;
 
     private MatchRules NewOnlineRules() => new(_selectedLevel,MatchMode.Attrition,true,Seats: MatchSeats.Custom,
-        Positions: _cooperative
-            ? new[] { new MatchSlot(0,-1),new MatchSlot(0,-1),new MatchSlot(1,1),new MatchSlot(1,1) }
-            : new[] { new MatchSlot(0,-1),new MatchSlot(1,-1) });
+        Positions: new[] { new MatchSlot(0,-1),new MatchSlot(1,-1) });
 
     private void HostOnThisPc()
     {
@@ -433,12 +446,12 @@ public partial class GameMenus : CanvasLayer
     private static void StyleDialog(ConfirmationDialog dialog)
     {
         var theme = (Theme)dialog.Theme.Duplicate();
-        var frame = UiKit.Box("ffffff","b5cdec",8,15);
+        var frame = UiKit.Box("081a29","388499",15);
         frame.ExpandMarginTop = 34;
         theme.SetStylebox("embedded_border","Window",frame);
         theme.SetStylebox("embedded_unfocused_border","Window",frame);
         theme.SetColor("title_color","Window",ModuleCatalog.Ink);
-        theme.SetStylebox("panel","AcceptDialog",UiKit.Box("ffffff","b5cdec",8,15));
+        theme.SetStylebox("panel","AcceptDialog",UiKit.Box("081a29","388499",15));
         theme.SetColor("font_placeholder_color","LineEdit",UiKit.Muted);
         dialog.Theme = theme;
         dialog.GetCancelButton().Text = L.T("Отмена");
@@ -446,7 +459,7 @@ public partial class GameMenus : CanvasLayer
     public void ShowLevels()
     {
         CurrentScreen = "Levels"; _game.SetModal(true);
-        var body = FullPanel(new Vector2(1080,660)); body.AddChild(UiKit.Label(L.T("Выберите сектор"),32));
+        var body = FullPanel(new Vector2(1080,660)); body.AddChild(UiKit.Heading(L.T("Выберите сектор")));
         body.AddChild(UiKit.Label(L.T("Девять секторов с разными маршрутами, руинами и укреплениями."),15,UiKit.Muted));
         var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0,482) };
         body.AddChild(scroll);
@@ -455,7 +468,7 @@ public partial class GameMenus : CanvasLayer
         for (int id = 1; id <= LevelCatalog.Count; id++)
         {
             int choice = id; var level = LevelCatalog.Get(id);
-            var card = new PanelContainer { CustomMinimumSize = new Vector2(246,430) }; card.AddThemeStyleboxOverride("panel",UiKit.Box(id == _selectedLevel ? "edf5ff" : "f8faff",id == _selectedLevel ? "8eb7eb" : "dce5f0",12,14)); row.AddChild(card);
+            var card = new PanelContainer { CustomMinimumSize = new Vector2(246,430) }; card.AddThemeStyleboxOverride("panel",UiKit.Box(id == _selectedLevel ? "124453" : "0a1e2d",id == _selectedLevel ? "67f9ee" : "24506a",14)); row.AddChild(card);
             var col = UiKit.Column(12); card.AddChild(col);
             col.AddChild(new LevelPreview { Level = level,CustomMinimumSize = new Vector2(218,160) });
             col.AddChild(UiKit.Label($"0{id} / {L.T(level.Title)}",17));
@@ -471,7 +484,7 @@ public partial class GameMenus : CanvasLayer
         _settingsFromMain = _game.MainMenuOpen || CurrentScreen is "Main" or "Levels" or "History" or "HistoryDetail" or "PlayModes"
             || (CurrentScreen == "Settings" && _settingsFromMain);
         CurrentScreen = "Settings"; _game.SetModal(true);
-        var body = _settingsFromMain ? FrontPanel("Settings",790,724) : FullPanel(new Vector2(760,620));
+        var body = _settingsFromMain ? FrontPanel("Settings",790,780) : FullPanel(new Vector2(760,620));
         var settings = new SettingsPanel { SizeFlagsVertical=Control.SizeFlags.ExpandFill };
         body.AddChild(settings);
         settings.Initialize(_game,BackFromSettings);
@@ -530,7 +543,7 @@ public partial class GameMenus : CanvasLayer
             GetViewport().GuiReleaseFocus();
             var center = new CenterContainer(); _reconnect.AddChild(center); UiKit.Fill(center);
             var panel = new PanelContainer { CustomMinimumSize = new Vector2(448,0) };
-            panel.AddThemeStyleboxOverride("panel",UiKit.Box("ffffff","b5cdec",14,24));
+            UiKit.Frame(panel,24);
             center.AddChild(panel);
             var column = UiKit.Column(14); panel.AddChild(column);
             column.AddChild(UiKit.Label(L.T("Связь с сервером потеряна"),23));

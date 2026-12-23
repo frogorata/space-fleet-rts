@@ -108,7 +108,7 @@ public partial class StrategicEconomy : Node2D
 
     public static int Price(InstallationKind kind) => kind switch
     {
-        InstallationKind.Mine => 150, InstallationKind.Interceptor => 260, InstallationKind.Defense => 320, InstallationKind.Yard1 => 300, _ => 200
+        InstallationKind.Mine => 180, InstallationKind.Interceptor => 260, InstallationKind.Defense => 320, InstallationKind.Yard1 => 300, _ => 200
     };
     public Wreck? MineRuins(Vector2 site) =>
         Wrecks.Find(w => w.Structure?.Kind == InstallationKind.Mine && w.Position == site);
